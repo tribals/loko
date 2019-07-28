@@ -745,12 +745,23 @@
                 '(rax rdi rsi rdx r10 r8 r9)
                 '(rdi rsi rdx rcx r8 r9)))
           (do ((reg* %arg-reg* (cdr reg*))
-               (uses (if (memq call-type '(apply-tail tail))
-                         (register-set 'rax 'rbx 'rbp)
-                         0)
+               (uses (case call-type
+                       ((apply-tail tail mv-tail)
+                        (register-set 'rax 'rbx 'rbp))
+                       (else 0))
                      (bitwise-ior uses (register-set (car reg*))))
                (numargs numargs (fx- numargs 1)))
               ((or (null? reg*) (eqv? numargs 0))
+               (values 'directive 0 uses))))]
+       [('%comment 'mv-values numvals . _)
+        (let ()
+          (define %ret-reg* '(rdi rsi rdx rcx r8 r9))
+          (define %value-count 'r10)
+          (do ((reg* %ret-reg* (cdr reg*))
+               (uses (register-set %value-count)
+                     (bitwise-ior uses (register-set (car reg*))))
+               (numvals numvals (fx- numvals 1)))
+              ((or (null? reg*) (eqv? numvals 0))
                (values 'directive 0 uses))))]
        #;
        [('%comment 'LIVENESS sets* uses*)

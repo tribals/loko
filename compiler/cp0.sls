@@ -343,6 +343,7 @@
                       [else #f])]
                    [else #f])))]
          [else #f]))
+      #;
       ((call-with-values)
        (match operand*
          [((? proc? producer) (? proc? consumer))

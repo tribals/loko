@@ -71,20 +71,46 @@
                          ;; by consargs.
                          (car rest))))))))
 
+(define call-with-values
+  (lambda (x y)
+    (sys:call-with-values x y)))
+
+(define values
+  (case-lambda
+    (() (sys:values))
+    ((a) a)
+    ((a b) (sys:values a b))
+    ((a b c) (sys:values a b c))
+    ((a b c d) (sys:values a b c d))
+    ((a b c d e) (sys:values a b c d e))
+    ((a b c d e f) (sys:values a b c d e f))
+    ((a b c d e f g) (sys:values a b c d e g))
+    ((a b c d e f g h) (sys:values a b c d e g h))
+    ((a b c d e f g h i) (sys:values a b c d e g h i))
+    ((a b c d e f g h i j) (sys:values a b c d e g h i j))
+    ((a b c d e f g h i j k) (sys:values a b c d e g h i j k))
+    ((a b c d e f g h i j k l) (sys:values a b c d e g h i j k l))
+    ((a b c d e f g h i j k l m) (sys:values a b c d e g h i j k l m))
+    ((a b c d e f g h i j k l m n) (sys:values a b c d e g h i j k l m n))
+    (xs
+     '($list->values xs)
+     (display "TODO: values" (current-error-port))
+     (let lp () (lp)))))
+
 ;; Terrible temporary hack. Note that this should work:
 ;; (define (values . things)
 ;;    (call/cc (lambda (cont) (apply cont things))))
-(define magic '#(mv))
-(define values
-  (case-lambda
-    (() (if #f #f))
-    ((x) x)
-    (xs (cons magic xs))))
-(define (call-with-values producer consumer)
-  (let ((x (producer)))
-    (if (and (pair? x) (eq? magic (car x)))
-        (apply consumer (cdr x))
-        (consumer x))))
+;; (define magic '#(mv))
+;; (define values
+;;   (case-lambda
+;;     (() (if #f #f))
+;;     ((x) x)
+;;     (xs (cons magic xs))))
+;; (define (call-with-values producer consumer)
+;;   (let ((x (producer)))
+;;     (if (and (pair? x) (eq? magic (car x)))
+;;         (apply consumer (cdr x))
+;;         (consumer x))))
 
 ;;; Continuations, dynamic-wind, exceptions.
 

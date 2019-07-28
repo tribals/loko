@@ -66,6 +66,7 @@
     "loko/compiler/letrec"
     "loko/compiler/cp0"
     "loko/compiler/mutation"
+    "loko/compiler/values"
     "loko/compiler/freevar"
     "loko/compiler/loops"
     "loko/compiler/infer"

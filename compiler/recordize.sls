@@ -49,6 +49,9 @@
     mutate? make-mutate mutate-name mutate-expr
     labels? make-labels labels-top-level-name labels-proc* labels-body
     closure? make-closure closure-code closure-free*
+    mv-call? make-mv-call mv-call-producer mv-call-consumer mv-call-source
+    ;; mv-let? make-mv-let mv-let-expr mv-let-cases
+    mv-values? make-mv-values mv-values-expr* mv-values-source
     tagbody? make-tagbody tagbody-label tagbody-body tagbody-source
     goto? make-goto goto-label goto-source
     infer? make-infer infer-expr infer-facts)
@@ -95,6 +98,11 @@
 ;; Introduced by pass-letrec:
 (define-record fix (lhs* rhs* body))  ;"fixing letrec"
 
+;; Introduced by pass-values (see mrvs.pdf):
+(define-record mv-call (producer consumer source))
+;;(define-record mv-let (expr cases source))
+(define-record mv-values (expr* source))
+
 ;; Introduced by pass-loops:
 (define-record tagbody (label body source))
 (define-record goto (label source))
@@ -105,6 +113,7 @@
 
 ;; Introduced by pass-infer:
 (define-record infer (expr facts))
+
 
 (define (formals-to-list x)
   (cond ((null? x) x)
@@ -124,11 +133,10 @@
            (symbol->string (variable-name name))
            "§"))))))
 
-;; tail? is true in a tail-call context. name is the name to give
-;; procedures (comes from letrecs)
+;; FIXME: remove tail?.
 (define (pass-recordize top-level-name x)
   (define (print . x) (for-each display x) (newline))
-  ;; XXX: remove tail?.
+  ;; The name is the name to give procedures (comes from letrecs)
   (define (pass x tail? name vars)
     (define (make-var x)
       ;; record a new lexical variable
@@ -394,6 +402,10 @@
                      ,(pass (tagbody-body x))))
           ((goto? x)
            `(goto ,(strip-gensyms (goto-label x))))
+          ((mv-call? x)
+           `(mv-call ,(pass (mv-call-producer x)) ,(pass (mv-call-consumer x))))
+          ((mv-values? x)
+           `(mv-values ,@(map pass (mv-values-expr* x))))
           (else
            (error who "Unknown type" x))))
   (pass x)))

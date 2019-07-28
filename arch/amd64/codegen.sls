@@ -181,10 +181,14 @@
   (define who 'simple-cg)
   (define debug #f)
   (define use-branch-instrumentation #f) ;for AFL
-  (define %heap-rem 'r13)         ;XXX: find through process vector?
+  (define %heap-rem 'r13)           ;TODO: store in the process vector
   (define %alloc 'r14)
   (define %closure 'r15)
   (define %arg-reg* '(rdi rsi rdx rcx r8 r9))
+  (define %ret-reg* '(rdi rsi rdx rcx r8 r9)) ;XXX: assumed same as %arg-reg*
+  (define %arg-count 'eax)
+  (define %value-count 'r10d)
+  (define %value-count/64 'r10)
   (define code '())
   (define data '())
   (define bss-globals '())
@@ -2325,15 +2329,15 @@
       ;; stack overflow.
       (define :loop (vector 'unconsargs 1))
       (define :done (vector 'unconsargs 2))
-      (define tmp #;'r10 (reg))
-      (define rest #;'r11 #;rest-loc (reg))
+      (define tmp (reg))
+      (define rest (reg))
       (define regargcount (length %arg-reg*))
       (define fixsize (fxmax 0 (fx* 8 (fx- fixed-args regargcount))))
-      ;; rest-loc is the rest list. rax is outgoing argcount.
+      ;; rest-loc is the rest list. rax is %arg-count.
       (for-each (lambda (reg) (emit `(mov ,reg ,(immediate 0)))) reg*)
       (emit `(mov ,rest ,rest-loc))
       ;; Setup the initial argument count
-      (emit `(mov eax ,(immediate (fx- fixed-args)))
+      (emit `(mov ,%arg-count ,(immediate (fx- fixed-args)))
             '(cdqe))
       ;; Uncons into registers
       (do ((reg* reg* (cdr reg*)))
@@ -2397,11 +2401,9 @@
                 ;; Move the arguments into place (making room for
                 ;; the return address written by call). Overwrites
                 ;; the incoming arguments.
-
-                ;; FIXME: must one extra slot be reserved?
                 (emit `(%comment reserve-frame-space
                                  ,(fxmax 0 (fx- fixed-args (length %arg-reg*)))))
-                (emit '(%comment deallocate-frame))
+                (cg-deallocate-frame)
                 (emit `(%comment call apply-tail ,(length %arg-reg*)))
                 (emit `(jmp (mem64+ ,%closure ,(fx- (tag 'procedure)))))
                 (cg-void ctxt)))))))))
@@ -2429,7 +2431,7 @@
                 (emit `(mov (mem64+ rsp ,i) ,(car loc*)))))
            (emit `(mov ,(car reg*) ,(car loc*))))
          ;; Pass the number of arguments.
-         (emit `(mov eax ,(immediate (fx- operand-length))))
+         (emit `(mov ,%arg-count ,(immediate (fx- operand-length))))
          (emit `(%comment call normal ,operand-length))
          (if label
              (with-new-frame ((env))
@@ -2456,19 +2458,118 @@
                   ((null? loc*))
                 (emit `(mov (mem64+ rsp ,i LOCALS) ,(car loc*)))))
            (emit `(mov ,(car reg*) ,(car loc*))))
-         ;; Pass the number of arguments.
-         (emit `(mov eax ,(immediate (fx- operand-length))))
-         ;; This optimizer directive ensures that this
-         ;; many locations are available for outgoing
-         ;; arguments.
+         (emit `(mov ,%arg-count ,(immediate (fx- operand-length))))
+         ;; Get space for outgoing arguments.
          (emit `(%comment reserve-frame-space
-                          ,(max 0 (- operand-length (length %arg-reg*)))))
-         (emit '(%comment deallocate-frame))
+                          ,(fxmax 0 (fx- operand-length (length %arg-reg*)))))
+         (cg-deallocate-frame)
          (emit `(%comment call tail ,operand-length))
          (if label
              (emit `(jmp ,label))
              (emit `(jmp (mem64+ ,%closure ,(fx- (tag 'procedure))))))
          (cg-void ctxt)))))
+
+  (define (cg-mv-call x ctxt env tail?)
+    (define num-arg-regs (length %arg-reg*))
+    (define label #f)                   ;TODO: where did this go?
+    ;; XXX: The consumer is evaluated and saved here because there
+    ;; will be an unknown number of registers live immediately after
+    ;; the call to the producer, so arbitrary code should not be
+    ;; emitted there.
+    (let ((reg-cons (cg (mv-call-consumer x) 'value env #f)))
+      ;; FIXME: This is actually going to work? What if the producer
+      ;; in turn calls something else that uses multiple values? If it
+      ;; doesnt work, check if stc/clc is an alternative, or if really
+      ;; two return points are needed.
+      (emit `(mov ,%value-count ,(immediate 1)))     ; FIXME: must keep this alive
+      (let ((reg-prod (cg (mv-call-producer x) 'value env #f)))
+        ;; The producer has now set %value-count.
+        (cond
+          ((not tail?)
+           ;; The producer left the arguments in just the right
+           ;; locations for a call to the consumer.
+           (emit `(mov ,%arg-count ,%value-count)) ;argument count
+           (emit `(mov ,%closure ,reg-cons))
+           (emit `(%comment call mv 0))
+           (if label
+               (with-new-frame ((env))
+                 (emit `(call ,label)))
+               (with-new-frame ((env))
+                 (emit `(call (mem64+ ,%closure ,(fx- (tag 'procedure)))))))
+           (emit `(mov ,%closure ,(lookup %closure env)))
+           'rax)
+          (else
+           ;; The producer left the arguments in their own frame, which
+           ;; is perfect in a non-tail call. Unfortunately we are doing
+           ;; a tail call with a dynamic argument count and the
+           ;; arguments are in the wrong stack frame. This needs a
+           ;; dynamic loop to move them into the current frame.
+           (emit `(mov ,%closure ,reg-cons))
+           (cg-restore-callee-save env)
+           (let ((loop (vector 'mv-call 'loop))
+                 (exit (vector 'mv-call 'exit))
+                 (rem (reg))            ;remaining to copy
+                 (tmp (reg)))
+             ;; XXX: %value-count is negative
+             (emit `(movsxd ,%value-count/64 ,%value-count)
+                   `(lea ,rem (mem+ ,%value-count/64 ,(* 8 num-arg-regs)))
+                   `(mov ,%arg-count ,(- (* 8 num-arg-regs)))
+                   `(%label ,loop)
+                   `(cmp ,%arg-count ,%value-count)
+                   `(jle ,exit)
+                   `(mov ,tmp (mem64+ rsp ,rem 8 (- LOCALS)))
+                   `(mov (mem64+ rsp ,rem LOCALS) ,tmp)
+                   `(add ,rem 8)
+                   `(sub ,%arg-count 8)
+                   `(jmp ,loop)
+                   `(%label ,exit)))
+           (emit `(mov ,%arg-count ,%value-count))
+           (cg-deallocate-frame)
+           (emit `(%comment call mv-tail ,num-arg-regs))
+           (if label
+               (emit `(jmp ,label))
+               (emit `(jmp (mem64+ ,%closure ,(fx- (tag 'procedure))))))
+           'rax)))))
+
+  (define (cg-mv-values x ctxt env)
+    ;; This implement a multiple-value return, never returns just a
+    ;; single value and is always in a tail context. The job is to
+    ;; evaluate the expressions and move the values into registers
+    ;; (and the current stack frame, if there are many values).
+    (let* ((expr* (mv-values-expr* x))
+           (values-length (length expr*)))
+      (cond
+        ((null? expr*)
+         (emit `(mov ,%value-count ,(immediate 0)))
+         (emit `(%comment mv-values ,(length expr*)))
+         (cg-void ctxt))
+        (else
+         (let ((reg* (map (lambda (_) (reg)) expr*)))
+           (do ((reg* reg* (cdr reg*))
+                (expr* expr* (cdr expr*)))
+               ((null? expr*))
+             (emit `(mov ,(car reg*) ,(cg (car expr*) 'value env #f))))
+           ;; Move values into place
+           (do ((reg* reg* (cdr reg*))
+                (ret* %ret-reg* (cdr ret*))
+                (si 0 (fx+ si 1)))
+               ((or (null? ret*) (null? reg*))
+                ;; This is exactly the same as when doing a tail call,
+                ;; but we then just do a return instead.
+                (do ((i -8 (fx- i 8))
+                     (reg* reg* (cdr reg*)))
+                    ((null? reg*))
+                  (emit `(mov (mem64+ rsp ,i LOCALS) ,(car reg*)))))
+             (emit `(mov ,(car ret*) ,(car reg*))))
+           ;; Value count
+           (emit `(mov ,%value-count ,(immediate (fx- (length expr*)))))
+           (emit `(%comment reserve-frame-space
+                            ,(fxmax 0 (fx- values-length (length %ret-reg*)))))
+           (emit `(%comment mv-values ,(length expr*))) ;liveness
+           ;; Don't care about returning the wrong number of values to
+           ;; single-value contexts. The first value is used. The
+           ;; normal return code for labels will generate the return.
+           (car reg*))))))
 
   (define (cg-labels x label env tail?)
     (unless (labels? x)
@@ -2490,7 +2591,7 @@
             (emit `(mov rax ,(cg (labels-body x) 'value env tail?))
                   `(mov ,%closure ,save-closure))
             (cg-restore-callee-save env)
-            (emit '(%comment deallocate-frame))
+            (cg-deallocate-frame)
             (emit '(ret)
                   `(%label ,end-label)
                   '(%comment procedure-end))))))
@@ -2516,13 +2617,13 @@
                  (formals (caseinfo-formals info)))
             (cond ((caseinfo-proper? info)
                    (if (null? formals)
-                       (emit `(test eax eax))
-                       (emit `(cmp eax ,(immediate (fx- (length formals))))))
+                       (emit `(test ,%arg-count ,%arg-count))
+                       (emit `(cmp ,%arg-count ,(immediate (fx- (length formals))))))
                    (emit `(je ,(caseinfo-label info))))
                   ((null? (cdr formals))
                    (emit `(jmp ,(caseinfo-label info))))
                   (else
-                   (emit `(cmp eax ,(immediate (fx- (fx- (length formals) 1)))))
+                   (emit `(cmp ,%arg-count ,(immediate (fx- (fx- (length formals) 1)))))
                    (emit `(jle ,(caseinfo-label info)))))))
         ;; XXX: This can be a jump because r15 already contains
         ;; information about the callee.
@@ -2734,8 +2835,7 @@
            ((primref? operator)
             (let ((name (primref-name operator)))
               (cond
-                ((and (eq? name 'apply) (pair? operand*) #;(pair? (cdr operand*))
-                      )
+                ((and (eq? name 'apply) (pair? operand*) #;(pair? (cdr operand*)))
                  ;; TODO: known-label calls
                  (cg-apply (car operand*) (cdr operand*) ctxt env tail?))
                 (else
@@ -2774,6 +2874,14 @@
        (cg-source (tagbody-source x))
        (emit `(%label ,(tagbody-label x)))
        (cg (tagbody-body x) 'value env tail?))
+
+      ;; Introduced by pass-values:
+      ((mv-call? x)
+       (cg-mv-call x ctxt env tail?))
+      ((mv-values? x)
+       (unless tail?
+         (error who "Internal error: mv-values in non-tail position" x))
+       (cg-mv-values x ctxt env))
 
       (else
        (error who "Internal error: unknown code type" x))))
