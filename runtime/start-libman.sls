@@ -29,7 +29,17 @@
     (only (loko runtime utils) string-split))
 
 ;; Read the environment
-(library-extensions '(".loko.sls" ".sls"))
+;; Gerald Klix, 2019-12-11 20:15:25:
+;; Consult the environment for library file extensions
+(let ((library-extension-list '(".loko.sls" ".sls")))
+  (library-extensions
+   (cond
+    ((get-environment-variable "LOKO_LIBRARY_FILE_EXTENSIONS") =>
+     (lambda (extensions)
+       (append (string-split extensions #\:)
+               library-extension-list)))
+    (else library-extension-list))))
+
 (cond
   ((get-environment-variable "LOKO_LIBRARY_PATH") =>
    (lambda (path)
