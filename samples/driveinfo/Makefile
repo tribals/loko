@@ -21,10 +21,14 @@ run: $(PROGRAM) testdisk.img testdisc.iso
 	  -hda testdisk.img \
 	  -cdrom testdisc.iso
 
-testdisk.img: README.md
-	dd if=/dev/zero of=testdisk.img bs=512 count=2880
-	mformat -f 1440 -i testdisk.img
-	mcopy -i testdisk.img README.md "::"
+testpart.img: README.md
+	dd if=/dev/zero of=$@ bs=512 count=2880
+	mformat -f 1440 -i $@
+	mcopy -i $@ $^ "::"
+
+testdisk.img: testpart.img
+	dd if=testpart.img of=testdisk.img bs=512 seek=1
+	echo "start=1, size=2880, type=1" | /sbin/sfdisk testdisk.img
 
 testdisc.iso: README.md
 	xorrisofs -r -J -o ./testdisc.iso ./README.md

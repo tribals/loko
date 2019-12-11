@@ -5,5 +5,9 @@
   (synopsis "Loko sample that lists drive information")
   (authors "Göran Weinholt")
   (license "MIT")
-  (depends ("fs-fatfs" "^0.0.0-alpha.0"))
+  (depends ("fs-fatfs" "^0.0.0-alpha.0")
+           ("fs-partitions"
+            (version "0.1.0")
+            (location (git "https://gitlab.com/weinholt/fs-partitions.git"))
+            (revision "aa04d433649063191468c233df6fbeca6510a48a")))
 )

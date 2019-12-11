@@ -9,4 +9,8 @@
     (revision "11b71963793ed4a3bf761efdd83cf2fe123239ee"))
   ((name "fs-fatfs")
     (location (git "https://github.com/weinholt/fs-fatfs.git"))
-    (revision "7adda11d2dc515b6008bb2ec91a4a87e5d610123")))
+    (revision "7adda11d2dc515b6008bb2ec91a4a87e5d610123"))
+  ((name "fs-partitions")
+    (location
+      (git "https://gitlab.com/weinholt/fs-partitions.git"))
+    (revision "aa04d433649063191468c233df6fbeca6510a48a")))

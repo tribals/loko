@@ -18,6 +18,7 @@
   (loko drivers scsi block)
   (loko drivers scsi core)
   (loko drivers storage)
+  (fs partitions mbr)
   (fs fatfs))
 
 (define devs (pci-scan-bus #f))
@@ -53,6 +54,20 @@
 
 (define storage-manager-ch (make-channel))
 
+(define (make-sector-reader storage)
+  (lambda (offset len)
+    (let ((resp-ch (make-channel))
+          (lba (div offset (storage-device-logical-sector-size storage)))
+          (sectors (div len (storage-device-logical-sector-size storage))))
+      (put-message (storage-device-request-channel storage)
+                   (list resp-ch 'read lba sectors))
+      (match (get-message resp-ch)
+        [('ok data)
+         data]
+        [('error . x)
+         (log/info (list "Error reading from medium" offset len x))
+         (eof-object)]))))
+
 (spawn-fiber
  (lambda ()
    (let lp ()
@@ -61,9 +76,7 @@
         (log/info (list 'storage: storage))
         (spawn-fiber
          (lambda ()
-           ;; TODO: Just to see that things work this is reading
-           ;; sector 0, but it would be neat to scan the partition
-           ;; table and show info about the first FAT file system
+           ;; Scan the partition table and file systems
            (let ((resp-ch (make-channel)))
              (put-message (storage-device-request-channel storage)
                           (list resp-ch 'read
@@ -72,7 +85,18 @@
                                     16
                                     0)
                                 1))
-             (log/info (list 'sector: (get-message resp-ch))))))])
+             (log/info (list 'sector: (get-message resp-ch))))
+           (let ((reader (make-sector-reader storage))
+                 (sector-size (storage-device-logical-sector-size storage)))
+             (cond
+               ((parse-partitions-mbr reader sector-size) =>
+                (lambda (mbr)
+                  (for-each
+                   (lambda (part)
+                     (log/info (list "Partition:" part)))
+                   (mbr-partitions mbr))))
+               (else
+                (log/info "No MBR found"))))))])
      (lp))))
 
 (define scsi-manager-ch (make-channel))
