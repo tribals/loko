@@ -19,9 +19,9 @@ Loko is still very new and needs to be battle tested.
 
 ## Documentation
 
-[The Loko Scheme Developer's Manual](https://scheme.fail/manual.html)
-is available online. It is also available
-in [PDF format](https://scheme.fail/manual.pdf).
+[The Loko Scheme Developer's Manual](https://scheme.fail/manual/loko.html) is
+available online. It is also available
+in [PDF format](https://scheme.fail/manual/loko.pdf).
 
 The manual can also be build from the Texinfo sources with `make
 manual`.
