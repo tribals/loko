@@ -29,7 +29,10 @@
        (p name (make-channel)
           logical-sector-size)))))
 
-(define (open-storage-device storage-device)
+;; Open a port that reads from a linear part of a storage device.
+;; Ending LBA can be #f. All reads must be in multiples of the logical
+;; sector size (typically 512).
+(define (open-storage-device storage-device starting-lba ending-lba)
   (define lba 0)
   (define logical-sector-size
     (storage-device-logical-sector-size storage-device))
@@ -42,8 +45,13 @@
       (do ((i 0 (fx+ i 1)))
           ((fx=? i blocks))
         (let ((resp-ch (make-channel)))
-          (put-message (storage-device-request-channel storage-device)
-                       (list resp-ch 'read lba 1))
+          (let ((read-lba (+ starting-lba lba i)))
+            (unless (and (<= starting-lba read-lba)
+                         (or (not ending-lba) (<= read-lba ending-lba)))
+              (assertion-violation 'read! "Out of range storage device read"
+                                   storage-device read-lba))
+            (put-message (storage-device-request-channel storage-device)
+                         (list resp-ch 'read read-lba 1)))
           (match (get-message resp-ch)
             [('ok data)
              (unless (eqv? (bytevector-length data) logical-sector-size)

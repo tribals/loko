@@ -18,7 +18,9 @@
   (loko drivers scsi block)
   (loko drivers scsi core)
   (loko drivers storage)
+  (fs partitions common)
   (fs partitions mbr)
+  (fs partitions gpt)
   (fs fatfs))
 
 (define devs (pci-scan-bus #f))
@@ -54,19 +56,22 @@
 
 (define storage-manager-ch (make-channel))
 
-(define (make-sector-reader storage)
-  (lambda (offset len)
-    (let ((resp-ch (make-channel))
-          (lba (div offset (storage-device-logical-sector-size storage)))
-          (sectors (div len (storage-device-logical-sector-size storage))))
-      (put-message (storage-device-request-channel storage)
-                   (list resp-ch 'read lba sectors))
-      (match (get-message resp-ch)
-        [('ok data)
-         data]
-        [('error . x)
-         (log/info (list "Error reading from medium" offset len x))
-         (eof-object)]))))
+(define (make-sector-reader storage lba-start lba-end)
+  (lambda (lba)
+    (cond
+      ((or (not lba-end) (<= lba-start lba lba-end))
+       (let ((resp-ch (make-channel)))
+         (put-message (storage-device-request-channel storage)
+                      (list resp-ch 'read (+ lba-start lba) 1))
+         (match (get-message resp-ch)
+           [('ok data)
+            data]
+           [('error . x)
+            (log/info (list "Error reading from medium" lba x))
+            (eof-object)])))
+      (else
+       (log/info "Out of range read")
+       (eof-object)))))
 
 (spawn-fiber
  (lambda ()
@@ -76,7 +81,8 @@
         (log/info (list 'storage: storage))
         (spawn-fiber
          (lambda ()
-           ;; Scan the partition table and file systems
+           ;; Scan the partition table and list root directories of
+           ;; FAT filesystems
            (let ((resp-ch (make-channel)))
              (put-message (storage-device-request-channel storage)
                           (list resp-ch 'read
@@ -86,17 +92,35 @@
                                     0)
                                 1))
              (log/info (list 'sector: (get-message resp-ch))))
-           (let ((reader (make-sector-reader storage))
+           (let ((read-sector (make-sector-reader storage 0 #f))
                  (sector-size (storage-device-logical-sector-size storage)))
-             (cond
-               ((parse-partitions-mbr reader sector-size) =>
-                (lambda (mbr)
-                  (for-each
-                   (lambda (part)
-                     (log/info (list "Partition:" part)))
-                   (mbr-partitions mbr))))
-               (else
-                (log/info "No MBR found"))))))])
+             (let ((mbr (read-mbr read-sector)))
+               ;; XXX: Real applications should probably check the MBR
+               ;; to verify that it's a protective MBR. It could have
+               ;; been overwritten with a valid MBR, in which case
+               ;; gpt1 is likely an out of date GPT backup.
+               (let-values ([(gpt0 gpt1) (read-gpt read-sector #f)])
+                 (log/info (list "Partition table:" mbr gpt0 gpt1))
+                 (let ((table (cond ((parttable-valid? gpt0) gpt0)
+                                    ((parttable-valid? gpt1) gpt1)
+                                    (else mbr))))
+                   (for-each
+                    (lambda (part)
+                      (define GPT-TYPE-EFI-System
+                        #vu8(#xC1 #x2A #x73 #x28
+                                  #xF8 #x1F #x11 #xD2 #xBA #x4B
+                                  #x00 #xA0 #xC9 #x3E #xC9 #x3B))
+                      (log/info (list "Partition:" part))
+                      (when (or (member (part-type part)
+                                        '(1 4 6 #xb #xc #xd #xe #xef))
+                                (equal? (part-type part) GPT-TYPE-EFI-System))
+                        (let* ((dev (open-storage-device storage (part-start-lba part)
+                                                         (part-end-lba part)))
+                               (fs (open-fatfs dev)))
+                          (log/info fs)
+                          (log/info (list "FAT root directory:"
+                                          (fatfs-directory-list fs '()))))))
+                    (parttable-partitions table))))))))])
      (lp))))
 
 (define scsi-manager-ch (make-channel))
