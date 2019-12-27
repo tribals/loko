@@ -67,7 +67,7 @@
 (define psyntax-system-macros
   '((define              (define))
     (define-syntax       (define-syntax))
-    ;; (module              (module))
+    (module              (module))
     (library             (library))
     (begin               (begin))
     (import              (import))
@@ -185,7 +185,7 @@
     (^           (loko)                                #f    #t)
     (ne          (psyntax null-environment-5)          #t    #f)
     (se          (psyntax scheme-report-environment-5) #t    #f)
-    #;(cm          (psyntax modules)                     #t    #f)
+    (cm          (psyntax modules)                     #t    #f)
     (r           (rnrs)                                #t    #t)
     (r5          (rnrs r5rs)                           #t    #t)
     (ct          (rnrs control)                        #t    #t)
@@ -984,7 +984,7 @@
     (set-symbol-value!        $boot)
     (eval-core                $boot)
     (pretty-print             $boot)
-    ;;(module                   cm)
+    (module                   cm)
     (syntax-dispatch ) ; only goes to $all
     (syntax-error    ) ; only goes to $all
     (assertion-error )
