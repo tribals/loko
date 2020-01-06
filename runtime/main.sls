@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -28,6 +28,7 @@
     (rnrs (6))
     (rnrs mutable-strings (6))
     (only (loko) compile-program)
+    (only (loko compiler cp0) cp0-size-limit cp0-effort-limit)
     (loko config)
     (only (loko runtime init) init-set! set-file-mode)
     (only (loko runtime repl) banner repl)
@@ -105,6 +106,16 @@
                          (substring target (string-length "-ftarget=")
                                     (string-length target)))))
          (config-target-kernel targetsym))
+       (loop-args (cons exec-name rest) options)]
+      [(exec-name (? (lambda (x) (string-prefix? "-fcp0-size-limit=" x)) target) . rest)
+       (let ((n (string->number (substring target (string-length "-fcp0-size-limit=")
+                                           (string-length target)))))
+         (cp0-size-limit n))
+       (loop-args (cons exec-name rest) options)]
+      [(exec-name (? (lambda (x) (string-prefix? "-fcp0-effort-limit=" x)) target) . rest)
+       (let ((n (string->number (substring target (string-length "-fcp0-effort-limit=")
+                                           (string-length target)))))
+         (cp0-effort-limit n))
        (loop-args (cons exec-name rest) options)]
       [(exec-name "-feval" . rest)
        (loop-args (cons exec-name rest) '(eval use-primlocs))]

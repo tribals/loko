@@ -257,6 +257,10 @@ on top of the libraries that your program uses. This is useful mostly
 when you're working on the compiler. The source distribution has an
 example where this is used, @file{samples/hello/just-hello.sps}.
 
+You can tune the parameters for the source-level optimizer (cp0). The
+argument @code{-fcp0-size-limit=N} sets the size limit and
+@code{-fcp0-effort-limit=N} sets the effort limit.
+
 The command line is very inflexible, so try to stick to the fixed
 argument order for now.
 

@@ -1,6 +1,6 @@
 @c -*-texinfo-*-
 @c Loko Scheme Developer's Manual.
-@c Copyright © 2019 Göran Weinholt
+@c Copyright © 2019, 2020 Göran Weinholt
 @c See loko.texi for the license.
 
 @node Base library
@@ -67,9 +67,16 @@ format of the returned forms should not be relied on.
 @end deffn
 
 @defvr Parameter cp0-size-limit
+Limits how much the source-level optimizer cp0 will allow the code
+to grow.
+
+Default: @code{16}
 @end defvr
 
 @defvr Parameter cp0-effort-limit
+Limits the effort spent by the source-level optimizer cp0.
+
+Default: @code{50}
 @end defvr
 
 @deffn Procedure disassemble procedure
