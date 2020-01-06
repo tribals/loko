@@ -1,6 +1,6 @@
 @c -*-texinfo-*-
 @c Loko Scheme Developer's Manual.
-@c Copyright © 2019 Göran Weinholt
+@c Copyright © 2019, 2020 Göran Weinholt
 @c See loko.texi for the license.
 
 @node Standard libraries
@@ -32,6 +32,12 @@ Documented at @url{https://srfi.schemers.org/srfi-170/srfi-170.html}.
 
 See the package @url{https://akkuscm.org/packages/chez-srfi/,
 chez-srfi} for many other SRFIs.
+
+The package @url{https://akkuscm.org/packages/loko-srfi/, loko-srfi}
+also provides SRFIs. This package is for SRFIs that create too much
+entanglement through their dependencies to be suitable for either
+chez-srfi or Loko Scheme proper. At the time of writing it provides
+SRFI 106 (basic sockets).
 
 @c Local Variables:
 @c TeX-master: "loko.texi"
