@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019-2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -27,8 +27,6 @@
     condition-syscall-errno
     condition-syscall-symbol
     condition-syscall-message
-
-    add-fdes-finalizer!
 
     sys_accept4
     sys_bind
@@ -116,6 +114,7 @@
   (import
     (rnrs (6))
     (loko system unsafe)
+    (only (loko system $host) call-fd-finalizer)
     (loko arch amd64 linux-numbers))
 
 (define-condition-type &syscall-errno &error
@@ -131,22 +130,6 @@
               (make-syscall-error* who errno (car x) (cdr x))))
         (else (make-syscall-error* who errno #f #f))))
 
-;; FIXME: This should be done in (loko runtime io), otherwise dynamically
-;; loaded code gets its own finalizers hashtable.
-(define *finalizers* (make-eqv-hashtable))
-(define (add-fdes-finalizer! fdes finalizer)
-  (hashtable-update! *finalizers* fdes
-                     (lambda (old)
-                       (cons finalizer old))
-                     '()))
-
-(define (call-fd-finalizer fd)
-  (cond ((hashtable-ref *finalizers* fd #f)
-         => (lambda (finalizer*)
-              (hashtable-delete! *finalizers* fd)
-              (for-each (lambda (finalizer)
-                          (finalizer fd))
-                        finalizer*)))))
 
 ;; FIXME: fcntl and dup3 can also close file descriptors
 (define sys_close/finalizer

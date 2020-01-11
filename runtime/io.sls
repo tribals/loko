@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019-2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -91,7 +91,9 @@
     open-output-string
     get-output-string
     port-file-descriptor
-    port-file-descriptor-set!)
+    port-file-descriptor-set!
+    add-fdes-finalizer!
+    call-fd-finalizer)
   (import
     (except (rnrs)
             buffer-mode? latin-1-codec utf-8-codec utf-16-codec
@@ -196,6 +198,24 @@
 (define (eof-object) (sys:eof-object))
 
 (define (eof-object? x) (sys:eof-object? x))
+
+;; File descriptor finalizers. Used to do something special when an fd
+;; is closed.
+(define *finalizers* (make-eqv-hashtable))
+
+(define (add-fdes-finalizer! fdes finalizer)
+  (hashtable-update! *finalizers* fdes
+                     (lambda (old)
+                       (cons finalizer old))
+                     '()))
+
+(define (call-fd-finalizer fd)
+  (cond ((hashtable-ref *finalizers* fd #f)
+         => (lambda (finalizer*)
+              (hashtable-delete! *finalizers* fd)
+              (for-each (lambda (finalizer)
+                          (finalizer fd))
+                        finalizer*)))))
 
 ;; XXX: Needs to be reworked
 (define-record-type port

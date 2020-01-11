@@ -1142,6 +1142,8 @@
     (garbage-collection-count $host)
     (nanosleep                $host)
     (stack-trace              $host)
+    (add-fdes-finalizer!      $host)
+    (call-fd-finalizer        $host)
 
     (dma-allocate             $host)
     (dma-free                 $host)
