@@ -222,6 +222,11 @@ not fully compatible with SRFI-39. This variant is very common in
 Scheme implementations and matches the one used in e.g. Chez Scheme.
 @end deffn
 
+@deffn Procedure loko-version
+The version number of the Loko Scheme runtime. This is a SemVer number
+and may include build information in the future.
+@end deffn
+
 @c Local Variables:
 @c TeX-master: "loko.texi"
 @c End:

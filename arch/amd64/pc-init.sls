@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019-2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -48,7 +48,7 @@
     (loko system $x86)
     (loko system $host)
     (loko system $primitives)
-    (only (akku metadata) main-package-version))
+    (only (loko) loko-version))
 
 ;; Boot modules.
 ;; (("filename" (args ...) base-address length) ...)
@@ -1380,7 +1380,7 @@
 
   (check-cpu)
   (check-apic-base)
-  (print "Loko Scheme " main-package-version " <https://scheme.fail>")
+  (print "Loko Scheme " (loko-version) " <https://scheme.fail>")
   (init-set! '$mmap longmode-mmap)
   (init-set! 'exit
              (lambda (status)

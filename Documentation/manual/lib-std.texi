@@ -37,7 +37,7 @@ The package @url{https://akkuscm.org/packages/loko-srfi/, loko-srfi}
 also provides SRFIs. This package is for SRFIs that create too much
 entanglement through their dependencies to be suitable for either
 chez-srfi or Loko Scheme proper. At the time of writing it provides
-SRFI 106 (basic sockets).
+SRFI 106 (basic sockets) for Linux.
 
 @c Local Variables:
 @c TeX-master: "loko.texi"

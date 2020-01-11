@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Loko Scheme - an R6RS Scheme compiler
-# Copyright © 2019 Göran Weinholt
+# Copyright © 2019-2020 Göran Weinholt
 
 LINUX_SOURCE := /lib/modules/$(shell uname -r)/source
 
@@ -8,8 +8,10 @@ DESTDIR=
 PREFIX=/usr/local
 INSTALL=install
 INSTALLINFO=install-info
+VERSION=$(shell awk -F'"' '/akku-package/ {print $$4}' Akku.manifest)
 
-do_subst = sed -e 's,[@]PREFIX[@],$(PREFIX),g'
+do_subst = sed -e 's,[@]PREFIX[@],$(PREFIX),g' \
+               -e 's,[@]VERSION[@],$(VERSION),g'
 
 all: loko scheme-script
 
