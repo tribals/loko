@@ -15,7 +15,7 @@ do_subst = sed -e 's,[@]PREFIX[@],$(PREFIX),g' \
 
 all: loko scheme-script
 
-config.sls: config.sls.in
+config.sls: config.sls.in Akku.manifest
 	$(do_subst) < config.sls.in > config.sls
 
 .akku/env: config.sls
