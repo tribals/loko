@@ -1,7 +1,8 @@
 SUBDIRS = \
-  etherdump \
   driveinfo \
+  etherdump \
   hello \
+  irc-server \
   lspci \
   lsusb \
   ps2demo \
