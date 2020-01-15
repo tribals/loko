@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -24,10 +24,15 @@
     get-environment-variable)
   (import
     (rnrs (6))
-    (only (chezscheme) load-shared-object foreign-procedure))
+    (only (chezscheme) load-shared-object foreign-procedure machine-type))
 
-(define dummy
-  (load-shared-object "libc.so.6"))
+(define dummy                           ;yet another copy of this funny table
+  (case (machine-type)
+    ((ta6le a6le i3le ti3le arm32le ppc32le) (load-shared-object "libc.so.6"))
+    ((ta6fb a6fb i3fb ti3fb arm32fb ppc32fb) (load-shared-object "libc.so.7"))
+    ((i3osx ti3osx a6osx ta6osx) (load-shared-object "libc.dylib"))
+    ((ta6nt a6nt i3nt ti3nt) (load-shared-object "crtdll.dll"))
+    (else (load-shared-object "libc.so"))))
 
 (define get-environment-variable
   (foreign-procedure "getenv" (string) string)))
