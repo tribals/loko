@@ -36,7 +36,7 @@
   (display "Loko Scheme ")
   (display (loko-version))
   (display "
-Copyright © 2019 Göran Weinholt
+Copyright © 2020 Göran Weinholt
 See <https://scheme.fail/> for source code and new releases.
 License AGPLv3+: GNU Affero GPL version 3 or later
   <https://www.gnu.org/licenses/agpl.html>
