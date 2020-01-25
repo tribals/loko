@@ -9,6 +9,8 @@ PREFIX=/usr/local
 INSTALL=install
 INSTALLINFO=install-info
 VERSION=$(shell awk -F'"' '/akku-package/ {print $$4}' Akku.manifest)
+# Chez Scheme
+BOOTSTRAPSCHEME=scheme
 
 do_subst = sed -e 's,[@]PREFIX[@],$(PREFIX),g' \
                -e 's,[@]VERSION[@],$(VERSION),g'
@@ -22,7 +24,7 @@ config.sls: config.sls.in Akku.manifest
 	akku install
 
 loko: .akku/env
-	LOKO_SOURCE=.akku/lib .akku/env scheme --program compile-loko.sps
+	LOKO_SOURCE=.akku/lib .akku/env $(BOOTSTRAPSCHEME) --program compile-loko.sps
 	chmod +x loko.out
 	if [ -f loko ]; then mv -f loko loko.old; fi
 	mv -f loko.out loko
@@ -71,10 +73,11 @@ samples:: loko
 
 clean:
 	rm -f header-snarfer.c header-snarfer
-	rm -f loko loko.out
+	rm -f loko loko.out loko.old
 	rm -f scheme-script scheme-script.old
 	rm -f config.sls
 	rm -f Documentation/manual/version.texi Documentation/manual/loko*.info Documentation/manual/loko.pdf
+	rm -f Documentation/manual/loko.aux Documentation/manual/loko.cp Documentation/manual/loko.cps Documentation/manual/loko.html Documentation/manual/loko.log Documentation/manual/loko.toc Documentation/manual/loko.vr Documentation/manual/loko.vrs
 	$(MAKE) -C samples clean
 
 install: all
