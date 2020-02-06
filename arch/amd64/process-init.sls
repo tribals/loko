@@ -107,6 +107,7 @@
       cpu-addr)))
 
 (define (dma-free addr)
+  (assert (fixnum? addr))
   (let* ((v `#(free ,addr))
          (s ($process-yield v)))
     (unless (eq? s 'ok)

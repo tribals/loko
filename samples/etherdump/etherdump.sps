@@ -1,12 +1,14 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019-2020 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: MIT
 #!r6rs
 
-;;; Dump ethernet traffic on an RTL8139
+;;; Dump ethernet traffic
 
 (import
   (rnrs (6))
+  (loko drivers net)
+  (loko drivers net virtio)
   (loko drivers pci)
   (loko system unsafe)
   (loko system fibers)
@@ -102,7 +104,7 @@
   (gotoxy 0 0)
   (text-color Yellow)
   (text-background Blue)
-  (print "etherdump.sps - rtl8139 ethernet frame printer demo")
+  (print "etherdump.sps - ethernet frame printer demo")
   (clreol)
 
   (gotoxy 0 (- (window-maxy) 1))
@@ -223,7 +225,7 @@
   (define (print-mac start)
     (do ((i 0 (fx+ i 1)))
         ((fx=? i 6))
-      (let ((b (get-mem-u8 (fx+ start 1))))
+      (let ((b (get-mem-u8 (fx+ start i))))
         (when (fx<? b #x10) (print "0"))
         (print (number->string b 16))
         (unless (fx=? i 5)
@@ -317,6 +319,15 @@
       (rtl8139-main irq (pcibar-base bar0) rxbuf rxbuflen)
       (dma-free rxbuf))))
 
+;; Receive and print packets
+(define (receive-loop iface)
+  (let lp ()
+    (let ((pkt (get-message (iface-rx-ch iface))))
+      (let ((buf0 (car (netpkt-bufs pkt))))
+        (handle-packet (car buf0) (cdr buf0)))
+      (netpkt-free! pkt)
+      (lp))))
+
 ;; Check that this is a device the driver supports. Could check more.
 (define (probe-pci-rtl8139 dev)
   (and (eqv? (pcidev-vendor-id dev) #x10EC)
@@ -324,7 +335,7 @@
 
 (define *devs* (pci-scan-bus #f))
 
-(println "Scanning the PCI bus for rtl8139 devices...")
+(println "Scanning the PCI bus for supported network cards...")
 (update-screen)
 
 (let ((devs *devs*))
@@ -339,9 +350,20 @@
               (spawn-fiber (lambda ()
                              (driver-pci-rtl8139 dev)))
               #t)
+             ((probe·pci·virtio-net? dev)
+              (print "Found a virtio network card on ")
+              (println (list (pcidev-bus dev)
+                             (pcidev-dev dev)
+                             (pcidev-func dev)))
+              (let ((iface (make-iface 'ethernet)))
+                (spawn-fiber (lambda ()
+                               (receive-loop iface)))
+                (spawn-fiber (lambda ()
+                               (driver·pci·virtio-net dev iface))))
+              #t)
              (else #f)))
      devs)
-    (println "No rtl8139 found!")))
+    (println "No network card found!")))
 
 ;; Keep the screen updated. Not multiprocessing safe, but fibers are
 ;; currently cooperative anyway.

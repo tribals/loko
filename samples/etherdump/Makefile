@@ -1,5 +1,5 @@
 # Loko Scheme sample
-# Copyright © 2019 Göran Weinholt
+# Copyright © 2019, 2020 Göran Weinholt
 # SPDX-License-Identifier: MIT
 
 LOKO := ../../loko
@@ -20,6 +20,22 @@ run: $(PROGRAM)
 	  -debugcon vc -serial stdio \
 	  -net nic,model=rtl8139 \
 	  -net tap,ifname=tap0,script=no,downscript=no \
+	  -append 'LOKO_LIBRARY_PATH=/boot/.akku/lib CONSOLE=com1' \
+	  -initrd .akku/lib/text-mode/terminfo/builtins.sls
+
+run-virtio: $(PROGRAM)
+	qemu-system-x86_64 -enable-kvm -kernel $(PROGRAM) -m 512 \
+	  -debugcon vc -serial stdio \
+	  -net nic,model=virtio-net-pci \
+	  -net tap,ifname=tap0,script=no,downscript=no \
+	  -append 'LOKO_LIBRARY_PATH=/boot/.akku/lib CONSOLE=com1' \
+	  -initrd .akku/lib/text-mode/terminfo/builtins.sls
+
+run-virtio-bridge: $(PROGRAM)
+	qemu-system-x86_64 -enable-kvm -kernel $(PROGRAM) -m 512 \
+	  -debugcon vc -serial stdio \
+	  -netdev tap,helper=/usr/lib/qemu/qemu-bridge-helper,id=hn0 \
+	  -device virtio-net-pci,netdev=hn0,id=nic1 \
 	  -append 'LOKO_LIBRARY_PATH=/boot/.akku/lib CONSOLE=com1' \
 	  -initrd .akku/lib/text-mode/terminfo/builtins.sls
 
