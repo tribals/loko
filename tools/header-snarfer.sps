@@ -1,6 +1,6 @@
 #!/usr/bin/env scheme-script
 ;; -*- coding: utf-8; mode: scheme -*-
-;; Copyright © 2018, 2019 Göran Weinholt
+;; Copyright © 2018, 2019, 2020 Göran Weinholt
 ;; SPDX-License-Identifier: MIT
 
 ;;; C header snarfer for syscall ABIs
@@ -69,9 +69,7 @@
     __NR_open
     __NR_openat
     __NR_pipe2
-    __NR_preadv
     __NR_preadv2
-    __NR_pwritev
     __NR_pwritev2
     __NR_read
     __NR_readlinkat
@@ -385,7 +383,7 @@
     TCSADRAIN
     TCSAFLUSH
 
-    (c-include "asm/signal.h")
+    (c-include "linux/signal.h")
     (fmt "%d")
     SIG_BLOCK
     SIG_UNBLOCK
@@ -515,7 +513,7 @@
     AT_SYSINFO_EHDR
     AT_VECTOR_SIZE_ARCH
 
-    (c-include "asm/fcntl.h")
+    (c-include "linux/fcntl.h")
     AT_FDCWD
     (fmt "#o%o")
     O_RDONLY
@@ -711,12 +709,74 @@
     SO_BSDCOMPAT
     SO_REUSEPORT
 
+    ;; XXX: linux/if.h conflicts with linux/signal.h (Linux 5.4.13)
+    ;;(c-include "linux/if.h")
+    (define IFNAMSIZ 16)
+    (define offsetof-ifreq-ifr_flags 16)
+    (define sizeof-ifreq 40)
+    (c-include "linux/if_tun.h")
+    (fmt "%d")
+    TUN_READQ_SIZE
+    (fmt "#x%lx")                       ;ioctls
+    TUNSETNOCSUM
+    TUNSETDEBUG
+    TUNSETIFF
+    TUNSETPERSIST
+    TUNSETOWNER
+    TUNSETLINK
+    TUNSETGROUP
+    TUNGETFEATURES
+    TUNSETOFFLOAD
+    TUNSETTXFILTER
+    TUNGETIFF
+    TUNGETSNDBUF
+    TUNSETSNDBUF
+    TUNATTACHFILTER
+    TUNDETACHFILTER
+    TUNGETVNETHDRSZ
+    TUNSETVNETHDRSZ
+    TUNSETQUEUE
+    TUNSETIFINDEX
+    TUNGETFILTER
+    TUNSETVNETLE
+    TUNGETVNETLE
+    TUNSETVNETBE
+    TUNGETVNETBE
+    TUNSETSTEERINGEBPF
+    TUNSETFILTEREBPF
+    TUNSETCARRIER
+    (fmt "#x%x")
+    TUNGETDEVNETNS
+    (fmt "#x%x")
+    IFF_TUN
+    IFF_TAP
+    IFF_NAPI
+    IFF_NAPI_FRAGS
+    IFF_NO_PI
+    IFF_VNET_HDR
+    IFF_TUN_EXCL
+    IFF_MULTI_QUEUE
+    IFF_ATTACH_QUEUE
+    IFF_DETACH_QUEUE
+    IFF_PERSIST
+    IFF_NOFILTER
+    TUN_PKT_STRIP
+    TUN_F_CSUM
+    TUN_F_TSO4
+    TUN_F_TSO6
+    TUN_F_TSO_ECN
+    TUN_F_UFO
+    (struct tun_pi flags proto)
+
     (c-include "linux/resource.h")
     PRIO_MIN
     PRIO_MAX
     PRIO_PROCESS
     PRIO_PGRP
     PRIO_USER
+
+    (c-include "linux/uio.h")
+    (struct iovec iov_base iov_len)
 
     ;; This isn't in the UAPI headers. For the PF_ defines, just use
     ;; the AF_ name, they are identical. Apparently some of these

@@ -39,5 +39,8 @@ run-virtio-bridge: $(PROGRAM)
 	  -append 'LOKO_LIBRARY_PATH=/boot/.akku/lib CONSOLE=com1' \
 	  -initrd .akku/lib/text-mode/terminfo/builtins.sls
 
+run-native: $(PROGRAM)
+	.akku/env ./etherdump tap0
+
 clean:
 	rm -f $(PROGRAM)

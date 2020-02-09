@@ -7,7 +7,9 @@
 
 (import
   (rnrs (6))
+  (only (loko) machine-type)
   (loko drivers net)
+  (loko drivers net tun)
   (loko drivers net virtio)
   (loko drivers pci)
   (loko system unsafe)
@@ -81,7 +83,9 @@
                      (let ((ch (text-ref buf (fx+ idx x))))
                        (unless (textcell-unused? ch)
                          (put-mem-u8 (fx+ mem-base mem-offset)
-                                     (char->integer ch))
+                                     (if (eqv? ch #\│)
+                                         #xB3  ;VGA ROM font...
+                                         (char->integer ch)))
                          (let ((fg (closest-color (fg-ref fgbuf (fx+ idx x)) 7))
                                (bg (closest-color (bg-ref bgbuf (fx+ idx x)) 0)))
                            (put-mem-u8 (fx+ mem-base (fx+ mem-offset 1))
@@ -104,7 +108,7 @@
   (gotoxy 0 0)
   (text-color Yellow)
   (text-background Blue)
-  (print "etherdump.sps - ethernet frame printer demo")
+  (print "etherdump.sps - Ethernet frame printer demo for Loko Scheme")
   (clreol)
 
   (gotoxy 0 (- (window-maxy) 1))
@@ -115,7 +119,8 @@
   (set-window 0 1 (window-maxx) (- (window-maxy) 1))
   (clrscr))
 
-(current-console (make-console (vga-textmode-backend)))
+(when (eq? (vector-ref (machine-type) 1) 'pc)
+  (current-console (make-console (vga-textmode-backend))))
 (draw-ui)
 
 ;;; RTL8139
@@ -194,6 +199,9 @@
   (put-i/o-u8 (fx+ base reg-CR) (fxior cr-RE cr-TE))
   (println "rtl8139 reset"))
 
+(define sep
+  "\xB3; ")
+
 (define (handle-packet buf len)
   (define (hexdump start end)
     (define (bytes start end)
@@ -210,11 +218,11 @@
     (do ((i start (fx+ i 16)))
         ((fx>=? i end))
       (bytes i end)
-      (print "\xB3; ")
+      (print "│ ")
       (bytes (fx+ i 4) end)
-      (print "\xB3; ")
+      (print "│ ")
       (bytes (fx+ i 8) end)
-      (print "\xB3; ")
+      (print "│ ")
       (bytes (fx+ i 12) end)
       (print "  ")
       (text-color Default)
@@ -333,40 +341,51 @@
   (and (eqv? (pcidev-vendor-id dev) #x10EC)
        (eqv? (pcidev-device-id dev) #x8139)))
 
-(define *devs* (pci-scan-bus #f))
+(case (vector-ref (machine-type) 1)
+  ((pc)
+   (let ((*devs* (pci-scan-bus #f)))
+     (println "Scanning the PCI bus for supported network cards...")
+     (update-screen)
 
-(println "Scanning the PCI bus for supported network cards...")
-(update-screen)
-
-(let ((devs *devs*))
-  (or
-    (find
-     (lambda (dev)
-       (cond ((probe-pci-rtl8139 dev)
-              (print "Found an rtl8139 on ")
-              (println (list (pcidev-bus dev)
-                             (pcidev-dev dev)
-                             (pcidev-func dev)))
-              (spawn-fiber (lambda ()
-                             (driver-pci-rtl8139 dev)))
-              #t)
-             ((probe·pci·virtio-net? dev)
-              (print "Found a virtio network card on ")
-              (println (list (pcidev-bus dev)
-                             (pcidev-dev dev)
-                             (pcidev-func dev)))
-              (let ((iface (make-iface 'ethernet)))
-                (spawn-fiber (lambda ()
-                               (receive-loop iface)))
-                (spawn-fiber (lambda ()
-                               (driver·pci·virtio-net dev iface))))
-              #t)
-             (else #f)))
-     devs)
-    (println "No network card found!")))
+     (let ((devs *devs*))
+       (or
+         (find
+          (lambda (dev)
+            (cond ((probe-pci-rtl8139 dev)
+                   (print "Found an rtl8139 on ")
+                   (println (list (pcidev-bus dev)
+                                  (pcidev-dev dev)
+                                  (pcidev-func dev)))
+                   (spawn-fiber (lambda ()
+                                  (driver-pci-rtl8139 dev)))
+                   #t)
+                  ((probe·pci·virtio-net? dev)
+                   (print "Found a virtio network card on ")
+                   (println (list (pcidev-bus dev)
+                                  (pcidev-dev dev)
+                                  (pcidev-func dev)))
+                   (let ((iface (make-iface 'ethernet)))
+                     (spawn-fiber (lambda ()
+                                    (receive-loop iface)))
+                     (spawn-fiber (lambda ()
+                                    (driver·pci·virtio-net dev iface))))
+                   #t)
+                  (else #f)))
+          devs)
+         (println "No network card found!")))))
+  (else
+   (let ((iface (make-iface 'ethernet))
+         (devname (cadr (command-line))))
+     (print "Opening the TAP interface ")
+     (println devname)
+     (update-screen)
+     (spawn-fiber (lambda ()
+                    (receive-loop iface)))
+     (spawn-fiber (lambda ()
+                    (driver·kernel·tun (cadr (command-line)) iface))))))
 
 ;; Keep the screen updated. Not multiprocessing safe, but fibers are
-;; currently cooperative anyway.
+;; cooperative in Loko.
 (let lp ()
   (sleep 0.1)
   (update-screen)

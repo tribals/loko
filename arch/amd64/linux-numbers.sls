@@ -64,9 +64,7 @@
     __NR_open
     __NR_openat
     __NR_pipe2
-    __NR_preadv
     __NR_preadv2
-    __NR_pwritev
     __NR_pwritev2
     __NR_read
     __NR_readlinkat
@@ -682,11 +680,67 @@
     SO_LINGER
     SO_BSDCOMPAT
     SO_REUSEPORT
+    IFNAMSIZ
+    offsetof-ifreq-ifr_flags
+    sizeof-ifreq
+    TUN_READQ_SIZE
+    TUNSETNOCSUM
+    TUNSETDEBUG
+    TUNSETIFF
+    TUNSETPERSIST
+    TUNSETOWNER
+    TUNSETLINK
+    TUNSETGROUP
+    TUNGETFEATURES
+    TUNSETOFFLOAD
+    TUNSETTXFILTER
+    TUNGETIFF
+    TUNGETSNDBUF
+    TUNSETSNDBUF
+    TUNATTACHFILTER
+    TUNDETACHFILTER
+    TUNGETVNETHDRSZ
+    TUNSETVNETHDRSZ
+    TUNSETQUEUE
+    TUNSETIFINDEX
+    TUNGETFILTER
+    TUNSETVNETLE
+    TUNGETVNETLE
+    TUNSETVNETBE
+    TUNGETVNETBE
+    TUNSETSTEERINGEBPF
+    TUNSETFILTEREBPF
+    TUNSETCARRIER
+    TUNGETDEVNETNS
+    IFF_TUN
+    IFF_TAP
+    IFF_NAPI
+    IFF_NAPI_FRAGS
+    IFF_NO_PI
+    IFF_VNET_HDR
+    IFF_TUN_EXCL
+    IFF_MULTI_QUEUE
+    IFF_ATTACH_QUEUE
+    IFF_DETACH_QUEUE
+    IFF_PERSIST
+    IFF_NOFILTER
+    TUN_PKT_STRIP
+    TUN_F_CSUM
+    TUN_F_TSO4
+    TUN_F_TSO6
+    TUN_F_TSO_ECN
+    TUN_F_UFO
+    sizeof-tun_pi
+    offsetof-tun_pi-flags
+    offsetof-tun_pi-proto
     PRIO_MIN
     PRIO_MAX
     PRIO_PROCESS
     PRIO_PGRP
     PRIO_USER
+    sizeof-iovec
+    offsetof-iovec-iov_base
+    offsetof-iovec-iov_len
     AF_UNSPEC
     AF_LOCAL
     AF_INET
@@ -812,9 +866,7 @@
 (define-inlined __NR_open 2)
 (define-inlined __NR_openat 257)
 (define-inlined __NR_pipe2 293)
-(define-inlined __NR_preadv 295)
 (define-inlined __NR_preadv2 327)
-(define-inlined __NR_pwritev 296)
 (define-inlined __NR_pwritev2 328)
 (define-inlined __NR_read 0)
 (define-inlined __NR_readlinkat 267)
@@ -1131,7 +1183,7 @@
 (define-inlined TCSADRAIN 1)
 (define-inlined TCSAFLUSH 2)
 
-;;; asm/signal.h
+;;; linux/signal.h
 (define-inlined SIG_BLOCK 0)
 (define-inlined SIG_UNBLOCK 1)
 (define-inlined SIG_SETMASK 2)
@@ -1290,7 +1342,7 @@
 (define-inlined AT_SYSINFO_EHDR 33)
 (define-inlined AT_VECTOR_SIZE_ARCH 2)
 
-;;; asm/fcntl.h
+;;; linux/fcntl.h
 (define-inlined AT_FDCWD -100)
 (define-inlined O_RDONLY #o0)
 (define-inlined O_WRONLY #o1)
@@ -1490,6 +1542,61 @@
 (define-inlined SO_LINGER 13)
 (define-inlined SO_BSDCOMPAT 14)
 (define-inlined SO_REUSEPORT 15)
+(define-inlined IFNAMSIZ 16)
+(define-inlined offsetof-ifreq-ifr_flags 16)
+(define-inlined sizeof-ifreq 40)
+
+;;; linux/if_tun.h
+(define-inlined TUN_READQ_SIZE 500)
+(define-inlined TUNSETNOCSUM #x400454c8)
+(define-inlined TUNSETDEBUG #x400454c9)
+(define-inlined TUNSETIFF #x400454ca)
+(define-inlined TUNSETPERSIST #x400454cb)
+(define-inlined TUNSETOWNER #x400454cc)
+(define-inlined TUNSETLINK #x400454cd)
+(define-inlined TUNSETGROUP #x400454ce)
+(define-inlined TUNGETFEATURES #x800454cf)
+(define-inlined TUNSETOFFLOAD #x400454d0)
+(define-inlined TUNSETTXFILTER #x400454d1)
+(define-inlined TUNGETIFF #x800454d2)
+(define-inlined TUNGETSNDBUF #x800454d3)
+(define-inlined TUNSETSNDBUF #x400454d4)
+(define-inlined TUNATTACHFILTER #x401054d5)
+(define-inlined TUNDETACHFILTER #x401054d6)
+(define-inlined TUNGETVNETHDRSZ #x800454d7)
+(define-inlined TUNSETVNETHDRSZ #x400454d8)
+(define-inlined TUNSETQUEUE #x400454d9)
+(define-inlined TUNSETIFINDEX #x400454da)
+(define-inlined TUNGETFILTER #x801054db)
+(define-inlined TUNSETVNETLE #x400454dc)
+(define-inlined TUNGETVNETLE #x800454dd)
+(define-inlined TUNSETVNETBE #x400454de)
+(define-inlined TUNGETVNETBE #x800454df)
+(define-inlined TUNSETSTEERINGEBPF #x800454e0)
+(define-inlined TUNSETFILTEREBPF #x800454e1)
+(define-inlined TUNSETCARRIER #x400454e2)
+(define-inlined TUNGETDEVNETNS #x54e3)
+(define-inlined IFF_TUN #x1)
+(define-inlined IFF_TAP #x2)
+(define-inlined IFF_NAPI #x10)
+(define-inlined IFF_NAPI_FRAGS #x20)
+(define-inlined IFF_NO_PI #x1000)
+(define-inlined IFF_VNET_HDR #x4000)
+(define-inlined IFF_TUN_EXCL #x8000)
+(define-inlined IFF_MULTI_QUEUE #x100)
+(define-inlined IFF_ATTACH_QUEUE #x200)
+(define-inlined IFF_DETACH_QUEUE #x400)
+(define-inlined IFF_PERSIST #x800)
+(define-inlined IFF_NOFILTER #x1000)
+(define-inlined TUN_PKT_STRIP #x1)
+(define-inlined TUN_F_CSUM #x1)
+(define-inlined TUN_F_TSO4 #x2)
+(define-inlined TUN_F_TSO6 #x4)
+(define-inlined TUN_F_TSO_ECN #x8)
+(define-inlined TUN_F_UFO #x10)
+(define-inlined sizeof-tun_pi 4)
+(define-inlined offsetof-tun_pi-flags 0)
+(define-inlined offsetof-tun_pi-proto 2)
 
 ;;; linux/resource.h
 (define-inlined PRIO_MIN -20)
@@ -1497,6 +1604,11 @@
 (define-inlined PRIO_PROCESS 0)
 (define-inlined PRIO_PGRP 1)
 (define-inlined PRIO_USER 2)
+
+;;; linux/uio.h
+(define-inlined sizeof-iovec 16)
+(define-inlined offsetof-iovec-iov_base 0)
+(define-inlined offsetof-iovec-iov_len 8)
 (define-inlined AF_UNSPEC 0)
 (define-inlined AF_LOCAL 1)
 (define-inlined AF_INET 2)

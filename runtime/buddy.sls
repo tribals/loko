@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -28,13 +28,18 @@
 ;; The algorithms are described in _The Art of Computer Programming_
 ;; volume 1 (pp. 442-444) by Donald E. Knuth himself.
 
+;; The buddy allocator can be combined with a SLAB allocator (or
+;; similar) for greater efficiency.
+
 (library (loko runtime buddy)
   (export
     make-buddy buddy-allocate! buddy-free!
     buddy-start-address
     (rename (buddy-free buddy-free-amount)
             (buddy-size buddy-capacity))
-    buddy-dump)
+    buddy-dump
+    clear-page
+    buddies-allocate! buddies-free!)
   (import
     (rnrs (6))
     (loko system unsafe))
@@ -353,4 +358,58 @@
          (lambda (L)
            (dump-list buddy L)))
         (else
-         (print "  -> ()")))))))
+         (print "  -> ()"))))))
+
+;; Utility to zero the memory of a mapped memory page
+(define (clear-page &page)
+  (do ((top (fx+ &page 4096))
+       (addr &page (fx+ addr 16)))
+      ((fx=? addr top))
+    (put-mem-s61 addr 0)
+    (put-mem-s61 (fx+ addr 8) 0)))
+
+;;; Higher order buddy stuff
+
+;; XXX: To use these procedures, the buddy allocators must all have a
+;; lowest order of 12, meaning they always allocate multiples of 4096.
+
+;; This is used to allocate memory for DMA or IPC, with the
+;; requirement that only the bits in mask can be 1s.
+(define (buddies-allocate! buddies size mask)
+  (let lp ((buddies buddies))
+    (if (null? buddies)
+        #f
+        (let ((buddy (car buddies)))
+          (let* ((start (buddy-start-address buddy))
+                 (end (fx+ start (buddy-size buddy))))
+            (cond
+              ((not (and (fx=? start (fxand start mask))
+                         (fx=? end (fxand end mask))))
+               ;; The wrong bits are set
+               (lp (cdr buddies)))
+              ((buddy-allocate! buddy size) =>
+               (lambda (addr)
+                 #;
+                 (print "DMA: #x" (number->string addr 16) " - #x"
+                        (number->string (+ addr size) 16))
+                 (do ((a addr (fx+ a 4096))
+                      (end (fx+ addr size)))
+                     ((fx>=? a end))
+                   (clear-page a))
+                 addr))
+              (else
+               (lp (cdr buddies)))))))))
+
+;; Free memory that was allocated using buddies-allocate!.
+(define (buddies-free! buddies addr)
+  (let lp ((buddies buddies))
+    (if (null? buddies)
+        #f
+        (let ((buddy (car buddies)))
+          (let* ((start (buddy-start-address buddy))
+                 (end (fx+ start (buddy-size buddy))))
+            (cond
+              ((and (fx<=? start addr end))
+               (buddy-free! buddy addr))
+              (else
+               (lp (cdr buddies))))))))))

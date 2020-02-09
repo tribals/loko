@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -30,6 +30,7 @@
     (rnrs (6))
     (only (loko runtime init) init-set!)
     (loko system unsafe)
+    (loko runtime buddy)
     (loko arch amd64 linux-numbers)
     (loko arch amd64 linux-syscalls)
     (loko arch amd64 processes)
@@ -247,45 +248,20 @@
             (nanoseconds (* freq (expt 10 9))))
         (timer-settime timer seconds nanoseconds)))))
 
-(define (linux-init)
-  (define (linux-mmap start length type)
-    (sys_mmap start length
-              (case type
-                ((stack heap)
-                 (fxior PROT_READ PROT_WRITE))
-                #;
-                ((trap)
-                 (mmap-protection 'PROT_NONE))
-                ((text)
-                 (fxior PROT_READ PROT_WRITE PROT_EXEC))
-                (else
-                 (error 'mmap "Unsupported type" type)))
-              (case type
-                ((stack)
-                 (fxior MAP_PRIVATE MAP_FIXED MAP_ANONYMOUS))
-                ((heap text)
-                 (fxior MAP_PRIVATE MAP_FIXED MAP_ANONYMOUS))
-                (else
-                 (error 'mmap "Unsupported type" type)))
-              -1 0)
-    (if #f #f))
+(define (linux-init-heap)
+  ;; Just a modest little heap for use with dma-allocate/dma-free on
+  ;; Linux.
+  (define tiny-heap
+    (let ((base (* 4 1024 1024 1024))
+          (size (* 2 1024 1024)))
+      (sys_mmap base size (fxior PROT_READ PROT_WRITE)
+                (fxior MAP_PRIVATE MAP_FIXED MAP_ANONYMOUS)
+                -1 0)
+      (make-buddy base size 12)))
+  (list tiny-heap))
 
-  (init-set! '$mmap linux-mmap)
-  (init-set! 'exit (lambda (status)
-                     ;; XXX: status must be a byte?
-                     (let lp ()
-                       (sys_exit (if (fixnum? status)
-                                     status
-                                     (if (not status) 1 0)))
-                       (lp))))
-  (init-set! 'machine-type '#(amd64 linux))
-  (linux-init-signal-handlers)
-  (linux-init-terminal)
-  (linux-init-check-alignment)
-  (linux-init-process-data)
-  (linux-init-setup-afl)
-  (linux-init-preemption-timer)
-
+;; Pid 0 for Loko on Linux
+(define (linux-scheduler buddies)
   ;; TODO: if msg is 'preempted then SIGURG delivery has been
   ;; disabled. When scheduling a process that was preempted there
   ;; is no need to manually unmask SIGURG. But if SIGURG is
@@ -295,12 +271,15 @@
   ;; preempted it is likely necessary to mask SIGURG first, to
   ;; prevent a race condition. See sigprocmask.
 
+  ;; TODO: most of the messages should have an implementation in
+  ;; common with the one in pc-init, and probably the basic scheduling
+  ;; as well.
+
   ;; TODO: more than one process
 
   ;; TODO: use epoll here to do the equivalent of IRQs and HLT, to
   ;; allow fiber schedulers to exist in multiple processes
 
-  ;; Pid 0 for Linux
   (let ((sp* ($process-start 1))
         (m* #f)
         (pid* 1)
@@ -347,10 +326,71 @@
             ((environment)
              (set! m* (get-environment-variables)))
             ((get-pid)
-             (set! m* pid*)))))
+             (set! m* pid*))))
+        (when (vector? msg)
+          (case (vector-ref msg 0)
+            ((allocate)
+             (let ((size (vector-ref msg 1))
+                   (mask (vector-ref msg 2)))
+               ;; Allocate a consecutive memory region.
+               (cond ((buddies-allocate! buddies size mask) =>
+                      (lambda (addr)
+                        (vector-set! msg 3 addr)
+                        (set! m* 'ok)))
+                     (else
+                      (set! m* #f)))))
+            ((free)
+             (let ((addr (vector-ref msg 1)))
+               ;; Deallocate a previously allocated region.
+               (cond ((buddies-free! buddies addr) =>
+                      (lambda (addr)
+                        (set! m* 'ok)))
+                     (else
+                      (set! m* #f))))))))
       (let ((sp ($processor-data-ref CPU-VECTOR:SCHEDULER-SP)))
         ($processor-data-set! CPU-VECTOR:SCHEDULER-SP 0)  ;indicate scheduler is running
         (lp sp)))))
+
+(define (linux-init)
+  (define (linux-mmap start length type)
+    (sys_mmap start length
+              (case type
+                ((stack heap)
+                 (fxior PROT_READ PROT_WRITE))
+                #;
+                ((trap)
+                 (mmap-protection 'PROT_NONE))
+                ((text)
+                 (fxior PROT_READ PROT_WRITE PROT_EXEC))
+                (else
+                 (error 'mmap "Unsupported type" type)))
+              (case type
+                ((stack)
+                 (fxior MAP_PRIVATE MAP_FIXED MAP_ANONYMOUS))
+                ((heap text)
+                 (fxior MAP_PRIVATE MAP_FIXED MAP_ANONYMOUS))
+                (else
+                 (error 'mmap "Unsupported type" type)))
+              -1 0)
+    (if #f #f))
+
+  (init-set! '$mmap linux-mmap)
+  (init-set! 'exit (lambda (status)
+                     ;; XXX: status must be a byte?
+                     (let lp ()
+                       (sys_exit (if (fixnum? status)
+                                     status
+                                     (if (not status) 1 0)))
+                       (lp))))
+  (init-set! 'machine-type '#(amd64 linux))
+  (linux-init-signal-handlers)
+  (linux-init-terminal)
+  (linux-init-check-alignment)
+  (linux-init-process-data)
+  (linux-init-setup-afl)
+  (linux-init-preemption-timer)
+  (let ((buddies (linux-init-heap)))
+    (linux-scheduler buddies)))
 
 (when (eq? ($boot-loader-type) 'linux)
   (init-set! 'init linux-init)))

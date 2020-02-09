@@ -124,13 +124,6 @@
   (transcoded-port (make-custom-binary-input-port fn read! #f #f close)
                    (native-transcoder)))
 
-(define (clear-page &page)
-  (do ((top (fx+ &page 4096))
-       (addr &page (fx+ addr 16)))
-      ((fx=? addr top))
-    (put-mem-s61 addr 0)
-    (put-mem-s61 (fx+ addr 8) 0)))
-
 ;; Parse the multiboot command line. Environment variables are
 ;; key=value before "--" and anything after is parsed as command line
 ;; arguments. Assumes that the very first item on the command line is
@@ -595,8 +588,7 @@
   (div (* t (expt 10 9)) cpu-freq))
 
 ;; Pid 0 for Loko on PC
-(define (pc-scheduler cpu-freq interval dma-allocate dma-free)
-  ;; FIXME: passing in dma-allocate here is ugly.
+(define (pc-scheduler cpu-freq interval buddies)
   (define DEBUG #f)
   (define *runq* #f)
   (define *waitq* '())
@@ -760,7 +752,7 @@
            ;; this area as allocated to this process, and free it when
            ;; the process dies. If the process is a PCI device driver
            ;; then disconnect it from the memory bus first.
-           (cond ((dma-allocate size mask) =>
+           (cond ((buddies-allocate! buddies size mask) =>
                   (lambda (addr)
                     (vector-set! msg 3 addr)
                     (pcb-msg-set! pcb 'ok)))
@@ -769,7 +761,7 @@
         ((free)
          (let ((addr (vector-ref msg 1)))
            ;; Deallocate a previously allocated region.
-           (cond ((dma-free addr) =>
+           (cond ((buddies-free! buddies addr) =>
                   (lambda (addr)
                     (pcb-msg-set! pcb 'ok)))
                  (else
@@ -1316,49 +1308,6 @@
     ;; TODO: unmap and invalidate tlb
     #f)
 
-  ;; Allocate *size* bytes for DMA, with the requirement that only the
-  ;; bits in mask can be 1s
-  (define (pc-dma-allocate size mask)
-    ;; (print "DMA allocate: " (list 'size size 'mask mask))
-    (let lp ((buddies *buddies*))
-      (if (null? buddies)
-          #f
-          (let ((buddy (car buddies)))
-            (let* ((start (buddy-start-address buddy))
-                   (end (fx+ start (buddy-capacity buddy))))
-              (cond
-                ((not (and (fx=? start (fxand start mask))
-                           (fx=? end (fxand end mask))))
-                 ;; The wrong bits are set
-                 (lp (cdr buddies)))
-                ((buddy-allocate! buddy size) =>
-                 (lambda (addr)
-                   #;
-                   (print "DMA: #x" (number->string addr 16) " - #x"
-                          (number->string (+ addr size) 16))
-                   ;; The buddy allocators have a lowest order of 12,
-                   ;; meaning they always allocate multiples of 4096.
-                   (do ((a addr (fx+ a 4096))
-                        (end (fx+ addr size)))
-                       ((fx>=? a end))
-                     (clear-page a))
-                   addr))
-                (else
-                 (lp (cdr buddies)))))))))
-
-  (define (pc-dma-free addr)
-    ;; (print "DMA free: " addr)
-    (let lp ((buddies *buddies*))
-      (if (null? buddies)
-          #f
-          (let ((buddy (car buddies)))
-            (let* ((start (buddy-start-address buddy))
-                   (end (fx+ start (buddy-capacity buddy))))
-              (cond
-                ((and (fx<=? start addr end))
-                 (buddy-free! buddy addr))
-                (else
-                 (lp (cdr buddies)))))))))
 
   ;; (print-full-table)
 
@@ -1592,7 +1541,7 @@
         (newline)
 
         ;; Switch over to the scheduler, which will start the first process
-        (pc-scheduler cpu-freq interval pc-dma-allocate pc-dma-free)))))
+        (pc-scheduler cpu-freq interval *buddies*)))))
 
 (when (eq? ($boot-loader-type) 'multiboot)
   (init-set! 'init pc-init)))

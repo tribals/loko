@@ -22,7 +22,7 @@
   (import
     (rnrs (6))
     (loko system fibers)
-    (only (loko system $host) dma-allocate dma-free))
+    (only (loko system $host) dma-free))
 
 ;; A network interface's with its channels.
 (define-record-type iface
@@ -54,5 +54,8 @@
                         bufs))
        (p header addrs bufs)))))
 
+;; Free a netpkt. If you get a packet from an rx-ch then you're
+;; responsible for freeing it. If you put a packet on a tx-ch then the
+;; driver is reponsible for freeing it.
 (define (netpkt-free! pkt)
   (for-each dma-free (netpkt-addrs pkt))))

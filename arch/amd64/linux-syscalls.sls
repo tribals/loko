@@ -80,6 +80,8 @@
     sys_open
     sys_openat
     sys_pipe2
+    sys_preadv2
+    sys_pwritev2
     sys_read
     sys_readlinkat
     sys_recvfrom
@@ -243,8 +245,8 @@
 (define-syscall (open *pathname flags mode))
 (define-syscall (openat dfd *pathname flags mode))
 (define-syscall (pipe2 *filedes flags))
-(define-syscall (preadv fd *vec vlen pos_l pos_h))
-(define-syscall (pwritev fd *vec vlen pos_l pos_h))
+(define-syscall (preadv2 fd *vec vlen pos_l pos_h flags))
+(define-syscall (pwritev2 fd *vec vlen pos_l pos_h flags))
 (define-syscall (read fd *buf count))
 (define-syscall (readlinkat dfd *path *buf bufsiz))
 (define-syscall (recvfrom fd *ubuf size flags *addr *addr_len))
