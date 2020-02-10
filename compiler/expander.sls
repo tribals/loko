@@ -1057,6 +1057,7 @@
     (library                   ^)
     (export                    ^)
     (import                    ^)
+    (include                   ^)
     (installed-libraries       ^)
     (uninstall-library         ^)
     (library-directories       ^)

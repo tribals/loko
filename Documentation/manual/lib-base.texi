@@ -18,6 +18,11 @@ implementation, but that do not belong to any other library.
 @deffn Procedure load filename
 @end deffn
 
+@deffn Procedure include filename
+Include code into the program from @var{filename}, as if it had been
+written in the place of the @code{include} form.
+@end deffn
+
 @deffn Procedure void
 Returns a void object.
 
