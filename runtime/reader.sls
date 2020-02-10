@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -325,10 +325,9 @@
                       (else
                        (lp (cons (get-char p) chars)))))))
            ((#\u)
-            ;; XXX: This extension should be removed.
-            (unless (eqv? (lookahead-char p) #\")
-              (lerror p "unknown #-syntax" c))
-            (string->utf8 (get-lexeme p)))
+            (unless (eqv? #\8 (get-char p)) (lerror p "expected #u8("))
+            (unless (eqv? #\( (get-char p)) (lerror p "expected #u8("))
+            'bytevector)
            (else (lerror p "unknown #-syntax" c)))))
       ((char=? c #\")
        (get-string p))
