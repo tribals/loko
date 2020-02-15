@@ -1649,7 +1649,7 @@
     ((v p)
      (let ((counter -1)
            (shared (find-shared v)))
-       (if (zero? (hashtable-size shared))
+       (if (eqv? 0 (hashtable-size shared))
            (display* v p #t)
            (letrec ((increment!
                      (lambda ()
@@ -1658,7 +1658,7 @@
              ;; Cycles were detected.
              (write/c v p shared increment!)))))))
 
-;; Print with cycles in pairs and vectors. TODO: what about boxes?
+;; Print with cycles in pairs, vectors and records.
 (define (write/c v p shared increment!)
   (define (write-prefix id)
     (put-char p #\#)
@@ -1727,6 +1727,10 @@
              (put-char p #\space)
              (write/c (vector-ref v i) p shared increment!))))
        (put-char p #\)))
+      ((record? v)
+       (let* ((t ($box-type v))
+              (writer (record-writer t)))
+         (writer v p (lambda (v p) (write/c v p shared increment!)))))
       (else
        (write v p)))))
 
@@ -1735,7 +1739,7 @@
 (define (find-shared v)
   (let ((s (make-eq-hashtable)))
     (let lp ((v v))
-      (when (or (pair? v) (vector? v))
+      (when (or (pair? v) (vector? v) (record? v))
         (cond ((hashtable-ref s v #f) =>
                (lambda (id)
                  (when (eq? id 'unassigned)
@@ -1747,7 +1751,18 @@
               ((vector? v)
                (when (fxpositive? (vector-length v))
                  (hashtable-set! s v 'unassigned)
-                 (vector-for-each lp v))))
+                 (vector-for-each lp v)))
+              ((record? v)
+               (hashtable-set! s v 'unassigned)
+               (let ((t (record-rtd v)))
+                 (let lp* ((t t))
+                   (when t
+                     (lp* (record-type-parent t))
+                     (do ((i 0 (fx+ i 1))
+                          (fields (record-type-field-names t)))
+                         ((fx=? i (vector-length fields)))
+                       (let ((value ((record-accessor t i) v)))
+                         (lp value))))))))
         (when (eq? (hashtable-ref s v #f) 'unassigned)
           ;; The object does not contain a reference to itself.
           (hashtable-set! s v #f))))
