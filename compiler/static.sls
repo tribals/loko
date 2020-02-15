@@ -89,6 +89,7 @@
               '("loko/runtime/main")
               '())
         "loko/runtime/unsafe"
+        "loko/runtime/buddy"
         ;; Target-specific stuff. Only code in (loko arch ...) should
         ;; import these.
         ,@(case target-cpu
@@ -136,7 +137,6 @@
                                "loko/arch/amd64/pc-start")
                              '())
                        "loko/arch/amd64/pc-ap-boot"
-                       "loko/runtime/buddy"
                        "loko/arch/amd64/pc-init")
                      '())
                ,@(if (memq target-kernel '(linux pc+linux))
