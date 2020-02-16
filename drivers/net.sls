@@ -18,6 +18,7 @@
     netpkt-header
     netpkt-addrs
     netpkt-bufs
+    netpkt-length
     netpkt-free!)
   (import
     (rnrs (6))
@@ -50,9 +51,19 @@
      (lambda (header addrs bufs)
        (assert (for-all fixnum? addrs))
        (assert (for-all (lambda (x)
-                          (and (pair? x) (fixnum? (car x)) (fixnum? (cdr x))))
+                          (and (pair? x)
+                               (fixnum? (car x))
+                               (fixnum? (cdr x))
+                               (fx<=? 0 (cdr x) 65535)))
                         bufs))
        (p header addrs bufs)))))
+
+(define (netpkt-length pkt)
+  (let lp ((bufs (netpkt-bufs pkt))
+           (len 0))
+    (if (null? bufs)
+        len
+        (lp (cdr bufs) (fx+ (cdar bufs) len)))))
 
 ;; Free a netpkt. If you get a packet from an rx-ch then you're
 ;; responsible for freeing it. If you put a packet on a tx-ch then the
