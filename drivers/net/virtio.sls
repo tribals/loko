@@ -112,6 +112,13 @@
   (define irq (pcidev-irq dev))
   (define common-features
     (begin
+      (pci-put-u8 dev
+                  PCI-CFG-COMMAND
+                  (fxand (fxior (fxior PCI-CMD-I/O-SPACE
+                                       PCI-CMD-BUS-MASTER)
+                                (pci-get-u8 dev PCI-CFG-COMMAND))
+                         (fxnot (fxior PCI-CMD-INTERRUPT-DISABLE
+                                       PCI-CMD-MEM-SPACE))))
       (virtio-device-status-set! reg-ctl 0) ;reset
       (virtio-device-status-set! reg-ctl (fxior VIRTIO_CONFIG_S_DRIVER
                                                 VIRTIO_CONFIG_S_ACKNOWLEDGE))

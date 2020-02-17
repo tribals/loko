@@ -1,6 +1,20 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2007, 2020 Göran Weinholt
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
+;; Loko Scheme - an R6RS Scheme compiler
+;; Copyright © 2007, 2020 Göran Weinholt
+
+;; This program is free software: you can redistribute it and/or modify
+;; it under the terms of the GNU Affero General Public License as published by
+;; the Free Software Foundation, either version 3 of the License, or
+;; (at your option) any later version.
+
+;; This program is distributed in the hope that it will be useful,
+;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;; GNU Affero General Public License for more details.
+
+;; You should have received a copy of the GNU Affero General Public License
+;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #!r6rs
 
 ;;; Intel 8255x 10/100 Mbps Ethernet Controller driver
@@ -21,89 +35,12 @@
     (loko system fibers)
     (loko drivers pci)
     (loko drivers net)
-    (except (loko system unsafe) bytevector-address)
+    (loko drivers utils)
+    (loko system unsafe)
     (only (loko system $host) enable-irq acknowledge-irq wait-irq-operation
           dma-allocate dma-free))
 
 (define (memory-barrier) 'todo)
-
-;;; Compatibility layer
-
-(define-syntax define-registers
-  (syntax-rules ()
-    ((_ name end fields ...)
-     (define-registers-iter name (+) "i/o" end fields ...))))
-
-(define-syntax define-struct
-  (syntax-rules ()
-    ((_ name end fields ...)
-     (define-registers-iter name (+) "mem" end fields ...))))
-
-(define-syntax define-bytevector
-  (syntax-rules ()
-    ((_ name end fields ...)
-     (define-registers-iter name (+) "bv" end fields ...))))
-
-(define-syntax define-registers-iter
-  (syntax-rules ()
-    ((_ name (offset ...) space end (type ref ...))
-     (begin
-       (define-registers-aux name "field" space (offset ...) end type ref ...)
-       (define-syntax name
-         (syntax-rules (quote get-size)
-           ((_ 'get-size)
-            (offset ... (define-registers-aux name "size" type)))))))
-
-    ((_ name (offset ...) space end (type) more-fields ...)
-     (define-registers-iter name (offset ... (define-registers-aux name "size" type))
-                            space end more-fields ...))
-
-    ((_ name (offset ...) space end (type ref ...) more-fields ...)
-     (begin
-       (define-registers-aux name "field" space (offset ...) end type ref ...)
-       (define-registers-iter name (offset ... (define-registers-aux name "size" type))
-                              space end more-fields ...)))))
-
-(define get-mem-u16le get-mem-u16)
-(define get-mem-u32le get-mem-u32)
-(define put-mem-u16le put-mem-u16)
-(define put-mem-u32le put-mem-u32)
-
-(define-syntax define-registers-aux
-  (syntax-rules (u8 u16 u32 endianness little big)
-    ((_ name "field" space (offset ...) end type ref)
-     (define (ref reg)
-       (define-registers-aux name "ref" space type end reg
-                             (offset ...))))
-    ((_ name "field" space (offset ...) end type ref set)
-     (begin
-       (define-registers-aux name "field" space (offset ...) end type ref)
-       (define (set reg v)
-         (define-registers-aux name "set" space type end reg (offset ...) v))))
-    ((_ name "size" u8) 1)
-    ((_ name "size" u16) 2)
-    ((_ name "size" u32) 4)
-    ;; Read/write I/O space
-    ((_ name "ref" "i/o" u8 end reg off) (get-i/o-u8 (fx+ reg off)))
-    ((_ name "ref" "i/o" u16 end reg off) (get-i/o-u16 (fx+ reg off)))
-    ((_ name "ref" "i/o" u32 end reg off) (get-i/o-u32 (fx+ reg off)))
-    ((_ name "set" "i/o" u8 end reg off v) (put-i/o-u8 (fx+ reg off) v))
-    ((_ name "set" "i/o" u16 end reg off v) (put-i/o-u16 (fx+ reg off) v))
-    ((_ name "set" "i/o" u32 end reg off v) (put-i/o-u32 (fx+ reg off) v))
-    ;; Read/write I/O or shared structures in memory space
-    ((_ name "ref" "mem" u8 end reg off) (get-mem-u8 (fx+ reg off)))
-    ((_ name "ref" "mem" u16 (endianness little) reg off) (get-mem-u16le (fx+ reg off)))
-    ((_ name "ref" "mem" u32 (endianness little) reg off) (get-mem-u32le (fx+ reg off)))
-    ((_ name "set" "mem" u8 end reg off v) (put-mem-u8 (fx+ reg off) v))
-    ((_ name "set" "mem" u16 (endianness little) reg off v) (put-mem-u16le (fx+ reg off) v))
-    ((_ name "set" "mem" u32 (endianness little) reg off v) (put-mem-u32le (fx+ reg off) v))
-    ;; Read/write a bytevector
-    ((_ name "ref" "bv" u8 end bv off) (bytevector-u8-ref bv off))
-    ((_ name "ref" "bv" u16 end bv off) (bytevector-u16-ref bv off end))
-    ((_ name "ref" "bv" u32 end bv off) (bytevector-u32-ref bv off end))
-    ((_ name "set" "bv" u8 end bv off v) (bytevector-u8-set! bv off v))
-    ((_ name "set" "bv" u16 end bv off v) (bytevector-u16-set! bv off v end))
-    ((_ name "set" "bv" u32 end bv off v) (bytevector-u32-set! bv off v end))))
 
 (define (µsleep µs) (sleep (/ µs 1e6)))
 
@@ -119,7 +56,7 @@
 
 ;;; Control registers
 
-(define-registers i8255x-regs (endianness little)
+(define-i/o i8255x-regs (endianness little)
   (u8 SCB-status-ref)                   ;System Control Block
   (u8 SCB-STAT/ACK-ref SCB-STAT/ACK-set!)
   (u8 SCB-command-ref  SCB-command-set!)
@@ -161,7 +98,7 @@
 
 ;;; Descriptors in 32-bit system memory, shared with the device
 
-(define-struct RX-descriptor (endianness little)
+(define-mem RX-descriptor (endianness little)
   (u16 RX-status-ref RX-status-set!)
   (u16 RX-command-ref RX-command-set!)
   (u32 RX-link-address-ref RX-link-address-set!)
@@ -204,7 +141,7 @@
                (RX-link-address-set! &buf (car &buf*))
                (cons &buf &buf*)))))))
 
-(define-struct command-block (endianness little)
+(define-mem command-block (endianness little)
   (u16 CB-status-ref CB-status-set!)
   (u16 CB-command-ref CB-command-set!)
   (u32 CB-link-offset-ref CB-link-offset-set!)
@@ -213,7 +150,7 @@
   (u32 CB-TBD-address-ref CB-TBD-address-set!)
   (u32 CB-TBD-count-ref CB-TBD-count-set!))
 
-(define-struct transfer-buffer (endianness little)
+(define-mem transfer-buffer (endianness little)
   (u32 TB-address-ref TB-address-set!)
   (u32 TB-size-ref TB-size-set!))
 
@@ -495,7 +432,7 @@
        (fx<=? (netpkt-length pkt) #x3fff)
        (for-all (lambda (buf)
                   (let ((addr (car buf)) (len (cdr buf)))
-                    ;; Complete within 32-bit address space and not
+                    ;; Completely within 32-bit address space and not
                     ;; too long.
                     (and (fx=? addr (fxbit-field addr 0 32))
                          (fx=? (fx+ addr len) (fxbit-field (fx+ addr len) 0 32))
@@ -506,32 +443,11 @@
 ;; to allocate a new netpkt and copy the data into it. The caller must
 ;; then use the return value and not the value given as an argument.
 (define (e100-netpkt-fixup! pkt)
-  (cond ((e100-netpkt-ok? pkt)
-         pkt)
-        (else
-         (let ((len (netpkt-length pkt)))
-           (and (fx=? len (fxbit-field len 0 14))
-                (let* ((&buf (dma-allocate len #xFFFFFFF0))
-                       (newpkt (make-netpkt (netpkt-header pkt)
-                                            (list &buf)
-                                            (list (cons &buf len)))))
-                  ;; Copy each buffer from the old netpkt into the new
-                  ;; netpkt. This reduces the number of buffers to a
-                  ;; supported number and moves all the data to 32-bit
-                  ;; memory.
-                  (let lp ((buf* (netpkt-bufs pkt))
-                           (buf-i 0))
-                    (unless (null? buf*)
-                      (do ((&src (caar buf*))
-                           (len (cdar buf*))
-                           (src-i 0 (fx+ src-i 1))
-                           (buf-i buf-i (fx+ buf-i 1)))
-                          ((fx=? src-i len)
-                           (lp (cdr buf*) buf-i))
-                        (put-mem-u8 (fx+ &buf buf-i)
-                                    (get-mem-u8 (fx+ &src src-i))))))
-                  (netpkt-free! pkt)
-                  newpkt))))))
+  (if (e100-netpkt-ok? pkt)
+      pkt
+      (let ((new-pkt (netpkt-copy pkt #xFFFFFFF0)))
+        (netpkt-free! pkt)
+        new-pkt)))
 
 ;; pending* is a list of (&tx . netpkt) pairs for packets that have
 ;; been given to the CU to transmit. When a transfer is complete its
@@ -611,15 +527,18 @@
 
           [('tx . pkt)
            (let ((pkt (e100-netpkt-fixup! pkt)))
-             (if (not pkt)
-                 (lp &rx* rx-pkt &tx* pending*) ;drop
-                 (let ((&prev (car &tx*))
-                       (&tx (cadr &tx*)))
-                   (e100-tx-fill-netpkt &tx pkt)
-                   (CB-command-set! &prev (fxand (fxnot CB-cmd-suspend) (CB-command-ref &prev)))
-                   (SCB-wait regs)
-                   (SCB-command-set! regs CU-resume)
-                   (lp &rx* rx-pkt (cdr &tx*) (cons (cons &tx pkt) pending*)))))])))))
+             (cond ((not pkt)
+                    (netpkt-free! pkt)  ;drop the pkt
+                    (lp &rx* rx-pkt &tx* pending*))
+                   (else
+                    (let ((&prev (car &tx*))
+                          (&tx (cadr &tx*)))
+                      (e100-tx-fill-netpkt &tx pkt)
+                      (CB-command-set! &prev (fxand (fxnot CB-cmd-suspend)
+                                                    (CB-command-ref &prev)))
+                      (SCB-wait regs)
+                      (SCB-command-set! regs CU-resume)
+                      (lp &rx* rx-pkt (cdr &tx*) (cons (cons &tx pkt) pending*))))))])))))
 
 (define (probe·pci·eepro100? dev)
   (and (eqv? (pcidev-vendor-id dev) #x8086)

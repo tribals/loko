@@ -10,6 +10,7 @@
   (only (loko) machine-type)
   (loko drivers net)
   (loko drivers net eepro100)
+  (loko drivers net rtl8139)
   (loko drivers net tun)
   (loko drivers net virtio)
   (loko drivers pci)
@@ -18,12 +19,7 @@
 
   (text-mode console)
   (text-mode console events)
-  (text-mode console model)
-
-  ;; XXX: This API is up for question. It might be changed to use DMA
-  ;; and IRQ objects instead.
-  (only (loko system $host) dma-allocate dma-free
-        enable-irq acknowledge-irq wait-irq-operation))
+  (text-mode console model))
 
 (define (fxalign i alignment)
   (fxand (fx+ i (fx- alignment 1))
@@ -124,84 +120,7 @@
   (current-console (make-console (vga-textmode-backend))))
 (draw-ui)
 
-;;; RTL8139
-
-;; A few RTL8139 registers
-(define reg-RBSTART   #x0030)
-(define reg-CR        #x0037)
-(define reg-CAPR      #x0038)
-(define reg-IMR       #x003C)
-(define reg-ISR       #x003E)
-(define reg-RCR       #x0044)
-
-;; Status register in the Rx packet header
-(define rx-MAR  #b100000000000000)
-(define rx-PAM   #b10000000000000)
-(define rx-BAR    #b1000000000000)
-(define rx-ISE           #b100000)
-(define rx-RUNT           #b10000)
-(define rx-LONG            #b1000)
-(define rx-CRC              #b100)
-(define rx-RAE               #b10)
-(define rx-ROK                #b1)
-(define rx-errors        #b111110)
-
-;; CR, Command register
-(define cr-RST  #b10000)
-(define cr-RE    #b1000)
-(define cr-TE     #b100)
-(define cr-BUFE     #b1)
-
-;; Bits for the ISR and IMR registers (interrupt status/mask)
-(define int-SERR        #b1000000000000000)
-(define int-TimeOut      #b100000000000000)
-(define int-LenChg        #b10000000000000)
-(define int-FOVW                 #b1000000)
-(define int-PUN/LinkChg           #b100000)
-(define int-RXOVW                  #b10000)
-(define int-TER                     #b1000)
-(define int-TOK                      #b100)
-(define int-RER                       #b10)
-(define int-ROK                        #b1)
-(define int-all         #b1110000001111111)
-
-;; RCR, u32, Receive Configuration Register (there are more bits)
-(define rcr-WRAP #b10000000)
-(define rcr-AER    #b100000)
-(define rcr-AR      #b10000)
-(define rcr-AB       #b1000)
-(define rcr-AM        #b100)
-(define rcr-APM        #b10)
-(define rcr-AAP         #b1)
-
-(define (rtl8139-reset base rxbuf rxbuflen)
-  ;; Assert reset and wait for it to respond
-  (put-i/o-u8 (fx+ base reg-CR) cr-RST)
-  (do ((try 0 (fx+ try 1)))
-      ((eqv? 0 (fxand (get-i/o-u8 (fx+ base reg-CR)) cr-RST)))
-    (when (eqv? try 10)
-      (error 'rtl8139-reset "timeout when resetting the device"))
-    (sleep 0.001))
-
-  ;; Set receive buffer address.
-  (put-i/o-u32 (fx+ base reg-RBSTART) rxbuf)
-
-  ;; Enable interrupts
-  (put-i/o-u16 (fx+ base reg-IMR) (fxior int-TOK int-ROK))
-  (get-i/o-u16 (fx+ base reg-ISR))
-
-  ;; WRAP received packets (packets will be placed after the rx buffer
-  ;; even if they don't fit); accept broadcast, multicast, our address
-  ;; and set promiscuous mode (AAP). Rx buffer length is 8k + 16.
-  (assert (eqv? rxbuflen 8192))
-  (put-i/o-u32 (fx+ base reg-RCR) (fxior rcr-WRAP rcr-AB rcr-AM rcr-APM rcr-AAP))
-
-  ;; Enable receiver and transmitter
-  (put-i/o-u8 (fx+ base reg-CR) (fxior cr-RE cr-TE))
-  (println "rtl8139 reset"))
-
-(define sep
-  "\xB3; ")
+(define sizeof-ethhdr 14)
 
 (define (handle-packet buf len)
   (define (hexdump start end)
@@ -212,12 +131,21 @@
         (cond ((fx<? i end)
                (let ((b (get-mem-u8 i)))
                  (when (fx<? b #x10) (print "0"))
-                 (print (number->string b 16))
-                 (print #\space)))
-              (else (print "   "))))
+                 (print (number->string b 16))))
+              (else (print "  ")))
+        (when (fxodd? i)
+          (print #\space)))
       (text-color DarkGray))
+
     (do ((i start (fx+ i 16)))
         ((fx>=? i end))
+      (text-color Default)
+      (let ((offset (fx- (fx- i buf) sizeof-ethhdr)))
+        (when (fx<? offset #x10) (print "0"))
+        (when (fx<? offset #x100) (print "0"))
+        (when (fx<? offset #x1000) (print "0"))
+        (print (number->string offset 16))
+        (print ": "))
       (bytes i end)
       (print "│ ")
       (bytes (fx+ i 4) end)
@@ -257,76 +185,13 @@
          ((#x800) 'IPv4)
          ((#x86DD) 'IPv6)
          (else
-          (number->string ethertype 16)))))
+          (number->string ethertype 16))))
+      (print " ")
+      (text-color LightGreen)
+      (print len))
     (println)
 
-    (hexdump (fx+ buf 14) (fx+ buf (fx- len 14)))))
-
-(define (get-rx-header addr)
-  (let ([status (fxior (get-mem-u8 addr)
-                       (fxarithmetic-shift-left (get-mem-u8 (fx+ addr 1)) 8))]
-        [size (fxior (get-mem-u8 (fx+ addr 2))
-                     (fxarithmetic-shift-left (get-mem-u8 (fx+ addr 3)) 8))])
-    (values status size)))
-
-(define (rtl8139-main irq base rxbuf rxbuflen)
-  (define offset 0)
-  (enable-irq irq)
-  (let lp ()
-    (case (perform-operation
-           (wrap-operation (wait-irq-operation irq)
-                           (lambda _ 'int)))
-      ((int)
-       ;; Print the received packets
-       (let loop ()
-         (when (eqv? (fxand (get-i/o-u8 (fx+ base reg-CR)) #b1) 0)
-           (let-values ([(status size) (get-rx-header (fx+ rxbuf offset))])
-             (cond ((not (eqv? 0 (fxand status rx-errors)))
-                    (print "Error status: ")
-                    (println status))
-                   (else
-                    (handle-packet (fx+ (fx+ rxbuf offset) 4) (fx- size 4))))
-             (set! offset (fxmod (fxalign (fx+ (fx+ offset size) 4) 4) rxbuflen))
-             (put-i/o-u16 (fx+ base reg-CAPR) (fxand #xffff (fx- offset 16)))
-             (loop))))
-       ;; Acknowledge the interrupt. First in the rtl8139 and then in the PIC.
-       (get-i/o-u16 (fx+ base reg-ISR))
-       (put-i/o-u16 (fx+ base reg-ISR) int-all)
-       (acknowledge-irq irq)))
-    (lp)))
-
-;; Driver entry point. Runs as a fiber.
-(define (driver-pci-rtl8139 dev)
-  ;; Enable I/O, bus mastering and unmask interrupts. Disable the
-  ;; memory mapped registers.
-  (pci-put-u8 dev
-              PCI-CFG-COMMAND
-              (fxand (fxior (fxior PCI-CMD-I/O-SPACE
-                                   PCI-CMD-BUS-MASTER)
-                            (pci-get-u8 dev PCI-CFG-COMMAND))
-                     (fxnot (fxior PCI-CMD-INTERRUPT-DISABLE
-                                   PCI-CMD-MEM-SPACE))))
-
-  ;; BAR0 is in I/O space and BAR1 is in memory space.
-  (let ([bar0 (vector-ref (pcidev-BARs dev) 0)]
-        [irq (pcidev-irq dev)]
-        ;; The manual says 8k + 16 + 1.5K. But that wrongly assumes a
-        ;; 1500 byte packet limit.
-        [rxbuf (dma-allocate (+ 8192 16 4096) #xfffffff0)]
-        [rxbuflen 8192])
-    (guard (exn
-            (else
-             (dma-free rxbuf)
-             (raise exn)))
-      (print "RTL8139 at I/O addr ")
-      (print (number->string (pcibar-base bar0) 16))
-      (print ", IRQ ")
-      (println irq)
-      (print "RX buffer: ")
-      (println (number->string rxbuf 16))
-      (rtl8139-reset (pcibar-base bar0) rxbuf rxbuflen)
-      (rtl8139-main irq (pcibar-base bar0) rxbuf rxbuflen)
-      (dma-free rxbuf))))
+    (hexdump (fx+ buf sizeof-ethhdr) (fx+ buf len))))
 
 ;; Receive and print packets
 (define (receive-loop iface)
@@ -336,11 +201,6 @@
         (handle-packet (car buf0) (cdr buf0)))
       (netpkt-free! pkt)
       (lp))))
-
-;; Check that this is a device the driver supports. Could check more.
-(define (probe-pci-rtl8139 dev)
-  (and (eqv? (pcidev-vendor-id dev) #x10EC)
-       (eqv? (pcidev-device-id dev) #x8139)))
 
 (case (vector-ref (machine-type) 1)
   ((pc)
@@ -352,11 +212,14 @@
        (or
          (find
           (lambda (dev)
-            (cond ((probe-pci-rtl8139 dev)
+            (cond ((probe·pci·rtl8139? dev)
                    (print "Found an rtl8139 on ")
                    (println (list (pcidev-bus dev) (pcidev-dev dev) (pcidev-func dev)))
-                   (spawn-fiber (lambda ()
-                                  (driver-pci-rtl8139 dev)))
+                   (let ((iface (make-iface 'ethernet)))
+                     (spawn-fiber (lambda ()
+                                    (receive-loop iface)))
+                     (spawn-fiber (lambda ()
+                                    (driver·pci·rtl8139 dev iface))))
                    #t)
                   ((probe·pci·eepro100? dev)
                    (print "Found an eepro100 on ")

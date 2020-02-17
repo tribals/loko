@@ -3,7 +3,9 @@
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
-;;; Network interface abstraction
+;;; Network interface and packet abstractions
+
+;; XXX: Network packets, by convention, are word aligned in memory.
 
 (library (loko drivers net)
   (export
@@ -19,20 +21,26 @@
     netpkt-addrs
     netpkt-bufs
     netpkt-length
+    netpkt-copy
     netpkt-free!)
   (import
     (rnrs (6))
     (loko system fibers)
-    (only (loko system $host) dma-free))
+    (only (loko system unsafe) get-mem-u8 put-mem-u8)
+    (only (loko system $host) dma-allocate dma-free))
 
-;; A network interface's with its channels.
+;; A network interface with its channels.
 (define-record-type iface
   (sealed #t)
   (fields type
-          rx-ch                         ;receive netpkts
-          tx-ch                         ;transmit netpkts
-          ctrl-ch                       ;control to the device
-          notify-ch)                    ;info from the device
+          ;; Receive. Drivers send netpkt records here.
+          rx-ch
+          ;; Transmit. Put netpkts here to transmit them.
+          tx-ch
+          ;; Device control. Nothing implemented yet.
+          ctrl-ch
+          ;; Notifications. Nothing implemented yet.
+          notify-ch)
   (protocol
    (lambda (p)
      (lambda (type)
@@ -58,12 +66,39 @@
                         bufs))
        (p header addrs bufs)))))
 
+;; Get the total length of all bytes in the packet's buffers.
 (define (netpkt-length pkt)
   (let lp ((bufs (netpkt-bufs pkt))
            (len 0))
     (if (null? bufs)
         len
         (lp (cdr bufs) (fx+ (cdar bufs) len)))))
+
+;; Copy the packet to buffers that are allocated with the given DMA
+;; mask. This also moves all data to a single buffer.
+(define (netpkt-copy pkt dma-mask)
+  (let ((len (netpkt-length pkt)))
+    (and (fx=? len (fxbit-field len 0 14))
+         (let* ((&buf (dma-allocate len dma-mask))
+                (newpkt (make-netpkt (netpkt-header pkt)
+                                     (list &buf)
+                                     (list (cons &buf len)))))
+           ;; Copy each buffer from the old netpkt into the new
+           ;; netpkt. This reduces the number of buffers to a
+           ;; supported number and moves all the data to 32-bit
+           ;; memory.
+           (let lp ((buf* (netpkt-bufs pkt))
+                    (buf-i 0))
+             (unless (null? buf*)
+               (do ((&src (caar buf*))
+                    (len (cdar buf*))
+                    (src-i 0 (fx+ src-i 1))
+                    (buf-i buf-i (fx+ buf-i 1)))
+                   ((fx>=? src-i len)
+                    (lp (cdr buf*) buf-i))
+                 (put-mem-u8 (fx+ &buf buf-i)
+                             (get-mem-u8 (fx+ &src src-i))))))
+           newpkt))))
 
 ;; Free a netpkt. If you get a packet from an rx-ch then you're
 ;; responsible for freeing it. If you put a packet on a tx-ch then the
