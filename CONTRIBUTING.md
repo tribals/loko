@@ -10,23 +10,13 @@ first.
 You retain ownership of the code you contribute. The code you
 contribute is assumed to be contributed under the same license as the
 project is already using, as is customary for open source and free
-software projects. Other GPL-compatible licenses are also okay.
+software projects. Other AGPLv3-compatible licenses are also okay.
 
 When you contribute code, use `git commit --signoff` or add the
 `Signed-off-by:` line yourself. This has the same meaning as in the
 Linux project, and refers to
 the
 [Developer Certificate of Origin](https://developercertificate.org/).
-
-For practical reasons, your `Signed-off-by` needs to mean one more
-thing. If you contribute code under the AGPL or GPL, have a look at
-issue https://gitlab.com/weinholt/loko/issues/2. The intention is to
-formulate an exception that would allow application developers to use
-Loko as a platform, without them being required to release the source
-code for their own application. This is similar to how Linux can run
-proprietary applications. Your `Signed-off-by` in this project is an
-agreement to apply that same exception to your contributions as will
-be applied to the rest of Loko as a result of that issue.
 
 ## Where to contribute code
 

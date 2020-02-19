@@ -46,10 +46,6 @@ the manual.
 
 ## License
 
-**Work is pending (https://gitlab.com/weinholt/loko/issues/2) to
-formulate an application exception to this license. For now, there is
-no exception.**
-
 **The samples/ and srfi/ directories are covered by a different license.**
 
 Copyright © 2019-2020 Göran Weinholt
