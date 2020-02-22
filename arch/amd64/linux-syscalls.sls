@@ -19,6 +19,11 @@
 
 ;;; Mostly thin wrappers around Linux system calls
 
+;; Rules for syscalls:
+;; * Do not use any side effects in an argument to a sys_* form!
+;; * Do not even allocate memory in an argument to a sys_* form!
+;; * The error continuation is an exception to the above rules.
+
 (library (loko arch amd64 linux-syscalls)
   (export
     make-syscall-error &syscall-errno
@@ -152,47 +157,51 @@
     (syntax-case x ()
       ((_ (name arg ...))
        (with-syntax ([__NR (datum->syntax #'name (symcat "__NR_" #'name))]
-                     [sys_name (datum->syntax #'name (symcat "sys_" #'name))]
-                     [(tmp ...) (generate-temporaries #'(arg ...))])
-         #'(define sys_name
-             (case-lambda
-               [(arg ...)
-                ;; Default: raise errors automatically and retry on
-                ;; EINTR (except for close).
-                (let ((tmp arg) ...)
-                  (let retry ()
-                    (let ((v (syscall __NR tmp ...)))
+                     [sys_name (datum->syntax #'name (symcat "sys_" #'name))])
+         ;; Temporaries are not used for the arguments because the
+         ;; error continuation may have called the GC and invalidated
+         ;; the bytevector-address.
+         #'(define-syntax sys_name
+             (lambda (x)
+               (syntax-case x ()
+                 [(_ arg ...)
+                  ;; Default: raise errors automatically and retry on
+                  ;; EINTR (except for close).
+                  #'(let retry ()
+                      (let ((v (syscall __NR arg ...)))
+                        (if (fx<=? -4095 v -1)
+                            (let ((errno (fx- v)))
+                              ;; If EINTR is returned then the syscall
+                              ;; was interrupted and should be
+                              ;; retried. On Linux, close(2) may
+                              ;; return EINTR, but the fd is closed
+                              ;; all the same.
+                              ;;
+                              ;; See http://ewontfix.com/4/ and "Worse
+                              ;; is Better" for a deeper explanation.
+                              (if (eqv? errno EINTR) ;FIXME: Maybe yield-current-task here
+                                  (if (eqv? __NR __NR_close)
+                                      0   ;pretend it's all fine
+                                      (retry))
+                                  (raise (condition (make-syscall-error 'name errno)
+                                                    (make-irritants-condition
+                                                     (list arg ...))))))
+                            v)))]
+                 [(_ arg ... k-failure)
+                  ;; This does not automatically handle EINTR; that's
+                  ;; up to the caller. It could be useful when
+                  ;; syscalls are intentionally interrupted.
+                  #'(let ((v (syscall __NR arg ...)))
                       (if (fx<=? -4095 v -1)
                           (let ((errno (fx- v)))
-                            ;; If EINTR is returned then the syscall
-                            ;; was interrupted and should be retried.
-                            ;; On Linux, close(2) may return EINTR,
-                            ;; but the fd is closed all the same.
-                            ;:
-                            ;; See http://ewontfix.com/4/ and "Worse
-                            ;; is Better" for a deeper explanation.
-                            (if (eqv? errno EINTR) ;FIXME: Maybe yield-current-task here
-                                (if (eqv? __NR __NR_close)
-                                    0   ;pretend it's all fine
-                                    (retry))
-                                (raise (condition (make-syscall-error 'name errno)
-                                                  (make-irritants-condition (list tmp ...))))))
-                          v))))]
-               [(arg ... k-failure)
-                ;; This does not automatically handle EINTR; that's up
-                ;; to the caller. It could be useful when syscalls are
-                ;; intentionally interrupted.
-                (let ((v (syscall __NR arg ...)))
-                  (if (fx<=? -4095 v -1)
-                      (let ((errno (fx- v)))
-                        (k-failure errno))
-                      v))]
-               #;
-               [(arg ... k-failure k-success)
-                (let ((v (syscall __NR arg ...)))
-                  (if (fx<=? -4095 v -1)
-                      (k-failure (fx- v))
-                      (k-success v)))])))))))
+                            (k-failure errno))
+                          v))]
+                 #;
+                 [(_ arg ... k-failure k-success)
+                  #'(let ((v (syscall __NR arg ...)))
+                      (if (fx<=? -4095 v -1)
+                          (k-failure (fx- v))
+                          (k-success v)))]))))))))
 
 (define-syscall (accept4 fd *upeer_sockaddr *upeer_addrlen flags))
 (define-syscall (bind sockfd *umyaddr addrlen))
