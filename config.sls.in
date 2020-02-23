@@ -26,6 +26,7 @@
     config-max-cpus
     config-library-path
     config-source-path
+    config-gdb-auto-load-path
     loko-version)
   (import
     (rnrs)
@@ -51,4 +52,7 @@
   "@PREFIX@/lib/loko")
 
 (define (loko-version)
-  "@VERSION@"))
+  "@VERSION@")
+
+(define (config-gdb-auto-load-path)
+  "@GDB_AUTOLOAD_PATH@"))

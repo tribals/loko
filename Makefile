@@ -9,11 +9,13 @@ PREFIX=/usr/local
 INSTALL=install
 INSTALLINFO=install-info
 VERSION=$(shell awk -F'"' '/akku-package/ {print $$4}' Akku.manifest)
+GDB_AUTOLOAD_PATH=/usr/share/gdb/auto-load
 # Chez Scheme
 BOOTSTRAPSCHEME=scheme
 
 do_subst = sed -e 's,[@]PREFIX[@],$(PREFIX),g' \
-               -e 's,[@]VERSION[@],$(VERSION),g'
+               -e 's,[@]VERSION[@],$(VERSION),g' \
+               -e 's,[@]GDB_AUTOLOAD_PATH[@],$(GDB_AUTOLOAD_PATH),g'
 
 all: loko scheme-script
 
@@ -167,6 +169,10 @@ install: all
 	  while read fn; do \
 	    $(INSTALL) -m 0644 $$fn $(DESTDIR)$(PREFIX)/lib/loko/$$fn; \
 	  done)
+# GDB scripts for debugging Loko and compiled applications
+	$(INSTALL) -m 0755 -d $(DESTDIR)$(GDB_AUTOLOAD_PATH)
+	$(INSTALL) -m 0644 arch/amd64/loko-gdb.py \
+	    $(DESTDIR)$(GDB_AUTOLOAD_PATH)/loko-amd64-$(VERSION)-gdb.py
 
 install-info: Documentation/manual/loko.info
 	mkdir -p $(DESTDIR)$(PREFIX)/share/info
