@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -62,7 +62,8 @@
     (rnrs mutable-pairs)
     (only (loko system $host)
           garbage-collection-count)
-    (only (loko system $primitives) $immsym? $object->fixnum $void?))
+    (only (loko system $primitives) $immsym? $object->fixnum $void?)
+    (only (loko) record-writer))
 
 (define-syntax print
   (syntax-rules ()
@@ -90,7 +91,6 @@
   (fx+ x 13))
 
 (define-record-type hashtable
-  (opaque #t)
   (sealed #t)
   ;; (nongenerative)
   (fields (mutable vals)
@@ -473,4 +473,28 @@
 (define (string-ci-hash s)
   (string-hash (string-upcase s)))
 
-)
+;;; Hashtable writer
+
+;; Notation borrowed from Racket
+(record-writer (record-type-descriptor hashtable)
+               (lambda (v p wr)
+                 (let* ((cmp (hashtable-cmp v))
+                        (hash (hashtable-hash v))
+                        (prefix
+                         (cond
+                           ((eq? cmp equal?) (and (eq? hash equal-hash) "#hash("))
+                           ((eq? cmp eqv?) (and (eq? hash %eqv-hash) "#hasheqv("))
+                           ((eq? cmp eq?) (and (eq? hash %eq-hash) "#hasheq("))
+                           (else #f))))
+                   (display (or prefix "#[hashtable ") p)
+                   (let-values ([(keys values) (hashtable-entries v)])
+                     (do ((i 0 (fx+ i 1)))
+                         ((fx=? i (vector-length keys)))
+                       (display "(" p)
+                       (wr (vector-ref keys i) p)
+                       (display " . " p)
+                       (wr (vector-ref values i) p)
+                       (display #\) p)
+                       (unless (fx=? (fx+ i 1) (vector-length keys))
+                         (display " " p))))
+                   (display (if prefix #\) #\]) p)))))
