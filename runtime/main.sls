@@ -126,7 +126,7 @@
        (compile-program out-fn sps-fn options)
        (set-file-mode out-fn #o755)]
       [(exec-name)
-       (banner)
+       (banner (current-output-port))
        (repl)
        (flush-output-port (current-output-port))
        ;; All polite Schemes say good bye
