@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -35,7 +35,9 @@
     (rnrs control)
     (rnrs hashtables)
     (rnrs lists)
-    (rnrs records syntactic))
+    (rnrs records syntactic)
+    (only (rnrs io simple) display)
+    (only (loko) record-writer))
 
 (define-record-type enum-type
   (opaque #t) (sealed #t)
@@ -171,4 +173,10 @@
                            => (lambda (b) (bitwise-ior v (expt 2 b))))
                           (else v))))
               ((null? s*)
-               (make-enum-set t2 v))))))))
+               (make-enum-set t2 v)))))))
+
+(record-writer (record-type-descriptor enum-set)
+               (lambda (v p wr)
+                 (display "#[enum-set " p)
+                 (wr (enum-set->list v) p)
+                 (display "]" p))))
