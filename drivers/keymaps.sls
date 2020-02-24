@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2020 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
@@ -47,9 +47,6 @@
                      (fxior mods mod)
                      (fxand mods (fxnot mod)))))
       (values state leds mods #f)))
-  (define hid-shift-bits
-    (fxior (fxarithmetic-shift-left 1 (fx- Keyboard-LeftShift Keyboard-LeftControl))
-           (fxarithmetic-shift-left 1 (fx- Keyboard-RightShift Keyboard-LeftControl))))
   (define keymap (keymap-state-keymap state))
   (define modifier-mapping (vector-ref keymap 0))
   (define page7 (vector-ref keymap 1))
@@ -65,12 +62,12 @@
                      (case type
                        ((Alphabetic)
                         (cond ((fxbit-set? leds HID-LED-Caps-Lock)
-                               (fxxor mods hid-shift-bits))
+                               (fxxor mods HID-modifiers-Shift))
                               (else
                                mods)))
                        ((Keypad)
                         (if (fxbit-set? leds HID-LED-Num-Lock)
-                            (fxxor mods hid-shift-bits)
+                            (fxxor mods HID-modifiers-Shift)
                             mods))
                        (else mods)))
                     ;; The index into the translation vector is based
@@ -197,7 +194,7 @@
   (#x07 #x29  Regular        #\esc               #f                                )
   (#x07 #x2A  Regular        #\backspace         #f                                )
   (#x07 #x2B  Regular        #\tab               #f                                )
-  (#x07 #x2C  Regular        #\space             #f                                )
+  (#x07 #x2C  Regular        #\space             #\space                           )
   (#x07 #x2D  Regular        #\+                 #\?                #\\            )
   (#x07 #x2E  Regular        (C #\x0301 #\´)     (C #\x0300 #\`)    #\±            )
   (#x07 #x2F  Alphabetic     #\å                 #\Å                               )

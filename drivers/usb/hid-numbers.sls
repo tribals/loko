@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2020 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
@@ -22,10 +22,17 @@
     Keyboard-RightControl
     Keyboard-RightShift
     Keyboard-RightAlt
-    Keyboard-RightGUI)
+    Keyboard-RightGUI
+
+    HID-modifiers-Control
+    HID-modifiers-Shift
+    HID-modifiers-Alt
+    HID-modifiers-AltGr
+    HID-modifiers-GUI)
   (import
     (only (rnrs (6))
-          define-syntax syntax-rules identifier-syntax))
+          define-syntax syntax-rules identifier-syntax
+          fxior fxarithmetic-shift-left fx-))
 
 (define-syntax define-inlined
   (syntax-rules ()
@@ -47,4 +54,24 @@
 (define-inlined Keyboard-RightControl    #xE4)
 (define-inlined Keyboard-RightShift      #xE5)
 (define-inlined Keyboard-RightAlt        #xE6)
-(define-inlined Keyboard-RightGUI        #xE7))
+(define-inlined Keyboard-RightGUI        #xE7)
+
+;; Bitmasks for modifiers
+
+(define-inlined HID-modifiers-Control
+  (fxior (fxarithmetic-shift-left 1 (fx- Keyboard-LeftControl Keyboard-LeftControl))
+         (fxarithmetic-shift-left 1 (fx- Keyboard-RightControl Keyboard-LeftControl))))
+
+(define-inlined HID-modifiers-Shift
+  (fxior (fxarithmetic-shift-left 1 (fx- Keyboard-LeftShift Keyboard-LeftControl))
+         (fxarithmetic-shift-left 1 (fx- Keyboard-RightShift Keyboard-LeftControl))))
+
+(define-inlined HID-modifiers-Alt
+  (fxarithmetic-shift-left 1 (fx- Keyboard-LeftAlt Keyboard-LeftControl)))
+
+(define-inlined HID-modifiers-GUI
+  (fxior (fxarithmetic-shift-left 1 (fx- Keyboard-LeftGUI Keyboard-LeftControl))
+         (fxarithmetic-shift-left 1 (fx- Keyboard-RightGUI Keyboard-LeftControl))))
+
+(define-inlined HID-modifiers-AltGr
+  (fxarithmetic-shift-left 1 (fx- Keyboard-RightAlt Keyboard-LeftControl))))
