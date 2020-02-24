@@ -454,6 +454,7 @@
     MAP_SHARED
     MAP_PRIVATE
     MAP_FIXED
+    MAP_FIXED_NOREPLACE
     MAP_ANONYMOUS
     MAP_32BIT
     MAP_GROWSDOWN
@@ -1284,6 +1285,7 @@
 (define-inlined MAP_SHARED #x1)
 (define-inlined MAP_PRIVATE #x2)
 (define-inlined MAP_FIXED #x10)
+(define-inlined MAP_FIXED_NOREPLACE #x100000)
 (define-inlined MAP_ANONYMOUS #x20)
 (define-inlined MAP_32BIT #x40)
 (define-inlined MAP_GROWSDOWN #x100)
