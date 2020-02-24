@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -519,9 +519,9 @@ record-constructor-descriptors:
 (define record-writer
   (case-lambda
     ((rtd)
-     (assert (record-type-descriptor? rtd))
+     (assert (not (record-type-opaque? rtd)))
      ($box-ref rtd 7))
     ((rtd procedure)
-     (assert (record-type-descriptor? rtd))
+     (assert (not (record-type-opaque? rtd)))
      (assert (procedure? procedure))
      ($box-set! rtd 7 procedure)))))
