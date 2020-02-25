@@ -1,6 +1,6 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: MIT
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 #!r6rs
 
 ;;; SRFI-170 (POSIX) support library for Linux
@@ -1119,13 +1119,22 @@ use (loko system time).
 ;;; 3.12 Terminal device control
 
 (define (terminal? port)
-  (cond ((port-file-descriptor port) =>
-         (lambda (fd)
-           (let ((buf (make-bytevector sizeof-termios)))
-             (with-restart
-              (sys_ioctl fd TCGETS (& buf) (lambda _ #f)))
-             #t)))
-        (else #f)))
+  (cond
+    ((port-file-descriptor port) =>
+     (lambda (fd)
+       (let ((buf (make-bytevector sizeof-termios)))
+         (and (with-restart
+               (sys_ioctl fd TCGETS (& buf)
+                          (lambda (errno)
+                            (if (eqv? errno ENOTTY)
+                                #f
+                                (raise
+                                  (condition
+                                   (make-who-condition 'terminal?)
+                                   (make-irritants-condition (list port))
+                                   (make-syscall-error 'ioctl fd 'TCGETS 'buf)))))))
+              #t))))
+    (else #f)))
 
 (define (terminal-file-name port)
   (unless (terminal? port)
