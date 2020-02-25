@@ -196,7 +196,8 @@
          (i start (fx+ i 1)))
         ((fx=? i end) count)
       (serial-put-u8 (bytevector-u8-ref bv i))))
-  ($init-standard-ports (lambda _ 0) serial-put serial-put (eol-style crlf)))
+  ($init-standard-ports (lambda _ 0) serial-put serial-put
+                        (buffer-mode none) (eol-style crlf)))
 
 ;;; Early debug console driver
 
@@ -207,7 +208,8 @@
          (i start (fx+ i 1)))
         ((fx=? i end) count)
       (put-i/o-u8 debugcon (bytevector-u8-ref bv i))))
-  ($init-standard-ports (lambda _ 0) debug-put debug-put (eol-style crlf)))
+  ($init-standard-ports (lambda _ 0) debug-put debug-put
+                        (buffer-mode none) (eol-style crlf)))
 
 ;;; Early VGA text mode stuff
 
@@ -264,7 +266,8 @@
            (i 0 (fx+ i 4)))
           ((fx=? i (fx* width 2)))
         (put-mem-u32 (fx+ (fx+ last vga-base) i) (fx* attr #x01000100)))
-      ($init-standard-ports (lambda _ 0) textmode-put textmode-put (native-eol-style)))))
+      ($init-standard-ports (lambda _ 0) textmode-put textmode-put
+                            (buffer-mode line) (native-eol-style)))))
 
 ;;; PIC Interrupt controller code (i8259)
 

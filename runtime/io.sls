@@ -1779,13 +1779,14 @@
 (define *stdin-read*)
 (define *stdout-write*)
 (define *stderr-write*)
+(define *stdout-bufmode* (buffer-mode line))
 
 (define (standard-input-port)
   (make-custom-binary-input-port "*stdin*" *stdin-read* #f #f #f))
 
 (define (standard-output-port)
   (let ((p (make-custom-binary-output-port "*stdout*" *stdout-write* #f #f #f)))
-    ($port-buffer-mode-set! p (buffer-mode line))
+    ($port-buffer-mode-set! p *stdout-bufmode*)
     p))
 
 (define (standard-error-port)
@@ -1821,10 +1822,12 @@
      (assert (and (textual-port? p) (input-port? p)))
      (set! *curin* p))))
 
-(define ($init-standard-ports stdin-read stdout-write stderr-write eolstyle)
+(define ($init-standard-ports stdin-read stdout-write stderr-write
+                              stdout-bufmode eolstyle)
   (set! *stdin-read* stdin-read)
   (set! *stdout-write* stdout-write)
   (set! *stderr-write* stderr-write)
+  (set! *stdout-bufmode* stdout-bufmode)
   (let ((tc (make-transcoder (utf-8-codec) eolstyle (error-handling-mode replace))))
     (set! *curin* (transcoded-port (standard-input-port) tc))
     (set! *curout* (transcoded-port (standard-output-port) tc))
@@ -1837,4 +1840,5 @@
                             ((fx=? i end) count)
                           ($debug-put-u8 (bytevector-u8-ref bv i))))
                       (lambda (bv start count) count)
+                      (buffer-mode none)
                       (native-eol-style)))

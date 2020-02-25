@@ -111,7 +111,7 @@
     (put! act offsetof-sigaction-sa_restorer ($linker-address 'signal-return))
     (rt_sigaction SIGURG act)))
 
-;; Initialize the terminal
+;; Initialize the terminal (just for the scheduler)
 (define (linux-init-terminal)
   ($init-standard-ports (lambda (bv start count)
                           (assert (fx<=? (fx+ start count) (bytevector-length bv)))
@@ -124,6 +124,7 @@
                           (assert (fx<=? (fx+ start count)
                                          (bytevector-length bv)))
                           (sys_write STDERR_FILENO (fx+ (bytevector-address bv) start) count))
+                        (buffer-mode line)
                         (eol-style lf)))
 
 ;; Verify that #AC is working and triggers SIGBUS

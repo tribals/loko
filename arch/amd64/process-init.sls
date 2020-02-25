@@ -586,6 +586,7 @@
   (define (sys$read fd bv start count)
     (assert (fx<=? (fx+ start count) (bytevector-length bv)))
     (let retry ()
+      ;; TODO: For Linux 4.14+, use preadv2() with RWF_NOWAIT.
       (sys_read fd (fx+ (bytevector-address bv) start) count
                 (lambda (errno)
                   (cond ((eqv? errno EAGAIN)
@@ -621,17 +622,35 @@
     (let ((prev (sys_fcntl fd F_GETFL 0)))
       (when (eqv? 0 (fxand O_NONBLOCK prev))
         (sys_fcntl fd F_SETFL (fxior O_NONBLOCK prev)))))
+  (define (terminal? fd)
+    (let ((buf (make-bytevector sizeof-termios)))
+      (and
+        (let retry ()
+          (sys_ioctl fd TCGETS (bytevector-address buf)
+                     (lambda (errno)
+                       (cond ((eqv? errno EINTR)
+                              (retry))
+                             ((eqv? errno ENOTTY)
+                              #f)
+                             (else
+                              (raise
+                                (condition
+                                 (make-who-condition 'terminal?)
+                                 (make-syscall-error 'ioctl fd 'TCGETS)
+                                 (make-irritants-condition (list fd)))))))))
+        #t)))
   (set-fd-nonblocking STDIN_FILENO)
   (set-fd-nonblocking STDOUT_FILENO)
   (set-fd-nonblocking STDERR_FILENO)
   ($init-standard-ports (lambda (bv start count)
-                          ;; TODO: For Linux 4.14+, use preadv2() with
-                          ;; RWF_NOWAIT.
                           (sys$read STDIN_FILENO bv start count))
                         (lambda (bv start count)
                           (sys$write STDOUT_FILENO bv start count))
                         (lambda (bv start count)
                           (sys$write STDERR_FILENO bv start count))
+                        (if (terminal? STDOUT_FILENO)
+                            (buffer-mode line)
+                            (buffer-mode block))
                         (eol-style lf))
   (port-file-descriptor-set! (current-input-port) STDIN_FILENO)
   (port-file-descriptor-set! (current-output-port) STDOUT_FILENO)
