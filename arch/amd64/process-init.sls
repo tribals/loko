@@ -191,7 +191,8 @@
                               (i start (fx+ i 1)))
                              ((fx=? i end) count)
                            (put-i/o-u8 debugcon (bytevector-u8-ref bv i))))))
-      ($init-standard-ports read write write (eol-style crlf)))))
+      ($init-standard-ports read write write (buffer-mode none)
+                            (eol-style crlf)))))
 
 ;; Hook up a minimal /boot filesystem consisting of the multiboot
 ;; modules.
