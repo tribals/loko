@@ -1033,9 +1033,8 @@
 
   ;; Was the type of the operand inferred as `type'?
   (define (inferred-as? op type)
-    (cond ((and (infer? op) (assq 'type (infer-facts op)))
-           => (lambda (x) (eq? (cdr x) type)))
-          (else #f)))
+    (and (infer? op)
+         (eq? type (car (infer-facts op)))))
 
   (define cg-check-fixnum?
     (case-lambda

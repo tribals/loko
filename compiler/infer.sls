@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -43,14 +43,12 @@
 (define (target-greatest-fixnum)
   (greatest-fixnum))
 
-(define (infer op facts)
+(define (infer op type)
   ;; This expression gets its own instance of the information. If
   ;; the information is copied, these same conses are reused. If
   ;; there is a mutation, then all copies of the information are
   ;; modified appropriately.
-  (make-infer op (map (lambda (x)
-                        (cons (car x) (cdr x)))
-                      facts)))
+  (make-infer op (list type)))
 
 (define (copy dst src)
   (if (infer? src)
@@ -98,15 +96,8 @@
             (proc-label x)
             (proc-end-label x)
             (map (lambda (x)
-                   (let* ((info (proccase-info x))
-                          (env^ (if #t ;; (caseinfo-proper? info)
-                                    env
-                                    (let ((opt (last (caseinfo-formals info))))
-                                      ;; The rest args is a list.
-                                      `((,opt . ,(infer opt `((type . list))))
-                                        ,@env)))))
-                     (make-proccase (proccase-info x)
-                                    (pass (proccase-body x) env^))))
+                   (make-proccase (proccase-info x)
+                                  (pass (proccase-body x) env)))
                  (proc-cases x))
             (proc-free x)
             (proc-name x)
@@ -131,91 +122,67 @@
                                      (funcall-source x))))
                (case (and (primref? op^) (primref-name op^))
                  ((integer->char)
-                  (infer x^ `((type . char))))
+                  (infer x^ 'char))
                  ((char->integer)
-                  (infer x^ `((type . fixnum)
-                              ;; (lower . 0)
-                              ;; (upper . ,(- (expt 2 24) 1))
-                              )))
+                  (infer x^ 'fixnum))
                  ((string-ref)
-                  (infer x^ `((type . char))))
+                  (infer x^ 'char))
                  ((bytevector-length string-length vector-length
                                      length)
-                  (infer x^ `((type . fixnum)
-                              ;; (lower . 0)
-                              ;; (upper . ,(target-greatest-fixnum))
-                              )))
+                  (infer x^ 'fixnum))
                  ((bytevector-u8-ref get-mem-u8 get-i/o-u8)
-                  (infer x^ `((type . fixnum)
-                              ;; (lower . 0) (upper . 255)
-                              )))
+                  (infer x^ 'fixnum))
                  ((bytevector-u16-ref bytevector-u16-native-ref get-mem-u16 get-i/o-u16)
-                  (infer x^ `((type . fixnum)
-                              ;; (lower . 0) (upper . 65535)
-                              )))
+                  (infer x^ 'fixnum))
                  ((bytevector-u32-ref bytevector-u32-native-ref get-mem-u32 get-i/o-u32)
                   (assert (target-fixnum? (- (expt 2 32) 1)))
-                  (infer x^ `((type . fixnum)
-                              ;; (lower . 0) (upper . ,(- (expt 2 32) 1))
-                              )))
+                  (infer x^ 'fixnum))
                  ((get-mem-s61 rdtsc)
                   (assert (= (target-greatest-fixnum)
                              (- (expt 2 60) 1)))
-                  (infer x^ `((type . fixnum)
-                              ;; (lower . ,(target-least-fixnum))
-                              ;; (upper . ,(target-greatest-fixnum))
-                              )))
+                  (infer x^ 'fixnum))
                  ((bytevector-s8-ref)
-                  (infer x^ `((type . fixnum)
-                              ;; (lower . ,(- (expt 2 7))) (upper . ,(- (expt 2 7) 1))
-                              )))
+                  (infer x^ 'fixnum))
                  ((bytevector-s16-ref bytevector-s16-native-ref)
-                  (infer x^ `((type . fixnum)
-                              ;; (lower . ,(- (expt 2 15))) (upper . ,(- (expt 2 15) 1))
-                              )))
+                  (infer x^ 'fixnum))
                  ((bytevector-s32-ref bytevector-s32-native-ref)
-                  ;; FIXME: why assert?
-                  (assert (target-fixnum? (- (expt 2 31) 1)))
-                  (infer x^ `((type . fixnum)
-                              ;; (lower . ,(- (expt 2 31))) (upper . ,(- (expt 2 31) 1))
-                              )))
+                  (if (target-fixnum? (- (expt 2 31) 1))
+                      (infer x^ 'fixnum)
+                      x^))
                  ((bytevector-ieee-single-native-ref
                    bytevector-ieee-single-ref)
-                  (infer x^ '((type . flonum))))
+                  (infer x^ 'flonum))
                  ((fxmax fxmin fx+ fx* fx- fxdiv fxmod fxdiv0 fxmod0
                          fxnot fxand fxior fxxor fxif
                          fxcopy-bit fxbit-field fxcopy-bit-field
                          fxarithmetic-shift fxarithmetic-shift-left
                          fxarithmetic-shift-right
                          fxrotate-bit-field fxreverse-bit-field)
-                  (infer x^ `((type . fixnum)
-                              ;; (lower . ,(target-least-fixnum))
-                              ;; (upper . ,(target-greatest-fixnum))
-                              )))
+                  (infer x^ 'fixnum))
                  ((real->flonum flmax flmin fl+ fl* fl- fl/ flabs fldiv flmod
                                 fldiv0 flmod0 flnumerator fldenominator
                                 flfloor flceiling fltruncate flround
                                 flexp fllog flsin flcos fltan
                                 flasin flacos flatan flsqrt flexpt
                                 fixnum->flonum)
-                  (infer x^ '((type . flonum))))
+                  (infer x^ 'flonum))
                  ((vector-ref)
                   ;; TODO: fails if immutability of vector constants
                   ;; is not enforced, which it should be.
                   (if (and (pair? operand*^)
                            (constant-fixnum-vector? (car operand*^)))
-                      (infer x^ `((type . fixnum)))
+                      (infer x^ 'fixnum)
                       x^))
                  ((bitwise-and)
                   (if (exists constant-positive-fixnum? operand*^)
-                      (infer x^ '((type . fixnum)))
+                      (infer x^ 'fixnum)
                       x^))
                  ;; Loko stuff.
                  ((syscall bytevector-address
                            $fxquotient $fxremainder $fxlength
                            $fxfirst-bit-set $immsym->fixnum
                            $void->fixnum)
-                  (infer x^ '((type . fixnum))))
+                  (infer x^ 'fixnum))
                  ;; Alternative calling conventions, higher order stuff.
                  ((apply fold-left fold-right)
                   (if (pair? operand*^)
@@ -227,16 +194,13 @@
            (let ((v (const-value x)))
              (cond
                ((target-fixnum? v)
-                (infer x `((type . fixnum)
-                           ;; (lower . ,v)
-                           ;; (upper . ,v)
-                           )))
+                (infer x 'fixnum))
                ((flonum? v)
-                (infer x '((type . flonum))))
+                (infer x 'flonum))
                ;; ((char? v)
-               ;;  (infer x '((type . char))))
+               ;;  (infer x 'char))
                ((vector? v)
-                (infer x '((type . vector))))
+                (infer x 'vector))
                (else
                 x))))
           ((ref? x)
@@ -267,15 +231,13 @@
                  (v (cdr (assq (mutate-name x) env))))
              (when (infer? v)
                (when (or (not (infer? rhs))
-                         (not (eq? (cdr (assq 'type (infer-facts v)))
-                                   (cdr (assq 'type (infer-facts rhs))))))
+                         (not (equal? (infer-facts v)
+                                      (infer-facts rhs))))
                  ;; XXX: The new value of the variable does not
                  ;; agree with the original, so forget about the
                  ;; original fact.
-                 (set-cdr! (assq 'type (infer-facts v))
-                           'object)))
-             (make-mutate (mutate-name x)
-                          rhs)))
+                 (set-car! (infer-facts v) 'object)))
+             (make-mutate (mutate-name x) rhs)))
           (else
            (error who "Unknown type" x))))
   (pass x '())))
