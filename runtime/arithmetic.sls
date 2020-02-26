@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -2483,7 +2483,8 @@
                   (assertion-violation who "Expected exact integers" n a))
                 0)
                (else
-                ;; FIXME: No type check?
+                (unless (and (fixnum? a) (fx>=? a 0))
+                  (assertion-violation who "Expected exact integers" n a))
                 (or ($fxasl/false n a)
                     (bitwise-arithmetic-shift-left (fixnum->int n) a)))))
         ((int? n)

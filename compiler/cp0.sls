@@ -502,6 +502,9 @@
                 boolean? eof-object? $immsym? condition?
                 < <= > >= =
                 fx<? fx<=? fx>? fx>=? fx=? fxeven? fxodd? even? odd?
+                flonum? fl=? fl<? fl<=? fl>? fl>=?
+                flinteger? flzero? flpositive? flnegative?
+                flodd? fleven? flfinite? flinfinite? flnan?
                 char<? char<=? char>? char>=? char=?
                 boolean=?)))
 
