@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -274,35 +274,35 @@
   (assert (fx>=? k 0))
   (if (fx>=? k (fx- (fixnum-width) 1))
       (fxnegative? n)
-      (not (fxzero? (fxand #b1 (fxarithmetic-shift-right n k))))))
+      (not (sys:fxzero? (sys:fxand #b1 (sys:fxarithmetic-shift-right n k))))))
 
 (define (fxcopy-bit n k bit)
   (assert (fx<=? 0 bit 1))
-  (let* ((mask (fxarithmetic-shift-left 1 k)))
+  (let* ((mask (sys:fxarithmetic-shift-left 1 k)))
     (fxif mask
-          (fxarithmetic-shift-left bit k)
+          (sys:fxarithmetic-shift-left bit k)
           n)))
 
 (define (fxbit-field n start end)
   (assert (and (fx<=? 0 start end) (fx<? end (fixnum-width))))
-  (let ((mask (fxnot (fxarithmetic-shift-left -1 end))))
-    (fxarithmetic-shift-right (fxand n mask) start)))
+  (let ((mask (fxnot (sys:fxarithmetic-shift-left -1 end))))
+    (sys:fxarithmetic-shift-right (fxand n mask) start)))
 
 (define (fxcopy-bit-field to start end from)
   (assert (and (fx<=? 0 start end) (fx<? end (fixnum-width))))
-  (let* ((mask1 (fxarithmetic-shift-left -1 start))
-         (mask2 (fxnot (fxarithmetic-shift-left -1 end)))
+  (let* ((mask1 (sys:fxarithmetic-shift-left -1 start))
+         (mask2 (fxnot (sys:fxarithmetic-shift-left -1 end)))
          (mask (fxand mask1 mask2))
-         (mask3 (fxnot (fxarithmetic-shift-left -1 (fx- end start)))))
+         (mask3 (fxnot (sys:fxarithmetic-shift-left -1 (fx- end start)))))
     (fxif mask
-          (fxarithmetic-shift-left (fxand from mask3)
-                                   start)
+          (sys:fxarithmetic-shift-left (fxand from mask3)
+                                       start)
           to)))
 
 (define (fxarithmetic-shift n k)
   (if (fxpositive? k)
-      (fxarithmetic-shift-left n k)
-      (fxarithmetic-shift-right n (fx- k))))
+      (sys:fxarithmetic-shift-left n k)
+      (sys:fxarithmetic-shift-right n (fx- k))))
 
 (define (fxarithmetic-shift-left x y)
   (define who 'fxarithmetic-shift-left)
@@ -322,81 +322,85 @@
                            x y)))
 
 (define (fxrotate-bit-field n start end count)
-  (let ((width (fx- end start)))
+  (let ((width (sys:fx- end start)))
     (fxcopy-bit-field n start end
-                      (fxior
-                       (fxarithmetic-shift-left
-                        (fxbit-field n start (fx- end count)) count)
-                       (fxarithmetic-shift-right
-                        (fxbit-field n start end) (fx- width count))))))
+                      (sys:fxior
+                       (sys:fxarithmetic-shift-left
+                        (sys:fxbit-field n start (fx- end count)) count)
+                       (sys:fxarithmetic-shift-right
+                        (sys:fxbit-field n start end) (fx- width count))))))
 
 (define (fxreverse-bit-field v start end)
+  (define fxasl sys:fxarithmetic-shift-left)
+  (define fxasr sys:fxarithmetic-shift-right)
+  (define fxand sys:fxand)
+  (define fxior sys:fxior)
   (define (fxreverse-bit-field61 v)
     ;; Based on <http://aggregate.org/MAGIC/#Bit Reversal>.
     (assert (fx=? (fixnum-width) 61))
-    (let* (;; Swap pairs of bits
-           (v (fxior (fxarithmetic-shift-right (fxand v #b101010101010101010101010101010101010101010101010101010101010) 1)
-                     (fxarithmetic-shift-left  (fxand v #b010101010101010101010101010101010101010101010101010101010101) 1)))
+    (let* ( ;; Swap pairs of bits
+           (v (fxior (fxasr (fxand v #b101010101010101010101010101010101010101010101010101010101010) 1)
+                     (fxasl (fxand v #b010101010101010101010101010101010101010101010101010101010101) 1)))
            ;; Swap 2-bit fields
-           (v (fxior (fxarithmetic-shift-right (fxand v #b110011001100110011001100110011001100110011001100110011001100) 2)
-                     (fxarithmetic-shift-left  (fxand v #b001100110011001100110011001100110011001100110011001100110011) 2)))
+           (v (fxior (fxasr (fxand v #b110011001100110011001100110011001100110011001100110011001100) 2)
+                     (fxasl (fxand v #b001100110011001100110011001100110011001100110011001100110011) 2)))
            ;; Swap 4-bit fields
-           (tmp1     (fxarithmetic-shift-right (fxand v #b111100000000000000000000000000000000000000000000000000000000) 56))
-           (v (fxior (fxarithmetic-shift-right (fxand v #b000011110000111100001111000011110000111100001111000011110000) 4)
-                     (fxarithmetic-shift-left  (fxand v #b000000001111000011110000111100001111000011110000111100001111) 4)))
+           (tmp1     (fxasr (fxand v #b111100000000000000000000000000000000000000000000000000000000) 56))
+           (v (fxior (fxasr (fxand v #b000011110000111100001111000011110000111100001111000011110000) 4)
+                     (fxasl (fxand v #b000000001111000011110000111100001111000011110000111100001111) 4)))
            ;; Swap bytes
-           (tmp2     (fxarithmetic-shift-right (fxand v #b000011111111000000000000000000000000000000000000000000000000) 44))
-           (v (fxior (fxarithmetic-shift-right (fxand v #b111100000000111111110000000011111111000000001111111100000000) 8)
-                     (fxarithmetic-shift-left  (fxand v #b000000000000000000001111111100000000111111110000000011111111) 8)))
+           (tmp2     (fxasr (fxand v #b000011111111000000000000000000000000000000000000000000000000) 44))
+           (v (fxior (fxasr (fxand v #b111100000000111111110000000011111111000000001111111100000000) 8)
+                     (fxasl (fxand v #b000000000000000000001111111100000000111111110000000011111111) 8)))
            ;; Swap 16-bit fields
-           (tmp3     (fxarithmetic-shift-right (fxand v #b000000000000111111111111111100000000000000000000000000000000) 20))
-           (v (fxior (fxarithmetic-shift-right (fxand v #b111111111111000000000000000011111111111111110000000000000000) 16)
-                     (fxarithmetic-shift-left  (fxand v #b000000000000000000000000000000000000000000001111111111111111) 16)))
+           (tmp3     (fxasr (fxand v #b000000000000111111111111111100000000000000000000000000000000) 20))
+           (v (fxior (fxasr (fxand v #b111111111111000000000000000011111111111111110000000000000000) 16)
+                     (fxasl (fxand v #b000000000000000000000000000000000000000000001111111111111111) 16)))
            ;; Swap 28-bit fields
-           (v (fxior (fxarithmetic-shift-right (fxand v #b111111111111111111111111111100000000000000000000000000000000) 28)
-                     (fxarithmetic-shift-left  (fxand v #b000000000000000000000000000011111111111111111111111111111111) 28))))
-      (fxior tmp1 tmp2 tmp3 v)))
+           (v (fxior (fxasr (fxand v #b111111111111111111111111111100000000000000000000000000000000) 28)
+                     (fxasl (fxand v #b000000000000000000000000000011111111111111111111111111111111) 28))))
+      (fxior (fxior tmp1 tmp2) (fxior tmp3 v))))
 
   (define (fxreverse-bit-field30 v)
     (assert (fx=? (fixnum-width) 30))
     (let* (;; Swap pairs of bits
-           (tmp1     (fxarithmetic-shift-right (fxand v #b10000000000000000000000000000) 28))
-           (v (fxior (fxarithmetic-shift-right (fxand v #b01010101010101010101010101010) 1)
-                     (fxarithmetic-shift-left  (fxand v #b00101010101010101010101010101) 1)))
+           (tmp1     (fxasr (fxand v #b10000000000000000000000000000) 28))
+           (v (fxior (fxasr (fxand v #b01010101010101010101010101010) 1)
+                     (fxasl (fxand v #b00101010101010101010101010101) 1)))
            ;; Swap 2-bit fields
-           (v (fxior (fxarithmetic-shift-right (fxand v #b01100110011001100110011001100) 2)
-                     (fxarithmetic-shift-left  (fxand v #b00011001100110011001100110011) 2)))
+           (v (fxior (fxasr (fxand v #b01100110011001100110011001100) 2)
+                     (fxasl (fxand v #b00011001100110011001100110011) 2)))
            ;; Swap 4-bit fields
-           (tmp2     (fxarithmetic-shift-right (fxand v #b01111000000000000000000000000) 23))
-           (v (fxior (fxarithmetic-shift-right (fxand v #b10000111100001111000011110000) 4)
-                     (fxarithmetic-shift-left  (fxand v #b00000000011110000111100001111) 4)))
+           (tmp2     (fxasr (fxand v #b01111000000000000000000000000) 23))
+           (v (fxior (fxasr (fxand v #b10000111100001111000011110000) 4)
+                     (fxasl (fxand v #b00000000011110000111100001111) 4)))
            ;; Swap bytes
-           (tmp3     (fxarithmetic-shift-right (fxand v #b00000111111110000000000000000) 11))
-           (v (fxior (fxarithmetic-shift-right (fxand v #b11111000000001111111100000000) 8)
-                     (fxarithmetic-shift-left  (fxand v #b00000000000000000000011111111) 8)))
+           (tmp3     (fxasr (fxand v #b00000111111110000000000000000) 11))
+           (v (fxior (fxasr (fxand v #b11111000000001111111100000000) 8)
+                     (fxasl (fxand v #b00000000000000000000011111111) 8)))
            ;; Swap 13-bit fields
-           (v (fxior (fxarithmetic-shift-right (fxand v #b11111111111110000000000000000) 13)
-                     (fxarithmetic-shift-left  (fxand v #b00000000000001111111111111111) 13))))
-      (fxior tmp1 tmp2 tmp3 v)))
+           (v (fxior (fxasr (fxand v #b11111111111110000000000000000) 13)
+                     (fxasl (fxand v #b00000000000001111111111111111) 13))))
+      (fxior (fxior tmp1 tmp2) (fxior tmp3 v))))
 
   (assert (fx<? end (fixnum-width)))
   (assert (fx<=? start end))
   (assert (fixnum? v))
   (cond ((fx=? (fixnum-width) 61)
-         (fxior (fxarithmetic-shift-right
+         (fxior (fxasr
                  (fxreverse-bit-field61 (fxbit-field v start end))
                  (fx- 60 end))
                 (fxcopy-bit-field v start end 0)))
         ((fx=? (fixnum-width) 30)
-         (fxior (fxarithmetic-shift-right
+         (fxior (fxasr
                  (fxreverse-bit-field30 (fxbit-field v start end))
                  (fx- 29 end))
                 (fxcopy-bit-field v start end 0)))
         (else
          (do ((i start (fx+ i 1))
               (ret 0 (if (fxbit-set? v i)
-                         (fxior ret (fxarithmetic-shift-left 1 (fx- (fx- end i) 1)))
+                         (fxior ret (fxasl 1 (fx- (fx- end i) 1)))
                          ret)))
              ((fx=? i end)
-              (fxior (fxarithmetic-shift-left ret start)
+              (fxior (fxasl ret start)
                      (fxcopy-bit-field v start end 0))))))))
