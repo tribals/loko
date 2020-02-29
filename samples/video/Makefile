@@ -1,5 +1,5 @@
 # Loko Scheme sample
-# Copyright © 2019 Göran Weinholt
+# Copyright © 2019, 2020 Göran Weinholt
 # SPDX-License-Identifier: MIT
 
 LOKO := ../../loko
@@ -16,7 +16,7 @@ $(PROGRAM): $(PROGRAM).sps $(LOKO) .akku/env
 	LOKO_SOURCE=$(LOKO_SOURCE) .akku/env $(LOKO) -ftarget=pc --compile $< --output $@
 
 vbe-graphics: vbe-graphics.sps $(LOKO) .akku/env
-	LOKO_SOURCE=$(LOKO_SOURCE) .akku/env $(LOKO) -ftarget=pc+linux -feval --compile $< --output $@
+	LOKO_SOURCE=$(LOKO_SOURCE) .akku/env $(LOKO) -ftarget=pc -feval --compile $< --output $@
 
 run: $(PROGRAM)
 	qemu-system-x86_64 -enable-kvm -kernel $(PROGRAM) -m 1024 -serial stdio -debugcon vc \

@@ -1,0 +1,160 @@
+;; -*- mode: scheme; coding: utf-8 -*-
+;; SPDX-License-Identifier: AGPL-3.0-or-later
+;; Loko Scheme - an R6RS Scheme compiler
+;; Copyright © 2019-2020 Göran Weinholt
+
+;; This program is free software: you can redistribute it and/or modify
+;; it under the terms of the GNU Affero General Public License as published by
+;; the Free Software Foundation, either version 3 of the License, or
+;; (at your option) any later version.
+
+;; This program is distributed in the hope that it will be useful,
+;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;; GNU Affero General Public License for more details.
+
+;; You should have received a copy of the GNU Affero General Public License
+;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+#!r6rs
+
+;;; Process-specific initialization for bare metal
+
+;; This library is responsible for initializing processes on bare
+;; metal (except schedulers). These are preemptible Loko processes. It
+;; communicates with other processes (and its scheduler) by using
+;; $process-yield.
+
+(library (loko arch amd64 pc-process)
+  (export)
+  (import
+    (rnrs)
+    (loko match)
+    (loko system unsafe)
+    (loko runtime fibers)
+    (loko runtime scheduler)
+    (only (loko runtime init) init-set!)
+    (only (loko runtime io) $init-standard-ports $port-buffer-mode-set!)
+    (only (loko runtime time) time-init-set!)
+    (loko system $primitives)
+    (loko drivers uart ns8250))
+
+(define (pc-com1-setup)
+  ;; Start standard input/output on COM1
+  (define debugcon #xe9)
+  (define com1 #x3f8)
+  (define com1-irq 4)
+  (define com2 #x2f8)
+  (define com2-irq 3)
+  (let ((read-ch (make-channel))
+        (write-ch (make-channel)))
+    (spawn-fiber (lambda ()
+                   (driver·uart com1 com1-irq read-ch write-ch)))
+    (let ((read (lambda (bv start count)
+                  (assert (fx>=? count 1))
+                  (let ((b (get-message read-ch)))
+                    (bytevector-u8-set! bv start b))
+                  1))
+          (write (lambda (bv start count)
+                   (let ((ch (make-channel)))
+                     (put-message write-ch (vector ch bv start count))
+                     (get-message ch))))
+          (debug-write (lambda (bv start count)
+                         (do ((end (fx+ start count))
+                              (i start (fx+ i 1)))
+                             ((fx=? i end) count)
+                           (put-i/o-u8 debugcon (bytevector-u8-ref bv i))))))
+      ($init-standard-ports read write write (buffer-mode none)
+                            (eol-style crlf)))))
+
+;; Hook up a minimal /boot filesystem consisting of the multiboot
+;; modules.
+(define (pc-setup-boot-filesystem)
+  (define boot-modules (get-boot-modules))
+  (define (find-module filename)
+    (find (lambda (mod)
+            (equal? (string-append "/boot/" (car mod))
+                    filename))
+          boot-modules))
+  (define (file-exists? filename)
+    (cond ((find-module filename) #t)
+          ((member filename '("/" "/boot")) #t)
+          (else #f)))
+  (define (pc-open-file filename file-options buffer-mode who)
+    (cond
+      ((memq who '(open-file-output-port open-file-input/output-port))
+       (error who "Not implemented" filename file-options buffer-mode))
+      ((find-module filename) =>
+       (lambda (mod)
+         (let ((base (caddr mod)) (size (cadddr mod)) (position 0))
+           (define (read! bv start count)
+             (define remaining (fx- size position))
+             (do ((n (fxmin count remaining))
+                  (addr (fx+ base position) (fx+ addr 1))
+                  (i start (fx+ i 1)))
+                 ((fx=? i n)
+                  (set! position (fx+ position n))
+                  n)
+               (bytevector-u8-set! bv i (get-mem-u8 addr))))
+           (define (get-position)
+             position)
+           (define (set-position! off)
+             (set! position (fxmin off size)))
+           (define (close)
+             (if #f #f))
+           (let ((p (make-custom-binary-input-port
+                     filename read! get-position set-position! close)))
+             ($port-buffer-mode-set! p buffer-mode)
+             p))))
+      (else
+       (raise (condition
+               (make-who-condition who)
+               (make-i/o-file-does-not-exist-error filename)
+               (make-message-condition "Could not open boot module")
+               (make-irritants-condition (list filename)))))))
+  (init-set! 'file-exists? file-exists?)
+  (init-set! 'open-file pc-open-file))
+
+(define (pc-open-i/o-poller)
+  (define pc-poll
+    (case-lambda
+      (()
+       ;; TODO: Count the number of IRQs being waited on
+       1)
+      ((wakeup)                ;wakeup = no-wait / forever / <timeout>
+       (if (eq? wakeup 'no-wait)
+           0                            ;nothing to do
+           (let ((timeout
+                  (cond ((eq? wakeup 'no-wait) 0)
+                        ((eq? wakeup 'forever) 10000)
+                        (else
+                         ;; Let's wait until the wakeup time. It
+                         ;; doesn't matter if we wait shorter.
+                         (max 0 (min (- wakeup (pc-current-ticks))
+                                     10000))))))
+             (if (not (fx>? timeout 0))
+                 0                      ;even more nothing to do
+                 (scheduler-wait (* #e1e6 timeout)))))
+       '())
+      ((cmd . x)
+       (unless (eq? cmd 'close)
+         (apply error 'pc-poll "Unhandled command" x)))))
+  pc-poll)
+
+(define (pc-process-init)
+  (init-set! 'exit process-exit)
+  (init-set! 'command-line (get-command-line))
+  (init-set! 'environment-variables (get-environment))
+  (init-set! 'machine-type '#(amd64 pc))
+  (init-set! 'open-i/o-poller pc-open-i/o-poller)
+  (time-init-set! 'current-ticks pc-current-ticks)
+  (let ((pid (get-pid)))
+    (case (pid-value pid)
+      ((1)
+       (pc-com1-setup)
+       (pc-setup-boot-filesystem))
+      (else
+       (error '$init-process "Internal error: no code for this pid" pid)))))
+
+(when (and (eq? ($boot-loader-type) 'scheme)
+           (eq? (get-boot-loader) 'multiboot))
+  (init-set! 'init pc-process-init)))

@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -22,7 +22,7 @@
 (library (loko arch amd64 processes)
   (export
     ;; process stuff
-    $process-yield $process-start)
+    $process-start)
   (import
     (rnrs (6))
     (only (loko) machine-type)
@@ -108,21 +108,4 @@
         ;; XXX: could send boot-data the same way Unix does it
         sp))))
 
-(define ($process-yield msg)
-  (let ((sched-sp ($processor-data-ref CPU-VECTOR:SCHEDULER-SP)))
-    ;; sched-sp is 0 if the scheduler is running
-    ;; (display "Yielding back to SCHED-SP=")
-    ;; (display (number->string sched-sp 16))
-    ;; (newline)
-    (when (eqv? sched-sp 0)
-      (error '$process-yield "The scheduler tried to yield"))
-    ;; IRQs should be disabled when the scheduler is running
-    ($disable-interrupts)
-    ($processor-data-set! CPU-VECTOR:SCHEDULER-RUNNING? #t) ;currently yielding
-    (let ((msg ($switch-stack sched-sp msg)))
-      ($processor-data-set! CPU-VECTOR:SCHEDULER-RUNNING? #f) ;no longer yielding
-      ($enable-interrupts)    ;FIXME: should not be used under Linux
-      ;; (display "Secret code from scheduler: ")
-      ;; (write msg)
-      ;; (newline)
-      msg))))
+)

@@ -17,257 +17,32 @@
 ;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #!r6rs
 
-;;; Process-specific initialization
+;;; Process-specific initialization for Linux
 
-;; This library is responsible for initializing all processes (except
-;; schedulers). These are preemptible Loko processes. It communicates
-;; with other processes (and its scheduler) by using $process-yield.
+;; This library is responsible for initializing processes on Linux
+;; (except schedulers). These are preemptible Loko processes. It
+;; communicates with other processes (and its scheduler) by using
+;; $process-yield.
 
 ;; Blocking syscalls should be kept out of here.
 
-(library (loko arch amd64 process-init)
-  (export
-    dma-allocate dma-free
-    enable-irq disable-irq
-    acknowledge-irq
-    wait-irq-operation)
+(library (loko arch amd64 linux-process)
+  (export)
   (import
-    (except (rnrs) command-line exit)
-    (rnrs mutable-pairs)
+    (rnrs)
     (srfi :98 os-environment-variables)
     (loko match)
     (loko system unsafe)
+    (loko runtime fibers)
+    (loko runtime scheduler)
     (only (loko runtime init) init-set!)
     (loko arch amd64 processes)
     (only (loko runtime io) $init-standard-ports $port-buffer-mode-set!
-          port-file-descriptor-set!)
+          port-file-descriptor-set! add-fdes-finalizer!)
     (only (loko runtime time) time-init-set!)
-    (loko runtime fibers)
-    (except (loko system $host) dma-allocate dma-free
-            enable-irq disable-irq acknowledge-irq wait-irq-operation)
     (loko system $primitives)
     (loko arch amd64 linux-numbers)
-    (loko arch amd64 linux-syscalls)
-    (loko drivers uart ns8250))
-
-(define-record-type pid
-  (sealed #t) (opaque #f)
-  (fields value))
-
-(define (get-command-line)
-  (let ((cmdline ($process-yield '(command-line))))
-    (assert (list? cmdline))
-    (map string-copy cmdline)))
-
-(define (get-environment)
-  (let ((env ($process-yield '(environment))))
-    (assert (list? env))
-    (map (lambda (var)
-           (cons (string-copy (car var))
-                 (string-copy (cdr var))))
-         env)))
-
-(define (get-boot-modules)
-  (let ((modules ($process-yield '(boot-modules))))
-    (assert (list? modules))
-    (map (match-lambda
-          [((? string? fn) _args (? fixnum? start) (? fixnum? len))
-           (list (string-copy fn) '() start len)])
-         modules)))
-
-(define (get-pid)
-  (let ((id ($process-yield '(get-pid))))
-    (assert (fixnum? id))
-    (make-pid id)))
-
-(define (get-boot-loader)
-  ($process-yield '(boot-loader)))
-
-(define (new-process)
-  (let ((status ($process-yield (vector 'new-process #f))))
-    (assert (eq? status 'ok))
-    (make-pid (vector-ref status 1))))
-
-(define (process-exit status)
-  ($process-yield `(exit ,(pid-value (get-pid))
-                         ,status)))
-
-(define (pc-current-ticks)
-  ($process-yield '(current-ticks)))
-
-
-(define (dma-allocate size mask)
-  (assert (fixnum? size))
-  (assert (fixnum? mask))             ;#xfffff000 is a nice mask
-  (let* ((v `#(allocate ,size ,mask #f))
-         (s ($process-yield v)))
-    (unless (eq? s 'ok)
-      (error 'dma-allocate "Memory allocation failed" size mask))
-    (let ((cpu-addr (vector-ref v 3)))
-      cpu-addr)))
-
-(define (dma-free addr)
-  (assert (fixnum? addr))
-  (let* ((v `#(free ,addr))
-         (s ($process-yield v)))
-    (unless (eq? s 'ok)
-      (error 'dma-free "Memory release failed" addr))))
-
-(define (scheduler-wait ns-timeout)
-  ;; TODO: this message should take a number back from the scheduler
-  ;; that indicates for how long it slept. This is so that if the
-  ;; process is awoken by an uninteresting message it can go back to
-  ;; sleeping with the original timeout without asking the scheduler
-  ;; for the current time.
-  (when ns-timeout
-    (assert (fxpositive? ns-timeout)))
-  (let ((vec (vector 'wait ns-timeout #f)))
-    (handle-scheduler-wait-reply vec ($process-yield vec)
-                                 'scheduler-wait)))
-
-;;; IRQ support
-
-(define *interrupt-cvars* (make-vector 256 #f))
-
-(define (handle-scheduler-wait-reply vec reply who)
-  ;; The scheduler will update vec.
-  (case reply
-    ((timeout)
-     #f)
-    ((message)
-     (let ((msg (vector-ref vec 2)))
-       ;; This is currently just IRQ vector numbers, but can be used to
-       ;; implement message passing between processes.
-       (cond ((and (fixnum? msg) (vector-ref *interrupt-cvars* msg))
-              => signal-cvar!))))
-    (else
-     (error who "Unknown reply from scheduler" reply))))
-
-(define (enable-irq irq)
-  (assert (fx<=? 0 irq 15))
-  (unless (vector-ref *interrupt-cvars* irq)
-    (vector-set! *interrupt-cvars* irq (make-cvar)))
-  ($process-yield `#(enable-irq ,irq)))
-
-(define (disable-irq irq)
-  (assert (fx<=? 0 irq 15))
-  ($process-yield `#(disable-irq ,irq)))
-
-(define (acknowledge-irq irq)
-  (define timeout 0)
-  (assert (fx<=? 0 irq 15))
-  (when timeout
-    (assert (not (fxnegative? timeout))))
-  (let ((vec (vector 'wait timeout #f)))
-    (vector-set! *interrupt-cvars* irq (make-cvar))
-    (handle-scheduler-wait-reply vec ($process-yield `#(acknowledge-irq ,irq ,vec))
-                                 'acknowledge-irq)))
-
-(define (wait-irq-operation irq)
-  (wait-operation (vector-ref *interrupt-cvars* irq)))
-
-(define (pc-com1-setup)
-  ;; Start standard input/output on COM1
-  (define debugcon #xe9)
-  (define com1 #x3f8)
-  (define com1-irq 4)
-  (define com2 #x2f8)
-  (define com2-irq 3)
-  (let ((read-ch (make-channel))
-        (write-ch (make-channel)))
-    (spawn-fiber (lambda ()
-                   (driver·uart com1 com1-irq read-ch write-ch)))
-    (let ((read (lambda (bv start count)
-                  (assert (fx>=? count 1))
-                  (let ((b (get-message read-ch)))
-                    (bytevector-u8-set! bv start b))
-                  1))
-          (write (lambda (bv start count)
-                   (let ((ch (make-channel)))
-                     (put-message write-ch (vector ch bv start count))
-                     (get-message ch))))
-          (debug-write (lambda (bv start count)
-                         (do ((end (fx+ start count))
-                              (i start (fx+ i 1)))
-                             ((fx=? i end) count)
-                           (put-i/o-u8 debugcon (bytevector-u8-ref bv i))))))
-      ($init-standard-ports read write write (buffer-mode none)
-                            (eol-style crlf)))))
-
-;; Hook up a minimal /boot filesystem consisting of the multiboot
-;; modules.
-(define (pc-setup-boot-filesystem)
-  (define boot-modules (get-boot-modules))
-  (define (find-module filename)
-    (find (lambda (mod)
-            (equal? (string-append "/boot/" (car mod))
-                    filename))
-          boot-modules))
-  (define (file-exists? filename)
-    (cond ((find-module filename) #t)
-          ((member filename '("/" "/boot")) #t)
-          (else #f)))
-  (define (pc-open-file filename file-options buffer-mode who)
-    (define who 'open-file-input-port)
-    (cond
-      ((memq who '(open-file-output-port open-file-input/output-port))
-       (error who "Not implemented" filename file-options buffer-mode))
-      ((find-module filename) =>
-       (lambda (mod)
-         (let ((base (caddr mod)) (size (cadddr mod)) (position 0))
-           (define (read! bv start count)
-             (define remaining (fx- size position))
-             (do ((n (fxmin count remaining))
-                  (addr (fx+ base position) (fx+ addr 1))
-                  (i start (fx+ i 1)))
-                 ((fx=? i n)
-                  (set! position (fx+ position n))
-                  n)
-               (bytevector-u8-set! bv i (get-mem-u8 addr))))
-           (define (get-position)
-             position)
-           (define (set-position! off)
-             (set! position (fxmin off size)))
-           (define (close)
-             (if #f #f))
-           (let ((p (make-custom-binary-input-port
-                     filename read! get-position set-position! close)))
-             ($port-buffer-mode-set! p buffer-mode)
-             p))))
-      (else
-       (raise (condition
-               (make-who-condition who)
-               (make-i/o-file-does-not-exist-error filename)
-               (make-message-condition "Could not open boot module")
-               (make-irritants-condition (list filename)))))))
-  (init-set! 'file-exists? file-exists?)
-  (init-set! 'open-file pc-open-file))
-
-(define (pc-open-i/o-poller)
-  (define pc-poll
-    (case-lambda
-      (()
-       ;; TODO: Count the number of IRQs being waited on
-       1)
-      ((wakeup)                ;wakeup = no-wait / forever / <timeout>
-       (if (eq? wakeup 'no-wait)
-           0                            ;nothing to do
-           (let ((timeout
-                  (cond ((eq? wakeup 'no-wait) 0)
-                        ((eq? wakeup 'forever) 10000)
-                        (else
-                         ;; Let's wait until the wakeup time. It
-                         ;; doesn't matter if we wait shorter.
-                         (max 0 (min (- wakeup (pc-current-ticks))
-                                     10000))))))
-             (if (not (fx>? timeout 0))
-                 0                      ;even more nothing to do
-                 (scheduler-wait (* #e1e6 timeout)))))
-       '())
-      ((cmd . x)
-       (unless (eq? cmd 'close)
-         (apply error 'pc-poll "Unhandled command" x)))))
-  pc-poll)
+    (loko arch amd64 linux-syscalls))
 
 (define (linux-process-setup)
   ;; TODO: The syscalls that never return EAGAIN should be put on a
@@ -669,40 +444,18 @@
   (time-init-set! 'current-time-resolution (lambda () (linux-get-time-resolution CLOCK_REALTIME)))
   (time-init-set! 'current-ticks linux-current-ticks))
 
-(define (process-init)
-  ;; (define (nanosleep seconds)
-  ;;   (assert (fx>=? seconds 0))
-  ;;   (scheduler-wait seconds)
-  ;;   (if #f #f))
+(define (linux-process-init)
   (init-set! 'exit process-exit)
-  ;; (time-init-set! 'nanosleep nanosleep)
-  ;; (init-set! 'dma-allocate process-dma-allocate)
-  ;; (init-set! 'dma-free process-dma-free)
   (init-set! 'command-line (get-command-line))
   (init-set! 'environment-variables (get-environment))
-  (case (get-boot-loader)
-    ((linux)
-     (init-set! 'machine-type '#(amd64 linux))
-     (let ((pid (get-pid)))
-       (case (pid-value pid)
-         ((1)
-          (linux-process-setup))
-         (else
-          (error '$init-process "Internal error: no code for this pid" pid)))))
-    ((multiboot)
-     (init-set! 'machine-type '#(amd64 pc))
-     (init-set! 'open-i/o-poller pc-open-i/o-poller)
-     (time-init-set! 'current-ticks pc-current-ticks)
-     (let ((pid (get-pid)))
-       (case (pid-value pid)
-         ((1)
-          (pc-com1-setup)
-          (pc-setup-boot-filesystem))
-         (else
-          (error '$init-process "Internal error: no code for this pid" pid)))))
-    (else
-     (error '$init-process "Internal error: wrong value for get-boot-loader"
-            (get-boot-loader)))))
+  (init-set! 'machine-type '#(amd64 linux))
+  (let ((pid (get-pid)))
+    (case (pid-value pid)
+      ((1)
+       (linux-process-setup))
+      (else
+       (error '$init-process "Internal error: no code for this pid" pid)))))
 
-(when (eq? ($boot-loader-type) 'scheme)
-  (init-set! 'init process-init)))
+(when (and (eq? ($boot-loader-type) 'scheme)
+           (eq? (get-boot-loader) 'linux))
+  (init-set! 'init linux-process-init)))

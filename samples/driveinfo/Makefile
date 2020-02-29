@@ -1,5 +1,5 @@
 # Loko Scheme sample
-# Copyright © 2019 Göran Weinholt
+# Copyright © 2019, 2020 Göran Weinholt
 # SPDX-License-Identifier: MIT
 
 LOKO := ../../loko
@@ -13,7 +13,7 @@ all: $(PROGRAM)
 	akku install
 
 $(PROGRAM): $(PROGRAM).sps $(LOKO) .akku/env
-	LOKO_SOURCE=$(LOKO_SOURCE) .akku/env $(LOKO) --compile $< --output $@
+	LOKO_SOURCE=$(LOKO_SOURCE) .akku/env $(LOKO) -ftarget=pc --compile $< --output $@
 
 run: $(PROGRAM) testdisk.img testdisc.iso
 	qemu-system-x86_64 -enable-kvm -kernel $(PROGRAM) -m 512 \

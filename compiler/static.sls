@@ -90,6 +90,7 @@
               '())
         "loko/runtime/unsafe"
         "loko/runtime/buddy"
+        "loko/runtime/scheduler"
         ;; Target-specific stuff. Only code in (loko arch ...) should
         ;; import these.
         ,@(case target-cpu
@@ -151,13 +152,18 @@
                      ;; These native and cross compiler targets will
                      ;; be supported. They should also be in
                      ;; compile-loko.sps if you want to build Loko.
-                     '("loko/arch/amd64/pc-asm"
-                       "loko/arch/amd64/linux-asm"
-                       "loko/arch/amd64/pc-and-linux-asm")
+                     `(,@(if (memq target-kernel '(pc pc+linux)) '("loko/arch/amd64/pc-asm") '())
+                       ,@(if (memq target-kernel '(linux pc+linux)) '("loko/arch/amd64/linux-asm") '())
+                       ,@(if (memq target-kernel '(pc+linux)) '("loko/arch/amd64/pc-and-linux-asm") '()))
                      '())
-               "loko/u8rings"
-               "loko/drivers/uart/ns8250" ;FIXME: exclude from linux builds
-               "loko/arch/amd64/process-init"))
+               ,@(if (memq target-kernel '(pc pc+linux))
+                     '("loko/u8rings"
+                       "loko/drivers/uart/ns8250"
+                       "loko/arch/amd64/pc-process")
+                     '())
+               ,@(if (memq target-kernel '(linux pc+linux))
+                     '("loko/arch/amd64/linux-process")
+                     '())))
             (else '()))
         ,@(if (memq 'eval options)
               '("loko/runtime/eval"
