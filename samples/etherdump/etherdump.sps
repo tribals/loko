@@ -244,14 +244,16 @@
          (println "No network card found!")))))
   (else
    (let ((iface (make-iface 'ethernet))
-         (devname (cadr (command-line))))
+         (devname (if (null? (cdr (command-line)))
+                      "tap0"
+                      (cadr (command-line)))))
      (print "Opening the TAP interface ")
      (println devname)
      (update-screen)
      (spawn-fiber (lambda ()
                     (receive-loop iface)))
      (spawn-fiber (lambda ()
-                    (driver·kernel·tun (cadr (command-line)) iface))))))
+                    (driver·kernel·tun devname iface))))))
 
 ;; Keep the screen updated. Not multiprocessing safe, but fibers are
 ;; cooperative in Loko.
