@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -35,7 +35,8 @@
     machine-type
     set-file-mode
     init
-    init-set!)
+    init-set!
+    install-vfs make-vfs)
   (import
     (except (rnrs) command-line exit
             file-exists? delete-file
@@ -61,27 +62,98 @@
 (define *exit*
   (lambda status
     (apply error 'exit "No exit procedure has been installed" status)))
+
 (define exit
   (case-lambda
     (()
      (guard (exn (else #f))
        (flush-output-port (current-output-port)))
-     ;; FIXME: run winders
+     ;; FIXME: run winders, in all fibers...
      (*exit* #t))
     ((status)
      (guard (exn (else #f))
        (flush-output-port (current-output-port)))
-     ;; FIXME: run winders
+     ;; FIXME: run winders, in all fibers...
      (*exit* status))))
 
-(define *open-file*
-  (lambda (filename file-options buffer-mode who)
-    (raise
-      (condition
-       (make-i/o-filename-error filename)
-       (make-who-condition who)
-       (make-message-condition "No file opener has been installed")
-       (make-irritants-condition (list filename file-options buffer-mode))))))
+(define *open-i/o-poller*
+  (lambda x
+    (apply error 'open-i/o-poller
+           "No open-i/o-poller has been installed" x)))
+
+(define (open-i/o-poller)
+  (*open-i/o-poller*))
+
+(define *mmap* (lambda _ (error 'mmap "No mmap procedure installed")))
+
+(define ($mmap start len type)
+  (*mmap* start len type))
+
+(define *init*
+  (lambda _ (error 'start "No start procedure installed")))
+(define (init)
+  (*init*))
+
+(define *machine-type* '#(unknown unknown))
+(define (machine-type)
+  *machine-type*)
+
+(define (init-set! what value)
+  (case what
+    (($mmap) (set! *mmap* value))
+    ((auxiliary-vector) (set! *auxiliary-vector* value))
+    ((command-line) (set! *command-line* value))
+    ((environment-variables) (set! *environment-variables* value))
+    ((exit) (set! *exit* value))
+    ((init) (set! *init* value))
+    ((machine-type) (set! *machine-type* value))
+    ((open-i/o-poller) (set! *open-i/o-poller* value))
+    (else
+     (error 'init-set! "Unrecognized key" what value))))
+
+;;; Virtual filesystem abstraction
+
+;; The idea here is to make all file system operations switchable at
+;; runtime. Open files should not be affected. It can be used to
+;; implement a file system on targets that don't have a natural file
+;; system.
+
+(define-record-type vfs
+  (fields delete-file
+          file-exists?
+          open-file
+          set-file-mode
+          all-ops))
+
+(define *vfs* #f)
+
+(define (delete-file filename)
+  (let ((proc (and (vfs? *vfs*) (vfs-delete-file *vfs*))))
+    (unless (procedure? proc)
+      (raise
+        (condition
+         (make-i/o-error)
+         (make-who-condition 'delete-file)
+         (make-message-condition "No delete-file procedure has been installed")
+         (make-irritants-condition filename))))
+    (proc filename)))
+
+(define (file-exists? filename)
+  (let ((proc (and (vfs? *vfs*) (vfs-file-exists? *vfs*))))
+    (and (procedure? proc)
+         (proc filename))))
+
+(define (open-file filename file-options buffer-mode who)
+  (let ((proc (and (vfs? *vfs*) (vfs-open-file *vfs*))))
+    (unless (procedure? proc)
+      (raise
+        (condition
+         (make-i/o-filename-error filename)
+         (make-who-condition who)
+         (make-message-condition "No file opener has been installed")
+         (make-irritants-condition (list filename file-options buffer-mode)))))
+    (proc filename file-options buffer-mode who)))
+
 (define open-file-input-port
   (case-lambda
     ((fn)
@@ -93,7 +165,7 @@
     ((filename file-options buffer-mode maybe-transcoder)
      (define who 'open-file-input-port)
      (assert (buffer-mode? buffer-mode))
-     (let ((p (*open-file* filename file-options buffer-mode who)))
+     (let ((p (open-file filename file-options buffer-mode who)))
        (if maybe-transcoder
            (transcoded-port p maybe-transcoder)
            p)))))
@@ -109,7 +181,7 @@
     ((filename file-options buffer-mode maybe-transcoder)
      (define who 'open-file-output-port)
      (assert (buffer-mode? buffer-mode))
-     (let ((p (*open-file* filename file-options buffer-mode who)))
+     (let ((p (open-file filename file-options buffer-mode who)))
        (if maybe-transcoder
            (transcoded-port p maybe-transcoder)
            p)))))
@@ -125,71 +197,39 @@
     ((filename file-options buffer-mode maybe-transcoder)
      (define who 'open-file-input/output-port)
      (assert (buffer-mode? buffer-mode))
-     (let ((p (*open-file* filename file-options buffer-mode who)))
+     (let ((p (open-file filename file-options buffer-mode who)))
        (if maybe-transcoder
            (transcoded-port p maybe-transcoder)
            p)))))
 
-(define *open-i/o-poller*
-  (lambda x
-    (apply error 'open-i/o-poller
-           "No open-i/o-poller has been installed" x)))
-(define (open-i/o-poller)
-  (*open-i/o-poller*))
-
-(define *file-exists?*
-  (lambda (filename)
-    #f))
-(define (file-exists? fn)
-  (*file-exists?* fn))
-
-(define *delete-file*
-  (lambda (filename)
-    (raise
-      (condition
-       (make-i/o-error)
-       (make-who-condition 'delete-file)
-       (make-message-condition "No delete-file procedure has been installed")
-       (make-irritants-condition filename)))))
-(define (delete-file fn)
-  (*delete-file* fn))
-
-(define *mmap* (lambda _ (error 'mmap "No mmap procedure installed")))
-(define ($mmap start len type)
-  (*mmap* start len type))
-
 ;; chmod
-(define *set-file-mode*
-  (lambda _
-    (raise (condition
-            (make-warning)
-            (make-who-condition 'set-file-mode)
-            (make-message-condition "No set-file-mode procedure installed")))))
 (define (set-file-mode filename mask)
-  (*set-file-mode* filename mask))
+  (let ((proc (and (vfs? *vfs*) (vfs-set-file-mode *vfs*))))
+    (unless (procedure? proc)
+      (raise
+        (condition
+         (make-i/o-filename-error filename)
+         (make-who-condition 'set-file-mode)
+         (make-message-condition "No file opener has been installed")
+         (make-irritants-condition (list filename mask)))))
+    (proc filename mask)))
 
-(define *init*
-  (lambda _ (error 'start "No start procedure installed")))
-(define (init)
-  (*init*))
-
-(define *machine-type* '#(unknown unknown))
-(define (machine-type)
-  *machine-type*)
-
-(define (init-set! what value)
-  (case what
-    ((command-line) (set! *command-line* value))
-    ((environment-variables) (set! *environment-variables* value))
-    ((auxiliary-vector) (set! *auxiliary-vector* value))
-    (($mmap) (set! *mmap* value))
-    ((exit) (set! *exit* value))
-    ((file-exists?) (set! *file-exists?* value))
-    ((delete-file) (set! *delete-file* value))
-    ((open-file) (set! *open-file* value))
-    ((open-i/o-poller) (set! *open-i/o-poller* value))
-    ((init) (set! *init* value))
-    ((machine-type) (set! *machine-type* value))
-    ((set-file-mode) (set! *set-file-mode* value))
-    (else
-     (error 'init-set! "Unrecognized key" what value)))))
+;; Some kind of virtual
+(define (install-vfs . op*)
+  (let ((extra (make-eq-hashtable)))
+    (let lp ((op* op*) (delete-file #f) (file-exists? #f)
+             (open-file #f) (set-file-mode #f))
+      (if (null? op*)
+          (set! *vfs* (make-vfs delete-file file-exists?
+                                open-file set-file-mode
+                                extra))
+          (let ((op (car op*))
+                (proc (cadr op*)))
+            (hashtable-set! extra op proc)
+            (case op
+              ((delete-file) (lp (cddr op*) proc file-exists? open-file set-file-mode))
+              ((file-exists?) (lp (cddr op*) delete-file proc open-file set-file-mode))
+              ((open-file) (lp (cddr op*) delete-file file-exists? proc set-file-mode))
+              ((set-file-mode) (lp (cddr op*) delete-file file-exists? open-file proc))
+              (else (lp (cddr op*) delete-file file-exists?
+                        open-file set-file-mode)))))))))

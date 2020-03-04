@@ -1145,6 +1145,7 @@
     (stack-trace              $host)
     (add-fdes-finalizer!      $host)
     (call-fd-finalizer        $host)
+    (install-vfs              $host)
 
     (dma-allocate             $host)
     (dma-free                 $host)

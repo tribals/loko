@@ -32,7 +32,7 @@
     (loko system unsafe)
     (loko runtime fibers)
     (loko runtime scheduler)
-    (only (loko runtime init) init-set!)
+    (only (loko runtime init) init-set! install-vfs)
     (only (loko runtime io) $init-standard-ports $port-buffer-mode-set!)
     (only (loko runtime time) time-init-set!)
     (loko system $primitives)
@@ -75,7 +75,7 @@
             (equal? (string-append "/boot/" (car mod))
                     filename))
           boot-modules))
-  (define (file-exists? filename)
+  (define (pc-file-exists? filename)
     (cond ((find-module filename) #t)
           ((member filename '("/" "/boot")) #t)
           (else #f)))
@@ -111,8 +111,8 @@
                (make-i/o-file-does-not-exist-error filename)
                (make-message-condition "Could not open boot module")
                (make-irritants-condition (list filename)))))))
-  (init-set! 'file-exists? file-exists?)
-  (init-set! 'open-file pc-open-file))
+  (install-vfs 'file-exists? pc-file-exists?
+               'open-file pc-open-file))
 
 (define (pc-open-i/o-poller)
   (define pc-poll

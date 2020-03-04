@@ -35,7 +35,7 @@
     (loko system unsafe)
     (loko runtime fibers)
     (loko runtime scheduler)
-    (only (loko runtime init) init-set!)
+    (only (loko runtime init) init-set! install-vfs)
     (loko arch amd64 processes)
     (only (loko runtime io) $init-standard-ports $port-buffer-mode-set!
           port-file-descriptor-set! add-fdes-finalizer!)
@@ -441,11 +441,11 @@
   (port-file-descriptor-set! (current-input-port) STDIN_FILENO)
   (port-file-descriptor-set! (current-output-port) STDOUT_FILENO)
   (port-file-descriptor-set! (current-error-port) STDERR_FILENO)
-  (init-set! 'delete-file linux-delete-file)
-  (init-set! 'file-exists? linux-file-exists?)
-  (init-set! 'open-file linux-open-file)
   (init-set! 'open-i/o-poller linux-open-i/o-poller)
-  (init-set! 'set-file-mode linux-set-file-mode)
+  (install-vfs 'delete-file linux-delete-file
+               'file-exists? linux-file-exists?
+               'open-file linux-open-file
+               'set-file-mode linux-set-file-mode)
   (time-init-set! 'cumulative-process-time
                   (lambda () (linux-get-time CLOCK_THREAD_CPUTIME_ID)))
   (time-init-set! 'cumulative-process-time-resolution
