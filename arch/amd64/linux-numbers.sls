@@ -454,11 +454,11 @@
     MAP_SHARED
     MAP_PRIVATE
     MAP_FIXED
-    MAP_FIXED_NOREPLACE
     MAP_ANONYMOUS
     MAP_32BIT
     MAP_GROWSDOWN
     MAP_STACK
+    MAP_FIXED_NOREPLACE
     PROT_NONE
     PROT_READ
     PROT_WRITE
@@ -1285,11 +1285,11 @@
 (define-inlined MAP_SHARED #x1)
 (define-inlined MAP_PRIVATE #x2)
 (define-inlined MAP_FIXED #x10)
-(define-inlined MAP_FIXED_NOREPLACE #x100000)
 (define-inlined MAP_ANONYMOUS #x20)
 (define-inlined MAP_32BIT #x40)
 (define-inlined MAP_GROWSDOWN #x100)
 (define-inlined MAP_STACK #x20000)
+(define-inlined MAP_FIXED_NOREPLACE #x100000)
 (define-inlined PROT_NONE #x0)
 (define-inlined PROT_READ #x1)
 (define-inlined PROT_WRITE #x2)

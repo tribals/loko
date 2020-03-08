@@ -2,7 +2,7 @@
 # Loko Scheme - an R6RS Scheme compiler
 # Copyright © 2019-2020 Göran Weinholt
 
-LINUX_SOURCE := /lib/modules/$(shell uname -r)/source
+# XXX: This Makefile requires GNU make
 
 DESTDIR=
 PREFIX=/usr/local
@@ -12,6 +12,7 @@ VERSION=$(shell awk -F'"' '/akku-package/ {print $$4}' Akku.manifest)
 GDB_AUTOLOAD_PATH=/usr/share/gdb/auto-load
 # Chez Scheme
 BOOTSTRAPSCHEME=scheme
+SCHEMESCRIPT=scheme --program
 
 do_subst = sed -e 's,[@]PREFIX[@],$(PREFIX),g' \
                -e 's,[@]VERSION[@],$(VERSION),g' \
@@ -46,15 +47,20 @@ scheme-script: loko
 	if [ -f scheme-script ]; then mv -f scheme-script scheme-script.old; fi
 	ln loko scheme-script
 
-header-snarfer.c: tools/header-snarfer.sps
-	cat $(LINUX_SOURCE)/include/uapi/asm-generic/errno* | \
-	  scheme --program $< loko arch > $@
+# Header snarfing (extraction of magic numbers)
 
-header-snarfer: header-snarfer.c
-	$(CC) -Wall header-snarfer.c -o header-snarfer
+linux-snarfer.c: tools/header-snarfer.sps tools/linux.snarf
+	cat /lib/modules/$(shell uname -r)/source/include/uapi/asm-generic/errno* | \
+	  $(SCHEMESCRIPT) tools/header-snarfer.sps tools/linux.snarf loko arch > $@
 
-arch/amd64/linux-numbers.sls: header-snarfer
-	./header-snarfer > arch/amd64/linux-numbers.sls
+linux-snarfer: linux-snarfer.c
+
+arch/amd64/linux-numbers.sls: linux-snarfer
+	./linux-snarfer > $@
+
+.INTERMEDIATE: linux-snarfer linux-snarfer.c
+
+# Documentation
 
 manual:: Documentation/manual/loko.info Documentation/manual/loko.html Documentation/manual/loko.pdf
 
@@ -79,7 +85,6 @@ fonts:
 	.akku/env loko --program tools/bdf2sls.sps lib/font/6x13.bdf '(loko font font-6x13)' > lib/font/font-6x13.sls
 
 clean:
-	rm -f header-snarfer.c header-snarfer
 	rm -f loko loko.out loko.old
 	rm -f scheme-script scheme-script.old
 	rm -f config.sls
