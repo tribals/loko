@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -741,7 +741,7 @@
         ;; LIVENESS for that.
         (let ()
           (define %arg-reg*
-            (if (eq? call-type 'linux-syscall)
+            (if (eq? call-type 'syscall)
                 '(rax rdi rsi rdx r10 r8 r9)
                 '(rdi rsi rdx rcx r8 r9)))
           (do ((reg* %arg-reg* (cdr reg*))

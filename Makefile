@@ -4,18 +4,20 @@
 
 # XXX: This Makefile requires GNU make
 
-DESTDIR=
-PREFIX=/usr/local
-INSTALL=install
-INSTALLINFO=install-info
-VERSION=$(shell awk -F'"' '/akku-package/ {print $$4}' Akku.manifest)
-GDB_AUTOLOAD_PATH=/usr/share/gdb/auto-load
+DESTDIR =
+PREFIX = /usr/local
+INSTALL = install
+INSTALLINFO = install-info
+VERSION = $(shell awk -F'"' '/akku-package/ {print $$4}' Akku.manifest)
+GDB_AUTOLOAD_PATH = /usr/share/gdb/auto-load
+DEFAULT_TARGET = pc+linux
 # Chez Scheme
-BOOTSTRAPSCHEME=scheme
-SCHEMESCRIPT=scheme --program
+BOOTSTRAPSCHEME = scheme
+SCHEMESCRIPT = scheme --program
 
 do_subst = sed -e 's,[@]PREFIX[@],$(PREFIX),g' \
                -e 's,[@]VERSION[@],$(VERSION),g' \
+               -e 's,[@]DEFAULT_TARGET[@],$(DEFAULT_TARGET),g' \
                -e 's,[@]GDB_AUTOLOAD_PATH[@],$(GDB_AUTOLOAD_PATH),g'
 
 all: loko scheme-script

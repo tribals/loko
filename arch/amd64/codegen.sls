@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -190,6 +190,8 @@
   (define bss-globals '())
   (define globals (make-eq-hashtable))
   (define PROCESS-VECTOR-OFFSET 16)
+  ;; This works for all supported targets
+  (define syscall-args '(rax rdi rsi rdx r10 r8 r9))
   (define (get-global name)
     (or (hashtable-ref globals name #f)
         (let ((offset (* 8 (+ PROCESS-VECTOR-OFFSET 1 (hashtable-size globals)))))
@@ -773,9 +775,9 @@
                (do-dynamic-index bv-reg idx bswap?))))))
 
   (define (cg-syscall operand* ctxt env)
-    ;; Linux amd64 syscalls.
-    (define reg* '(rax rdi rsi rdx r10 r8 r9))
-    (assert (<= 1 (length operand*) 7))
+    ;; The syscall instruction.
+    (define reg* syscall-args)
+    (assert (fx<=? 1 (length operand*) (length reg*)))
     (let ((acc (reg))
           (preg* (let lp ((operand* operand*) (reg* reg*) (preg* '()))
                    (if (null? operand*)
@@ -798,7 +800,7 @@
         (emit `(test ,acc ,(mask 'fixnum))
               `(jz ,proceed)))
       (emit '(%comment likely)
-            `(%comment call linux-syscall ,(length operand*))
+            `(%comment call syscall ,(length operand*))
             `(syscall)              ; rcx and r11 are clobbered
             `(sal rax ,(shift 'fixnum)))
       ;; TODO: might need to construct a bignum. should maybe

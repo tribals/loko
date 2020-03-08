@@ -38,7 +38,7 @@
   (make-parameter 'amd64))
 
 (define config-target-kernel
-  (make-parameter 'pc+linux))
+  (make-parameter '@DEFAULT_TARGET@))
 
 (define (config-max-cpus)
   16)

@@ -144,7 +144,8 @@
                      `("loko/arch/amd64/linux-numbers"
                        "loko/arch/amd64/linux-syscalls"
                        ,@(if (memq 'eval options)
-                             '("loko/arch/amd64/linux-start")
+                             '("loko/arch/amd64/elf-start"
+                               "loko/arch/amd64/linux-start")
                              '())
                        "loko/arch/amd64/linux-init")
                      '())
