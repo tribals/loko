@@ -190,8 +190,12 @@
   (define bss-globals '())
   (define globals (make-eq-hashtable))
   (define PROCESS-VECTOR-OFFSET 16)
-  ;; This works for all supported targets
-  (define syscall-args '(rax rdi rsi rdx r10 r8 r9))
+  ;; This works for all supported targets. Linux doesn't support the
+  ;; 7th argument. NetBSD's src/sys/arch/amd64/include/frame_regs.h
+  ;; claims support for ten arguments, but src/sys/syscallargs.h
+  ;; claims support for eight arguments, but seven arguments are the
+  ;; most arguments actually used in src/sys/sys/syscallargs.h.
+  (define syscall-args '(rax rdi rsi rdx r10 r8 r9 (mem64+ rsp -8)))
   (define (get-global name)
     (or (hashtable-ref globals name #f)
         (let ((offset (* 8 (+ PROCESS-VECTOR-OFFSET 1 (hashtable-size globals)))))
@@ -774,38 +778,64 @@
               (else
                (do-dynamic-index bv-reg idx bswap?))))))
 
-  (define (cg-syscall operand* ctxt env)
+  (define (cg-syscall return-pair operand* ctxt env)
     ;; The syscall instruction.
     (define reg* syscall-args)
     (assert (fx<=? 1 (length operand*) (length reg*)))
     (let ((acc (reg))
-          (preg* (let lp ((operand* operand*) (reg* reg*) (preg* '()))
+          (ret-reg (and return-pair (reg)))
+          (preg* (let lp ((operand* operand*) (preg* '()))
                    (if (null? operand*)
                        (reverse preg*)
                        (let ((preg (reg)))
                          (emit `(mov ,preg ,(cg (car operand*) 'value env #f)))
-                         (lp (cdr operand*) (cdr reg*) (cons preg preg*)))))))
+                         (lp (cdr operand*) (cons preg preg*)))))))
+      (when return-pair
+        (emit `(mov ,ret-reg ,(cg return-pair 'value env #f))))
       (emit `(mov ,acc 0))          ;for mass typechecking of the operands
       (let lp ((operand* operand*) (reg* reg*) (preg* preg*))
         (when (pair? operand*)
           (let ((operand (car operand*)) (hreg (car reg*)) (preg (car preg*)))
-            (emit `(mov ,hreg ,preg))
-            (unless (inferred-as? operand 'fixnum)
-              (emit `(or ,acc ,hreg)))
-            (emit `(sar ,hreg ,(shift 'fixnum)))
-            (when (constant-fixnum? operand)
-              (emit `(mov ,hreg ,(constant-value operand))))
+            (cond
+              ((constant-fixnum? operand)
+               (emit `(mov ,hreg ,(constant-value operand))))
+              (else
+               (emit `(mov ,hreg ,preg))
+               (unless (inferred-as? operand 'fixnum)
+                 (emit `(or ,acc ,preg)))
+               (emit `(sar ,hreg ,(shift 'fixnum)))))
             (lp (cdr operand*) (cdr reg*) (cdr preg*)))))
       (with-restart-handler (fixnum? proceed)
         (emit `(test ,acc ,(mask 'fixnum))
               `(jz ,proceed)))
-      (emit '(%comment likely)
-            `(%comment call syscall ,(length operand*))
-            `(syscall)              ; rcx and r11 are clobbered
-            `(sal rax ,(shift 'fixnum)))
-      ;; TODO: might need to construct a bignum. should maybe
-      ;; return two values instead?
-      'rax))
+      (let* ((num-stack-args (fxmax 0 (fx- (length operand*)
+                                           (length (filter symbol? reg*)))))
+             (stack-disp (if (eqv? num-stack-args 0)
+                             0
+                             (fx* 8 (fx+ num-stack-args 1)))))
+        (emit `(sub rsp ,stack-disp))
+        (emit '(%comment likely)
+              `(%comment call syscall ,(length operand*))
+              ;; rcx and r11 are clobbered by syscall; *BSD sets carry
+              `(syscall))
+        (cond (return-pair
+               ;; TODO: This is a temporary solution for returning
+               ;; multiple values without actually doing so. See the
+               ;; wip/values branch for ongoing work to fix this. An
+               ;; alternative would be to let syscall/carry be like if.
+               (emit `(mov edx ,(immediate #f))
+                     `(setc dh)
+                     `(sal rax ,(shift 'fixnum))
+                     `(add rsp ,stack-disp)
+                     `(mov (mem64+ ,ret-reg ,(fx- (tag 'pair))) rdx)
+                     `(mov (mem64+ ,ret-reg 8 ,(fx- (tag 'pair))) rax))
+               (cg-void ctxt))
+              (else
+               ;; TODO: might need to construct a bignum. should maybe
+               ;; return two values instead?
+               (emit `(sal rax ,(shift 'fixnum))
+                     `(add rsp ,stack-disp))
+               'rax)))))
 
   (define (cg-test ctxt rflags.x)
     ;; Used after rflags has been updated. When not called from
@@ -2066,7 +2096,8 @@
       ;; ((apply) (cg-apply operand* ctxt env tail?))
 
       ;; (loko system unsafe)
-      ((syscall) (cg-syscall operand* ctxt env))
+      ((syscall) (cg-syscall #f operand* ctxt env))
+      (($syscall/carry!) (cg-syscall (car operand*) (cdr operand*) ctxt env))
       ((get-i/o-u8) (cg-get-i/o 'al operand* ctxt env))
       ((put-i/o-u8) (cg-put-i/o 'al operand* ctxt env))
       ((get-i/o-u8-n!) (cg-get-i/o-n! 'mem8+ operand* ctxt env))
@@ -2347,8 +2378,8 @@
       ;; stack overflow.
       (define :loop (vector 'unconsargs 1))
       (define :done (vector 'unconsargs 2))
-      (define tmp #;'r10 (reg))
-      (define rest #;'r11 #;rest-loc (reg))
+      (define tmp (reg))
+      (define rest (reg))
       (define regargcount (length %arg-reg*))
       (define fixsize (fxmax 0 (fx* 8 (fx- fixed-args regargcount))))
       ;; rest-loc is the rest list. rax is outgoing argcount.

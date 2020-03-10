@@ -24,18 +24,14 @@
     text data)
   (import
     (loko arch amd64 linux-numbers)
-    (only (loko arch amd64 memory)
-          stack-area heap-area PAGE-SIZE STACK-SIZE HEAP-SIZE)
     (loko arch amd64 registers)
     (loko arch amd64 objects)
     (loko runtime context)
     (prefix (loko arch amd64 lib) lib:)
     (loko config)
-    (rnrs)
-    (machine-code assembler elf)
-    (machine-code format elf))
+    (rnrs))
 
-(define (syscall syscall-number . args)
+(define (asm-syscall syscall-number . args)
   (let lp ((reg64* '(rdi rsi rdx r10 r8 r9))
            (reg32* '(edi esi edx r10d r8d r9d))
            (arg* args)
@@ -44,7 +40,7 @@
     (cond ((null? arg*)
            code)
           ((null? reg64*)
-           (error 'syscall "Too many arguments to Linux amd64 system call" syscall-number args))
+           (error 'syscall "Too many arguments" syscall-number args))
           (else
            (let ((arg (car arg*)))
              (lp (cdr reg64*)
@@ -76,7 +72,7 @@
 
     ;; Setup FS
     ,@(lib:text-allocate-per-cpu-vector 'linux:panic)
-    ,@(syscall __NR_arch_prctl ARCH_SET_FS 'rax)
+    ,@(asm-syscall __NR_arch_prctl ARCH_SET_FS 'rax)
 
     ;; Alternate signal stack, so the kernel doesn't smash our stack
     ,@(lib:text-allocate-per-cpu-stack)
@@ -97,7 +93,7 @@
     ;; This can only be done when ONSTACK has been used, because
     ;; otherwise the Scheme stack has been smashed and returning is
     ;; meaningless.
-    ,@(syscall __NR_rt_sigreturn 0)
+    ,@(asm-syscall __NR_rt_sigreturn 0)
 
     ;;;
     ;;; Scheme code makes this the signal handler for everything
@@ -222,7 +218,7 @@
     (%align 8)
     (%label linux:debug-put-u8 linux:panic)
     (push rdi)                        ;rdi = octet
-    ,@(syscall __NR_write STDERR_FILENO 'rsp 1)
+    ,@(asm-syscall __NR_write STDERR_FILENO 'rsp 1)
     (pop rdi)
     (ret)
 
@@ -230,22 +226,16 @@
     (%align 8)
     (%label linux:panic)
     (push rdi)
-    ,@(syscall __NR_write STDERR_FILENO 'linux:panic-msg0
-               '(- linux:panic-msg0-end linux:panic-msg0 1))
+    ,@(asm-syscall __NR_write STDERR_FILENO 'panic-msg0
+                   '(- panic-msg0-end panic-msg0 1))
     (pop rdi)
     (call debug-display)
-    ,@(syscall __NR_write STDERR_FILENO 'linux:panic-msg1
-               '(- linux:panic-msg1-end linux:panic-msg1 1))
-    ,@(syscall __NR_exit EX_SOFTWARE)
+    ,@(asm-syscall __NR_write STDERR_FILENO 'panic-msg1
+                   '(- panic-msg1-end panic-msg1 1))
+    ,@(asm-syscall __NR_exit EX_SOFTWARE)
     (jmp linux:panic)))
 
 ;;; .data
 
 (define (data)
-  `((%utf8z "This Scheme image has Linux amd64 support")
-    (%label linux:panic-msg0)
-    (%utf8z "\x1b;[0;1;31mLoko Scheme panic: \x1b;[33m")
-    (%label linux:panic-msg0-end)
-    (%label linux:panic-msg1)
-    (%utf8z "\r\n")
-    (%label linux:panic-msg1-end))))
+  `((%utf8z "This Scheme program runs on Linux/amd64"))))

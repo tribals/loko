@@ -9,8 +9,13 @@ PREFIX = /usr/local
 INSTALL = install
 INSTALLINFO = install-info
 VERSION = $(shell awk -F'"' '/akku-package/ {print $$4}' Akku.manifest)
-GDB_AUTOLOAD_PATH = /usr/share/gdb/auto-load
+
 DEFAULT_TARGET = pc+linux
+GDB_AUTOLOAD_PATH = /usr/share/gdb/auto-load
+
+#DEFAULT_TARGET = netbsd
+#GDB_AUTOLOAD_PATH = /usr/pkg/share/gdb/auto-load
+
 # Chez Scheme
 BOOTSTRAPSCHEME = scheme
 SCHEMESCRIPT = scheme --program
@@ -55,12 +60,20 @@ linux-snarfer.c: tools/header-snarfer.sps tools/linux.snarf
 	cat /lib/modules/$(shell uname -r)/source/include/uapi/asm-generic/errno* | \
 	  $(SCHEMESCRIPT) tools/header-snarfer.sps tools/linux.snarf loko arch > $@
 
+netbsd-snarfer.c: tools/header-snarfer.sps tools/netbsd.snarf
+	cat /usr/include/sys/errno.h | \
+	  $(SCHEMESCRIPT) tools/header-snarfer.sps tools/netbsd.snarf loko arch > $@
+
 linux-snarfer: linux-snarfer.c
+netbsd-snarfer: netbsd-snarfer.c
 
 arch/amd64/linux-numbers.sls: linux-snarfer
 	./linux-snarfer > $@
+arch/amd64/netbsd-numbers.sls: netbsd-snarfer
+	./netbsd-snarfer > $@
 
 .INTERMEDIATE: linux-snarfer linux-snarfer.c
+.INTERMEDIATE: netbsd-snarfer netbsd-snarfer.c
 
 # Documentation
 
@@ -98,9 +111,11 @@ install: all
 	$(INSTALL) -m 0755 -d   $(DESTDIR)$(PREFIX)/bin
 	$(INSTALL) -m 0755 loko $(DESTDIR)$(PREFIX)/bin
 # Libraries for users
-	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/loko/arch/amd64
-	$(INSTALL) -m 0644 arch/amd64/linux-numbers.sls  $(DESTDIR)$(PREFIX)/share/r6rs/loko/arch/amd64
-	$(INSTALL) -m 0644 arch/amd64/linux-syscalls.sls $(DESTDIR)$(PREFIX)/share/r6rs/loko/arch/amd64
+	$(INSTALL) -m 0755 -d                             $(DESTDIR)$(PREFIX)/share/r6rs/loko/arch/amd64
+	$(INSTALL) -m 0644 arch/amd64/linux-numbers.sls   $(DESTDIR)$(PREFIX)/share/r6rs/loko/arch/amd64
+	$(INSTALL) -m 0644 arch/amd64/linux-syscalls.sls  $(DESTDIR)$(PREFIX)/share/r6rs/loko/arch/amd64
+	$(INSTALL) -m 0644 arch/amd64/netbsd-numbers.sls  $(DESTDIR)$(PREFIX)/share/r6rs/loko/arch/amd64
+	$(INSTALL) -m 0644 arch/amd64/netbsd-syscalls.sls $(DESTDIR)$(PREFIX)/share/r6rs/loko/arch/amd64
 
 	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers
 	$(INSTALL) -m 0644 drivers/keyboard.sls          $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers

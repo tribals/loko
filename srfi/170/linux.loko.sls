@@ -462,7 +462,7 @@ use (loko system time).
        (make-syscall-error 'fchmodat errno))))
   (let ((fname-bv (filename->c-string 'set-file-mode fname)))
     (with-restart
-     (sys_fchmodat AT_FDCWD (& fname-bv) permission-bits raise-error)))
+     (sys_fchmodat AT_FDCWD (& fname-bv) permission-bits 0 raise-error)))
   (values))
 
 (define (set-file-owner fname uid)

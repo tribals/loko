@@ -31,6 +31,7 @@
   (import
     (rnrs)
     (srfi :98 os-environment-variables)
+    (only (loko) include/resolve)
     (loko match)
     (loko system unsafe)
     (loko runtime fibers)
@@ -43,181 +44,6 @@
     (loko system $primitives)
     (loko arch amd64 linux-numbers)
     (loko arch amd64 linux-syscalls))
-
-(define (filename->c-string who fn)
-  (string-for-each
-   (lambda (c)
-     (when (eqv? c #\nul)
-       ;; The filename is not representable on Linux
-       (raise (condition
-               (make-who-condition who)
-               (make-i/o-filename-error fn)))))
-   fn)
-  (string->utf8 (string-append fn "\x0;")))
-
-(define (make-syscall-i/o-error errno filename attempted-write?)
-  (let ((filename (string-copy filename)))
-    (cond ((or (eqv? errno ENOENT) (eqv? errno ENOTDIR))
-           (make-i/o-file-does-not-exist-error filename))
-          ((or (eqv? errno EROFS) (eqv? errno ETXTBSY))
-           (make-i/o-file-is-read-only-error filename))
-          ((eqv? errno EACCES)
-           (if attempted-write?
-               (make-i/o-file-is-read-only-error filename)
-               (make-i/o-file-protection-error filename)))
-          ((eqv? errno EEXIST)
-           (make-i/o-file-already-exists-error filename))
-          (else
-           (make-i/o-filename-error filename)))))
-
-(define (linux-delete-file filename)
-  (let ((fn (filename->c-string 'delete-file filename)))
-    (let retry ()
-      (sys_unlinkat AT_FDCWD (bytevector-address fn) 0
-                    (lambda (errno)
-                      (if (eqv? errno EINTR)
-                          (retry)
-                          (raise (condition
-                                  (make-who-condition 'delete-file)
-                                  (make-message-condition "Failed to delete the file")
-                                  (make-irritants-condition (list filename))
-                                  (make-syscall-i/o-error errno filename #f)
-                                  (make-syscall-error 'delete-file errno))))))
-      (values))))
-
-(define (linux-file-exists? filename)
-  ;; XXX: This follows symlinks.
-  (define F_OK 0)
-  (let* ((fn (filename->c-string 'file-exists? filename))
-         (status
-          (let retry ()
-            (sys_faccessat AT_FDCWD
-                           (bytevector-address fn) F_OK
-                           (lambda (errno)
-                             (cond ((eqv? errno ENOENT) #f)
-                                   ;; These are arguable. They hide errors in
-                                   ;; some way.
-                                   ((eqv? errno EACCES) #f)
-                                   ((eqv? errno ENOTDIR) #f)
-                                   ((eqv? errno EINTR) (retry))
-                                   (else
-                                    (raise
-                                      (condition
-                                       (make-who-condition 'file-exists?)
-                                       (make-message-condition "Failed to check if the file exists")
-                                       (make-irritants-condition (list filename))
-                                       (make-syscall-i/o-error errno filename #f)
-                                       (make-syscall-error 'faccessat errno))))))))))
-    (eqv? 0 status)))
-
-(define (linux-open-file filename file-options buffer-mode who)
-  (define no-create (enum-set-member? 'no-create file-options))
-  (define no-fail (enum-set-member? 'no-fail file-options))
-  (define no-truncate (enum-set-member? 'no-truncate file-options))
-  (define create (not no-create))
-  (define fail (not no-fail))
-  (define truncate (not no-truncate))
-  (let* ((fn (filename->c-string 'open-file-input-port filename))
-         (flags (case who
-                  ((open-file-output-port open-file-input/output-port)
-                   (if (and fail create)
-                       (fxior O_CREAT O_EXCL)
-                       (if truncate
-                           (if (and no-fail create)
-                               (fxior O_TRUNC O_CREAT)
-                               O_TRUNC)
-                           (if (and no-fail create)
-                               O_CREAT
-                               0))))
-                  (else 0)))
-         (access-mode (case who
-                        ((open-file-output-port) O_WRONLY)
-                        ((open-file-input-port) O_RDONLY)
-                        ((open-file-input/output-port) O_RDWR)))
-         (fd (let retry ()
-               (sys_open (bytevector-address fn)
-                         (fxior flags access-mode (fxior O_NOCTTY O_LARGEFILE O_NONBLOCK))
-                         #o644
-                         (lambda (errno)
-                           (if (eqv? errno EINTR)
-                               (retry)
-                               (raise (condition
-                                       (make-who-condition who)
-                                       (make-message-condition "Failed to open the file")
-                                       (make-irritants-condition (list filename))
-                                       (make-syscall-i/o-error errno filename #f)
-                                       (make-syscall-error 'open errno))))))))
-         (position 0))
-    (define (handle-read-error errno)
-      (raise
-        (condition
-         (make-syscall-i/o-error errno filename #f)
-         (make-syscall-error 'read errno))))
-    (define (read! bv start count)
-      (assert (fx<=? (fx+ start count) (bytevector-length bv)))
-      (let ((status (let retry ()
-                      (sys_read fd (fx+ (bytevector-address bv) start) count
-                                (lambda (errno)
-                                  (cond ((eqv? errno EAGAIN)
-                                         (wait-for-readable fd)
-                                         (retry))
-                                        ((eqv? errno EINTR)
-                                         (retry))
-                                        (else
-                                         (handle-read-error errno))))))))
-        (set! position (+ position status))
-        status))
-    (define (handle-write-error errno)
-      (raise
-        (condition
-         (make-syscall-i/o-error errno filename #f)
-         (make-syscall-error 'write errno))))
-    ;; TODO! pwrite/pread
-    (define (write! bv start count)
-      (assert (fx<=? (fx+ start count) (bytevector-length bv)))
-      (let ((status
-             (let retry ()
-               (sys_write fd (fx+ (bytevector-address bv) start) count
-                          (lambda (errno)
-                            (cond ((eqv? errno EAGAIN)
-                                   (wait-for-writable fd)
-                                   (retry))
-                                  ((eqv? errno EINTR)
-                                   (retry))
-                                  (else
-                                   (handle-write-error errno))))))))
-        (set! position (+ position status))
-        status))
-    (define (get-position)
-      position)
-    (define (set-position! off)
-      (sys_lseek fd off SEEK_SET)
-      (set! position off))
-    (define (close)
-      ;; TODO: Obviously closing should be done in some automated
-      ;; manner as well. And closing can block, so it should be done
-      ;; in another thread. XXX: Linux always closes the fd even if
-      ;; this fails with EINTR.
-      (sys_close fd (lambda (errno)
-                      (unless (eqv? errno EINTR)
-                        (raise
-                          (make-who-condition 'close-port)
-                          (make-message-condition "Error while closing the file")
-                          (make-syscall-i/o-error errno filename #f)
-                          (make-syscall-error 'close errno))))))
-    (let ((p (case who
-               ((open-file-input-port)
-                (make-custom-binary-input-port filename read!
-                                               get-position set-position! close))
-               ((open-file-output-port)
-                (make-custom-binary-output-port filename write!
-                                                get-position set-position! close))
-               (else
-                (make-custom-binary-input/output-port filename read! write!
-                                                      get-position set-position! close)))))
-      ($port-buffer-mode-set! p buffer-mode)
-      (port-file-descriptor-set! p fd)
-      p)))
 
 (define (linux-open-i/o-poller)
   (define NULL 0)
@@ -314,7 +140,7 @@
             (let ((old-fd-data (hashtable-ref fds fd #f)))
               (match (or old-fd-data (vector '() '()))
                 [(and #(readers writers) fd-data)
-                 (set! num-waiting (+ num-waiting 1))
+                 (set! num-waiting (fx+ num-waiting 1))
                  (if (eq? poll-type 'read)
                      (vector-set! fd-data 0 (cons user-value readers))
                      (vector-set! fd-data 1 (cons user-value writers)))
@@ -365,43 +191,6 @@
          (nanoseconds (bytevector-u64-native-ref x offsetof-timespec-tv_nsec)))
     (values seconds nanoseconds)))
 
-(define (sys$read fd bv start count)
-  (assert (fx<=? (fx+ start count) (bytevector-length bv)))
-  (let retry ()
-    ;; TODO: For Linux 4.14+, use preadv2() with RWF_NOWAIT.
-    (sys_read fd (fx+ (bytevector-address bv) start) count
-              (lambda (errno)
-                (cond ((eqv? errno EAGAIN)
-                       (wait-for-readable fd)
-                       (retry))
-                      ((eqv? errno EINTR)
-                       (retry))
-                      (else
-                       (raise
-                         (condition (make-syscall-error 'read errno)
-                                    (make-irritants-condition
-                                     (list fd 'bv start count))))))))))
-
-(define (sys$write fd bv start count)
-  (assert (fx<=? (fx+ start count) (bytevector-length bv)))
-  (let retry ()
-    (sys_write fd (fx+ (bytevector-address bv) start) count
-               (lambda (errno)
-                 (cond ((eqv? errno EAGAIN)
-                        (wait-for-writable fd)
-                        (retry))
-                       ((eqv? errno EINTR)
-                        (retry))
-                       (else
-                        (raise
-                          (condition (make-syscall-error 'write errno)
-                                     (make-irritants-condition
-                                      (list fd 'bv start count))))))))))
-
-(define (linux-set-file-mode fn mode)
-  (let ((path (filename->c-string 'set-file-mode fn)))
-    (sys_fchmodat AT_FDCWD (bytevector-address path) mode)))
-
 (define (linux-process-setup)
   ;; XXX: Potential trouble here: https://cr.yp.to/unix/nonblock.html
   (define (set-fd-nonblocking fd)
@@ -425,15 +214,16 @@
                                  (make-syscall-error 'ioctl fd 'TCGETS)
                                  (make-irritants-condition (list fd)))))))))
         #t)))
+  (include/resolve ("loko" "runtime") "posixlib.scm")
   (set-fd-nonblocking STDIN_FILENO)
   (set-fd-nonblocking STDOUT_FILENO)
   (set-fd-nonblocking STDERR_FILENO)
   ($init-standard-ports (lambda (bv start count)
-                          (sys$read STDIN_FILENO bv start count))
+                          (posix-read STDIN_FILENO bv start count))
                         (lambda (bv start count)
-                          (sys$write STDOUT_FILENO bv start count))
+                          (posix-write STDOUT_FILENO bv start count))
                         (lambda (bv start count)
-                          (sys$write STDERR_FILENO bv start count))
+                          (posix-write STDERR_FILENO bv start count))
                         (if (terminal? STDOUT_FILENO)
                             (buffer-mode line)
                             (buffer-mode block))
@@ -442,10 +232,10 @@
   (port-file-descriptor-set! (current-output-port) STDOUT_FILENO)
   (port-file-descriptor-set! (current-error-port) STDERR_FILENO)
   (init-set! 'open-i/o-poller linux-open-i/o-poller)
-  (install-vfs 'delete-file linux-delete-file
-               'file-exists? linux-file-exists?
-               'open-file linux-open-file
-               'set-file-mode linux-set-file-mode)
+  (install-vfs 'delete-file posix-delete-file
+               'file-exists? posix-file-exists?
+               'open-file posix-open-file
+               'set-file-mode posix-set-file-mode)
   (time-init-set! 'cumulative-process-time
                   (lambda () (linux-get-time CLOCK_THREAD_CPUTIME_ID)))
   (time-init-set! 'cumulative-process-time-resolution

@@ -33,6 +33,15 @@
     (only (loko compiler cp0) cp0-effort-limit))
 
 (define (get-scheme-libraries target-cpu target-kernel options)
+  (define kernels
+    (case target-kernel
+      [(pc) '(pc)]
+      [(pc+linux) '(pc linux)]
+      [(pc+netbsd) '(pc netbsd)]
+      [(polyglot) '(pc linux netbsd)]
+      [(linux) '(linux)]
+      [(netbsd) '(netbsd)]
+      [else '()]))
   (if (memq 'freestanding options)
       '()
       `("loko/runtime/parameters"
@@ -93,6 +102,9 @@
         "loko/runtime/scheduler"
         ;; Target-specific stuff. Only code in (loko arch ...) should
         ;; import these.
+        ,@(if (or (memq 'linux kernels) (memq 'netbsd kernels))
+              '("loko/runtime/elf")
+              '())
         ,@(case target-cpu
             ((amd64)
              `("machine-code/disassembler/x86-opcodes"
@@ -111,7 +123,7 @@
                "loko/arch/amd64/playground"
                "loko/arch/amd64/prototyping"
                "loko/arch/amd64/registers"
-               ,@(if (or (memq target-kernel '(pc pc+linux))
+               ,@(if (or (memq 'pc kernels)
                          (memq 'eval options))
                      '("machine-code/assembler/x86-misc"
                        "machine-code/assembler/x86-operands"
@@ -129,7 +141,7 @@
                        "loko/arch/amd64/lib-valgrind"
                        "loko/arch/amd64/lib")
                      '())
-               ,@(if (memq target-kernel '(pc pc+linux))
+               ,@(if (memq 'pc kernels)
                      `(,@(if (memq 'eval options)
                              '("loko/arch/amd64/pc-segments"
                                "loko/arch/amd64/pc-interrupts"
@@ -140,30 +152,46 @@
                        "loko/arch/amd64/pc-ap-boot"
                        "loko/arch/amd64/pc-init")
                      '())
-               ,@(if (memq target-kernel '(linux pc+linux))
+               ,@(if (and (memq 'eval options)
+                          (or (memq 'linux kernels) (memq 'netbsd kernels)))
+                     '("loko/arch/amd64/elf-start")
+                     '())
+               ,@(if (memq 'linux kernels)
                      `("loko/arch/amd64/linux-numbers"
                        "loko/arch/amd64/linux-syscalls"
                        ,@(if (memq 'eval options)
-                             '("loko/arch/amd64/elf-start"
-                               "loko/arch/amd64/linux-start")
+                             '("loko/arch/amd64/linux-start")
                              '())
                        "loko/arch/amd64/linux-init")
+                     '())
+               ,@(if (memq 'netbsd kernels)
+                     `("loko/arch/amd64/netbsd-numbers"
+                       "loko/arch/amd64/netbsd-syscalls"
+                       ,@(if (memq 'eval options)
+                             '("loko/arch/amd64/netbsd-start")
+                             '())
+                       "loko/arch/amd64/netbsd-init")
                      '())
                ,@(if (memq 'eval options)
                      ;; These native and cross compiler targets will
                      ;; be supported. They should also be in
                      ;; compile-loko.sps if you want to build Loko.
-                     `(,@(if (memq target-kernel '(pc pc+linux)) '("loko/arch/amd64/pc-asm") '())
-                       ,@(if (memq target-kernel '(linux pc+linux)) '("loko/arch/amd64/linux-asm") '())
-                       ,@(if (memq target-kernel '(pc+linux)) '("loko/arch/amd64/pc-and-linux-asm") '()))
+                     `(,@(if (memq 'pc kernels) '("loko/arch/amd64/pc-asm") '())
+                       ,@(if (memq 'linux kernels) '("loko/arch/amd64/linux-asm") '())
+                       ,@(if (memq 'netbsd kernels) '("loko/arch/amd64/netbsd-asm") '())
+                       ,@(if (eq? target-kernel 'pc+linux) '("loko/arch/amd64/pc-and-linux-asm") '())
+                       ,@(if (eq? target-kernel 'polyglot) '("loko/arch/amd64/polyglot-asm") '()))
                      '())
-               ,@(if (memq target-kernel '(pc pc+linux))
+               ,@(if (memq 'pc kernels)
                      '("loko/u8rings"
                        "loko/drivers/uart/ns8250"
                        "loko/arch/amd64/pc-process")
                      '())
-               ,@(if (memq target-kernel '(linux pc+linux))
+               ,@(if (memq 'linux kernels)
                      '("loko/arch/amd64/linux-process")
+                     '())
+               ,@(if (memq 'netbsd kernels)
+                     '("loko/arch/amd64/netbsd-process")
                      '())))
             (else '()))
         ,@(if (memq 'eval options)

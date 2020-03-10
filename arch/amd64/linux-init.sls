@@ -31,6 +31,7 @@
     (only (loko runtime init) init-set!)
     (loko system unsafe)
     (loko runtime buddy)
+    (loko runtime elf)
     (loko arch amd64 linux-numbers)
     (loko arch amd64 linux-syscalls)
     (loko arch amd64 processes)
@@ -96,7 +97,6 @@
     (rt_sigaction SIGBUS act)
     (rt_sigaction SIGSEGV act)
     (rt_sigaction SIGFPE act)
-    ;; (rt_sigaction SIGTRAP act)
     (rt_sigaction SIGILL act)
     (let ((ss (make-bytevector sizeof-sigaltstack)))
       ;; SIGURG runs on the alternate signal stack
@@ -140,62 +140,12 @@
        (display "Warning: Valgrind does not emulate #AC, expect trouble!\n"
                 (current-error-port))))))
 
-;; Handle data placed on the stack by Linux exec
-(define (linux-init-process-data)
-  (define field-argc 0)
-  (define field-argv 1)
-  (define stk-loc ($boot-loader-data))
-  (define (copy-utf8z addr)
-    (do ((end addr (fx+ end 1))
-         (len 0 (fx+ len 1)))
-        ((fxzero? (get-mem-u8 end))
-         (do ((ret (make-bytevector len))
-              (i (fx- end 1) (fx- i 1))
-              (len (fx- len 1) (fx- len 1)))
-             ((fx<=? len -1) ret)
-           (bytevector-u8-set! ret len (get-mem-u8 i))))))
-  (define (string-index s c)
-    (let lp ((i 0))
-      (and (not (fx=? i (string-length s)))
-           (if (eqv? c (string-ref s i))
-               i
-               (lp (fx+ i 1))))))
-  (define (stk-ref i) (get-mem-s61 (fx+ stk-loc (fx* i 8))))
-  (let ((argc (stk-ref field-argc)))
-    ;; Parse command line
-    (do ((i (fx- argc 1) (fx- i 1))
-         (cmdline '() (cons (utf8->string
-                             (copy-utf8z (stk-ref (fx+ field-argv i))))
-                            cmdline)))
-        ((fx=? i -1)
-         (init-set! 'command-line cmdline)))
-    ;; Parse environment
-    (do ((envp (fx+ argc 2) (fx+ envp 1))
-         (env '() (cons (let ((str (utf8->string (copy-utf8z (stk-ref envp)))))
-                          (let ((idx (string-index str #\=)))
-                            (if (not idx)
-                                (cons str "") ;can happen
-                                (cons (substring str 0 idx)
-                                      (substring str (fx+ idx 1) (string-length str))))))
-                        env)))
-        ((fxzero? (stk-ref envp))
-         (init-set! 'environment-variables env)
-         ;; Parse ELF auxiliary vector. XXX: AT_RANDOM is interesting.
-         ;; Maybe the UID/GID stuff, too. AT_SYSINFO* points to the
-         ;; syscall page!
-         (do ((auxp (fx+ envp 1) (fx+ auxp 2))
-              (auxv '() (cons (cons (stk-ref auxp) (stk-ref (fx+ auxp 1)))
-                              auxv)))
-             ((fxzero? (stk-ref auxp))
-              (init-set! 'auxiliary-vector auxv)
-              ;; (command-line) must not return empty, so use the
-              ;; executable's filename if the parent process didn't
-              ;; supply any arguments.
-              (cond
-                ((and (eqv? argc 0) (assv AT_EXECFN auxv)) =>
-                 (lambda (execfn)
-                   (init-set! 'command-line
-                              (list (utf8->string (copy-utf8z (cdr execfn))))))))))))))
+(define (elf-init-process-data)
+  (let-values ([(command-line environment-variables auxiliary-vector)
+                (elf-parse-stack-data ($boot-loader-data))])
+    (init-set! 'command-line command-line)
+    (init-set! 'environment-variables environment-variables)
+    (init-set! 'auxiliary-vector auxiliary-vector)))
 
 ;; Setup for AFL, American Fuzzy Lop.
 (define (linux-init-setup-afl)
@@ -356,25 +306,18 @@
   (define (linux-mmap start length type)
     (sys_mmap start length
               (case type
-                ((stack heap)
-                 (fxior PROT_READ PROT_WRITE))
-                #;
-                ((trap)
-                 (mmap-protection 'PROT_NONE))
-                ((text)
-                 (fxior PROT_READ PROT_WRITE PROT_EXEC))
-                (else
-                 (error 'mmap "Unsupported type" type)))
+                ((stack heap) (fxior PROT_READ PROT_WRITE))
+                #;((trap) (mmap-protection 'PROT_NONE))
+                ((text) (fxior PROT_READ PROT_WRITE PROT_EXEC))
+                (else (error 'mmap "Unsupported type" type)))
               (case type
-                ((stack)
-                 (fxior MAP_PRIVATE MAP_FIXED MAP_ANONYMOUS))
-                ((heap text)
-                 (fxior MAP_PRIVATE MAP_FIXED MAP_ANONYMOUS))
-                (else
-                 (error 'mmap "Unsupported type" type)))
+                ((stack) (fxior MAP_PRIVATE MAP_FIXED MAP_ANONYMOUS))
+                ((heap text) (fxior MAP_PRIVATE MAP_FIXED MAP_ANONYMOUS))
+                (else (error 'mmap "Unsupported type" type)))
               -1 0)
     (if #f #f))
 
+  (init-set! 'machine-type '#(amd64 linux))
   (init-set! '$mmap linux-mmap)
   (init-set! 'exit (lambda (status)
                      ;; XXX: status must be a byte?
@@ -383,11 +326,10 @@
                                      status
                                      (if (not status) 1 0)))
                        (lp))))
-  (init-set! 'machine-type '#(amd64 linux))
   (linux-init-signal-handlers)
   (linux-init-terminal)
   (linux-init-check-alignment)
-  (linux-init-process-data)
+  (elf-init-process-data)
   (linux-init-setup-afl)
   (linux-init-preemption-timer)
   (let ((buddies (linux-init-heap)))

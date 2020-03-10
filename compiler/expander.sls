@@ -1134,7 +1134,7 @@
     (yield-current-task       fibers)
     (exit-current-task        fibers)
 
-    ($cpuid!                  $x86)
+    ($cpuid!                  $x86)    ;FIXME: should use multiple values instead
     (cpuid                    $x86)
     (rdtsc                    $x86)
     ($disable-interrupts      $x86)
@@ -1206,6 +1206,7 @@
     ($get-mem-object          $p)     ;also for stack traces
     ($object->fixnum          $p)
     ;; ($current-closure         $p)
+    ($syscall/carry!          $p)     ;FIXME: should use multiple values instead
 
     ;; Hack for speeding up self-compilation
     (compiler-passes     compiler)

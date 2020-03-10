@@ -46,12 +46,22 @@
 (define elf:segments (vector 'elf 'segments))
 (define elf:sections (vector 'elf 'sections))
 
-(define segments '(text data bss stack0 heap0 gnu-stack))
+(define (support-netbsd?)
+  (case (config-target-kernel)
+    ((netbsd pc+netbsd polyglot) #t)
+    (else #f)))
+
+(define segments
+  `(text data bss stack0 heap0
+         gnu-stack
+         ,@(if (support-netbsd?) '(netbsd-note) '())))
 
 (define sections
-  (make-string-table '("" ".text" ".data" ".bss"
-                       ".shstrtab" ".note.ABI-tag" ".strtab" ".symtab"
-                       ".debug_gdb_scripts")))
+  (make-string-table
+   `("" ".text" ".data" ".bss"
+     ".shstrtab" ".note.ABI-tag" ".strtab" ".symtab"
+     ".debug_gdb_scripts"
+     ,@(if (support-netbsd?) '(".note.netbsd.ident") '()))))
 
 (define (elf64-header entry)
   ;; This header must be at the very start of the image.
@@ -96,6 +106,8 @@
   (define :debug_gdb_scripts-end (vector 'elf 'debug_gdb_scripts_end))
   (define :abi (vector 'elf 'abi))
   (define :abi-end (vector 'elf 'abi-end))
+  (define :netbsd_ident (vector 'elf 'netbsd_ident))
+  (define :netbsd_ident-end (vector 'elf 'netbsd_ident-end))
   ;; The ELF header contains pointers to everything here
   `((%call ,(lambda (assemble! port ip symbols bss _end)
               ;; Rewind to before the BSS was inserted
@@ -131,6 +143,14 @@
     ;; the segments above.
     ,@(elf-64-assembler (make-elf-segment PT_GNU_STACK (bitwise-ior PF-R PF-W)
                                           0 0 0 0 0 16))
+    ,@(if (support-netbsd?)
+          (elf-64-assembler (make-elf-segment PT-NOTE (bitwise-ior PF-R)
+                                              `(- ,:netbsd_ident ,elf:start)
+                                              :netbsd_ident :netbsd_ident
+                                              `(- ,:netbsd_ident-end ,:netbsd_ident)
+                                              `(- ,:netbsd_ident-end ,:netbsd_ident)
+                                              4))
+          '())
 
     ;; section headers
     (%label ,elf:sections)
@@ -184,6 +204,14 @@
                          `(- ,:debug_gdb_scripts ,elf:start)
                          `(- ,:debug_gdb_scripts-end ,:debug_gdb_scripts)
                          0 0 0 #f))
+    ,@(if (support-netbsd?)
+          (elf-64-assembler (make-elf-section
+                             (string-table-byte-index sections ".note.netbsd.ident")
+                             SHT-PROGBITS 0 :netbsd_ident
+                             `(- ,:netbsd_ident ,elf:start)
+                             `(- ,:netbsd_ident-end ,:netbsd_ident)
+                             0 0 4 #f))
+          '())
 
     ;; Section name table.
     (%label ,:shstrtab)
@@ -202,6 +230,18 @@
     (%align 4 0)
     (%u32 ,@'(0 2 6 18))              ;needs at least 2.6.18
     (%label ,:abi-end)
+
+    ;; NetBSD sysident.o
+    ,@(if (support-netbsd?)
+          `((%align 4 0)
+            (%label ,:netbsd_ident)
+            ;; Name size, description size, tag
+            (%u32 7 4 1)
+            (%vu8 ,(string->utf8 "NetBSD\x0;\x0;"))
+            ;; NetBSD 9.0
+            (%u32 900000000)
+            (%label ,:netbsd_ident-end))
+          '())
 
     ;; The strings for the symbol table
     (%label ,:strtab)
@@ -285,7 +325,7 @@
     ;;;
     ;;; ELF entry point.
     ;;;
-    (%label elf-entry signal-return)
+    (%label elf-entry)
     ;; Enable alignment checking.
     (pushfq)
     (or (mem32+ rsp) ,(RFLAGS AC))
@@ -298,7 +338,17 @@
     (sal rax 3)
     (mov (mem64+ boot-loader-data) rax)
 
-    (jmp linux-start)
+    ,@(case (config-target-kernel)
+        ((linux pc+linux)
+         `((jmp linux-start)))
+        ((netbsd pc+netbsd)
+         `((jmp netbsd-start)))
+        ((polyglot)
+         `((test rbx rbx)
+           (jnz netbsd-start)
+           (jmp linux-start)))
+        (else
+         (error 'elf-start "Unsupported target kernel" (config-target-kernel))))
 
     ;;; afl shared memory area (remapped later). Make it twice as
     ;;; large, so that the fork server has somewhere to write to

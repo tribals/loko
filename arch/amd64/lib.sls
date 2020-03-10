@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -51,9 +51,8 @@
 
 ;; This stack is used to handle interrupts/signals that can happen
 ;; any time but should not ruin the process currently running. XXX:
-;; The stack here is only for Linux? Should be 4096 in that case so
-;; it can be munmap'd.
-(define per-cpu-stack-size 2048)      ;at least MINSIGSTKSZ
+;; At least 2048 on Linux, 8192 on NetBSD
+(define per-cpu-stack-size 8192)      ;at least MINSIGSTKSZ
 (define per-cpu-vector-size 128)      ;positive multiple of 64
 
 (define (text-allocate-per-cpu-vector error-label)
@@ -365,7 +364,13 @@
     ,@(lib-printer:data)
     ,@(lib-stacks:data)
     ,@(lib-traps:data)
-    ,@(lib-valgrind:data)))
+    ,@(lib-valgrind:data)
+    (%label panic-msg0)
+    (%utf8z "\x1b;[0;1;31mLoko Scheme panic: \x1b;[33m")
+    (%label panic-msg0-end)
+    (%label panic-msg1)
+    (%utf8z "\r\n")
+    (%label panic-msg1-end)))
 
 (define (data-end)
   `((%label data-end)

@@ -72,7 +72,7 @@
             (print "#ifdef " (cadr x)))
            ((endif)
             (print "#endif"))
-           ((struct)
+           ((struct struct*)
             (let ((struct (cadr x))
                   (members (cddr x)))
               (print "    printf(\"\\n    sizeof-" struct "\");")
@@ -105,13 +105,13 @@
 (define (printf-const fmt name)
   (print "    printf(\"(define-inlined " name " " fmt ")\\n\", " name ");"))
 
-(define (printf-struct struct members)
+(define (printf-struct prefix struct members)
   (print "    printf(\"(define-inlined sizeof-" struct
-         " %lu)\\n\", sizeof(struct " struct "));")
+         " %lu)\\n\", sizeof(" prefix struct "));")
   (for-each
    (lambda (member)
      (print "    printf(\"(define-inlined offsetof-" struct "-" member
-         " %lu)\\n\", offsetof(struct " struct ", " member "));"))
+         " %lu)\\n\", offsetof(" prefix struct ", " member "));"))
    members))
 
 (define (printf-sizeof type)
@@ -170,7 +170,10 @@
                 (printf "\\n;;; " (cadr x))
                 (lp "%d" (cdr x*)))
                ((struct)
-                (printf-struct (cadr x) (cddr x))
+                (printf-struct "struct " (cadr x) (cddr x))
+                (lp format (cdr x*)))
+               ((struct*)               ;typedef'd struct
+                (printf-struct "" (cadr x) (cddr x))
                 (lp format (cdr x*)))
                ((sizeof)
                 (printf-sizeof (cadr x))
