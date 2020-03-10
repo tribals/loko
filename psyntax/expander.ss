@@ -1,6 +1,7 @@
 ;;; Copyright (c) 2006, 2007  Abdulaziz Ghuloum and Kent Dybvig
 ;;; Copyright (c) 2008, 2009  Abdulaziz Ghuloum
 ;;; Copyright (c) 2007-2015  Llewellyn Pritchard
+;;; Copyright (c) 2020        Göran Weinholt
 ;;;
 ;;; Permission is hereby granted, free of charge, to any person obtaining a
 ;;; copy of this software and associated documentation files (the "Software"),
@@ -1734,7 +1735,25 @@
       (lambda (e)
         (syntax-match e ()
           ((_ id filename)
-           (do-include e id filename))))))
+           (do-include e id filename)))))
+    (define include/resolve-macro   ; compatible with Derick Eddington's xitomatl
+      (lambda (e)
+        (syntax-match e ()
+          ((id (path ...) fn)
+           (let ((rel-fn (call-with-string-output-port
+                           (lambda (p)
+                             (for-each (lambda (dir)
+                                         (put-string p dir)
+                                         (put-char p #\/))
+                                       (syntax->datum path))
+                             (put-string p (syntax->datum fn))))))
+             (or (exists (lambda (dir)
+                           (let ((path (string-append dir "/" rel-fn)))
+                             (if (file-exists? path)
+                                 (do-include e id path)
+                                 #f)))
+                         (library-directories))
+                 (syntax-violation #f "file not found in library path" e fn))))))))
 
 
   (define syntax-rules-macro
@@ -2732,6 +2751,7 @@
            ((define-record-type)    define-record-type-macro)
            ((define-struct)         define-struct-macro)
            ((include)               include-macro)
+           ((include/resolve)       include/resolve-macro)
            ((cond)                  cond-macro)
            ((let)                   let-macro)
            ((do)                    do-macro)
