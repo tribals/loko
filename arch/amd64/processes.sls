@@ -49,8 +49,8 @@
   (define CODE-TOP (* 4 G))
   (define MARK-AND-SWEEP-TOP (* 1 T))
   (define STACK-SIZE (* 128 M))
-  ;; XXX: This is a short term fix to allow self-compilation
-  (define HEAP-SIZE (if (eq? (vector-ref (machine-type) 1) 'linux)
+  ;; XXX: This is a short-sighted fix to allow self-compilation
+  (define HEAP-SIZE (if (not (eq? (vector-ref (machine-type) 1) 'pc))
                         (* 1024 M)
                         (* 256 M)))
   (define VIRTUAL-ADDRESS-TOP (expt 2 (- 48 1)))
