@@ -26,7 +26,7 @@
     current-library-collection library-path library-extensions alternative-file-locator
     serialize-all current-precompiled-library-loader allow-library-redefinition
     library-invoke-dependencies library-invoke-code
-    library-directories)
+    library-directories include-path)
   (import (rnrs) (psyntax compat) (rnrs r5rs))
 
   (define (make-collection)
@@ -92,6 +92,14 @@
         (if (and (list? x) (for-all string? x))
             (map (lambda (x) x) x)
             (assertion-violation 'library-path "not a list of strings" x)))))
+
+  (define include-path
+    (make-parameter
+      '()
+      (lambda (x)
+        (if (and (list? x) (for-all string? x))
+            (map (lambda (x) x) x)
+            (assertion-violation 'include-path "not a list of strings" x)))))
 
   (define library-directories
     (case-lambda

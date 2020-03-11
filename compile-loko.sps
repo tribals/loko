@@ -31,8 +31,7 @@
   (prefix (loko arch amd64 linux-asm) linux-asm:)
   (prefix (loko arch amd64 netbsd-asm) netbsd-asm:)
   (prefix (loko arch amd64 pc-and-linux-asm) pc-and-linux-asm:)
-  (prefix (loko arch amd64 polyglot-asm) polyglot-asm:)
-  )
+  (prefix (loko arch amd64 polyglot-asm) polyglot-asm:))
 
 ;; Workaround for the library visiting semantics in R6RS
 gensym?
@@ -45,9 +44,10 @@ polyglot-asm:visit
 ;; Amp up the optimizations
 (cp0-effort-limit 1000)
 
-;; We don't want to load libraries that aren't in the built-in list.
-;; FIXME: but this is needed for include/resolve to work.
-(library-directories '(".akku/lib"))
+;; We don't want to load libraries that aren't in the built-in list,
+;; but those libraries may include files from the library path.
+(include-path '(".akku/lib"))
+(library-directories '())
 
 (let ((filename "loko.out"))
   (compile-program filename "loko.sps" '(eval main use-primlocs))

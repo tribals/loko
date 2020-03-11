@@ -1752,7 +1752,7 @@
                              (if (file-exists? path)
                                  (do-include e id path)
                                  #f)))
-                         (library-directories))
+                         (append (library-directories) (include-path)))
                  (syntax-violation #f "file not found in library path" e fn))))))))
 
 
