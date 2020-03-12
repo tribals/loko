@@ -46,17 +46,20 @@
 
     ;; XXX: Stands to be cleaned up
     pc-current-ticks
-    )
+
+    ;; Scheduler
+    scheduler-loop)
   (import
     (rnrs (6))
     (loko match)
     (loko system $primitives)
+    (loko runtime buddy)
     (loko runtime fibers)
-    (only (loko system $x86) $enable-interrupts $disable-interrupts)
     (except (loko system $host) dma-allocate dma-free
             enable-irq disable-irq acknowledge-irq wait-irq-operation)
     (only (loko runtime context) CPU-VECTOR:SCHEDULER-RUNNING?
-          CPU-VECTOR:SCHEDULER-SP))
+          CPU-VECTOR:SCHEDULER-SP)
+    (prefix (srfi :98 os-environment-variables) srfi-98:))
 
 (define ($process-yield msg)
   (let ((sched-sp ($processor-data-ref CPU-VECTOR:SCHEDULER-SP)))
@@ -190,4 +193,99 @@
                                  'acknowledge-irq)))
 
 (define (wait-irq-operation irq)
-  (wait-operation (vector-ref *interrupt-cvars* irq))))
+  (wait-operation (vector-ref *interrupt-cvars* irq)))
+
+;;; This is an actual scheduler implementation, pid 0
+
+;; This is pid 0 on Linux and NetBSD. It is not a real scheduler at
+;; this point.
+
+(define (scheduler-loop kernel buddies)
+  ;; TODO: if msg is 'preempted then SIGURG delivery has been
+  ;; disabled. When scheduling a process that was preempted there
+  ;; is no need to manually unmask SIGURG. But if SIGURG is
+  ;; blocked and we're scheduling a process that yielded or that
+  ;; has not been started yet it is necessary to unmask SIGURG. If
+  ;; SIGURG is unmasked and we're returning to a process that was
+  ;; preempted it is likely necessary to mask SIGURG first, to
+  ;; prevent a race condition. See sigprocmask.
+
+  ;; TODO: most of the messages should have an implementation in
+  ;; common with the one in pc-init, and probably the basic scheduling
+  ;; as well.
+
+  ;; TODO: more than one process
+
+  ;; TODO: use epoll/kqueue here to do the equivalent of IRQs and HLT,
+  ;; to allow fiber schedulers to exist in multiple processes
+
+  (let ((sp* ($process-start 1))
+        (m* #f)
+        (pid* 1)
+        (will-unmask?* #f)
+        (URG-masked #f))
+    (define-syntax print
+      (syntax-rules ()
+        #;
+        ((_ args ...) (begin (display args) ... (newline)))
+        ((_ . args) (begin 'dummy))))
+    (let lp ((sp* sp*))
+      (print "In scheduler! SP=" (number->string sp* 16))
+      ;; Switch back to the process
+      (let ((msg ($switch-stack sp* m*)))
+        (print "Message: " msg)
+        (cond ((eq? msg 'preempted)
+               ;; The SIGURG signal handler preempted the process,
+               ;; so SIGURG is now masked.
+               (set! URG-masked #t)
+               (set! will-unmask?* #t))
+              (else
+               ;; The process yielded, which means SIGURG is
+               ;; unmasked.
+               (set! URG-masked #f)
+               (set! will-unmask?* #f)))
+        (when (pair? msg)
+          (case (car msg)
+            ((exit)
+             (let ((target (cadr msg))
+                   (reason (caddr msg)))
+               ;; XXX: Can't use conditions as reason because they are
+               ;; generative.
+               (exit (if (fixnum? reason) reason (eqv? reason #t)))))
+            ((new-process)
+             ;; TODO:
+             (set! m* 'ok))
+            ((boot-loader)
+             (set! m* kernel))
+            ((command-line)
+             ;; XXX: command-line and environment are extremely iffy.
+             ;; Process must immediately copy the variables to its own
+             ;; storage, before we do a GC here.
+             (set! m* (command-line)))
+            ((environment)
+             (set! m* (srfi-98:get-environment-variables)))
+            ((get-pid)
+             (set! m* pid*))))
+        (when (vector? msg)
+          (case (vector-ref msg 0)
+            ((allocate)
+             (let ((size (vector-ref msg 1))
+                   (mask (vector-ref msg 2)))
+               ;; Allocate a consecutive memory region.
+               (cond ((buddies-allocate! buddies size mask) =>
+                      (lambda (addr)
+                        (vector-set! msg 3 addr)
+                        (set! m* 'ok)))
+                     (else
+                      (set! m* #f)))))
+            ((free)
+             (let ((addr (vector-ref msg 1)))
+               ;; Deallocate a previously allocated region.
+               (cond ((buddies-free! buddies addr) =>
+                      (lambda (addr)
+                        (set! m* 'ok)))
+                     (else
+                      (set! m* #f))))))))
+      (let ((sp ($processor-data-ref CPU-VECTOR:SCHEDULER-SP)))
+        ($processor-data-set! CPU-VECTOR:SCHEDULER-SP 0)  ;indicate scheduler is running
+        (lp sp))))))

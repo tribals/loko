@@ -29,10 +29,7 @@
     (loko arch amd64 memory)
     (loko system unsafe)
     (loko system $primitives)
-    (loko system $host)
-    (only (loko system $x86) $enable-interrupts $disable-interrupts)
-    (only (loko runtime context) CPU-VECTOR:SCHEDULER-RUNNING?
-          CPU-VECTOR:SCHEDULER-SP))
+    (except (loko system $host) $process-start))
 
 ;; This should be split: the mapping and the starting. After mapping
 ;; and setting up the stack frame and pointer, just put it in the
@@ -66,9 +63,6 @@
       (when (> (+ start HEAP-SIZE STACK-SIZE) VIRTUAL-ADDRESS-TOP)
         (error 'heap-area "There is no heap area with this number" n))
       start))
-  (define (put-mem-u64 a v)
-    (put-mem-u32 a (bitwise-and v #xffffffff))
-    (put-mem-u32 (fx+ a 4) (bitwise-arithmetic-shift-right v 32)))
   (define (print . x) (for-each display x) (newline))
   (define PROCESS-SAVE-SIZE 4096)
   (let ((start-current-heap (heap-area area))
@@ -89,23 +83,21 @@
           (rip ($linker-address 'process-init)))
       (let* ((sp (+ (stack-area area) (- STACK-SIZE PROCESS-SAVE-SIZE)))
              ;; The routine called to start up the Scheme
-             (sp (fx- sp 8)) (_ (put-mem-u64 sp start))
+             (sp (fx- sp 8)) (_ (put-mem-s61 sp start))
              ;; Must have RFLAGS to enable #AC and interrupts
              ;; (relevant if running directly on the hardware).
-             (sp (fx- sp 8)) (_ (put-mem-u64 sp rflags))
+             (sp (fx- sp 8)) (_ (put-mem-s61 sp rflags))
              ;; Memory management stuff for process vector
-             (sp (fx- sp 8)) (_ (put-mem-u64 sp stack-size))
-             (sp (fx- sp 8)) (_ (put-mem-u64 sp stack-top))
-             (sp (fx- sp 8)) (_ (put-mem-u64 sp size-other-heap))
-             (sp (fx- sp 8)) (_ (put-mem-u64 sp start-other-heap))
-             (sp (fx- sp 8)) (_ (put-mem-u64 sp size-current-heap))
-             (sp (fx- sp 8)) (_ (put-mem-u64 sp start-current-heap))
+             (sp (fx- sp 8)) (_ (put-mem-s61 sp stack-size))
+             (sp (fx- sp 8)) (_ (put-mem-s61 sp stack-top))
+             (sp (fx- sp 8)) (_ (put-mem-s61 sp size-other-heap))
+             (sp (fx- sp 8)) (_ (put-mem-s61 sp start-other-heap))
+             (sp (fx- sp 8)) (_ (put-mem-s61 sp size-current-heap))
+             (sp (fx- sp 8)) (_ (put-mem-s61 sp start-current-heap))
              ;; Memory management registers
-             (sp (fx- sp 8)) (_ (put-mem-u64 sp r13))
-             (sp (fx- sp 8)) (_ (put-mem-u64 sp r14))
+             (sp (fx- sp 8)) (_ (put-mem-s61 sp r13))
+             (sp (fx- sp 8)) (_ (put-mem-s61 sp r14))
              ;; Process entry point
-             (sp (fx- sp 8)) (_ (put-mem-u64 sp rip)))
+             (sp (fx- sp 8)) (_ (put-mem-s61 sp rip)))
         ;; XXX: could send boot-data the same way Unix does it
-        sp))))
-
-)
+        sp)))))

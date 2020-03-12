@@ -15,6 +15,8 @@
     SYS_exit
     SYS_faccessat
     SYS_fchmodat
+    SYS_fork
+    SYS_ioctl
     SYS_lseek
     SYS_mmap
     SYS_munmap
@@ -273,6 +275,116 @@
     EUSERS
     EWOULDBLOCK
     EXDEV
+    TIOCGETA
+    TIOCSETA
+    TIOCSETAW
+    TIOCSETAF
+    TIOCGWINSZ
+    sizeof-winsize
+    offsetof-winsize-ws_row
+    offsetof-winsize-ws_col
+    offsetof-winsize-ws_xpixel
+    offsetof-winsize-ws_ypixel
+    sizeof-termios
+    offsetof-termios-c_iflag
+    offsetof-termios-c_oflag
+    offsetof-termios-c_cflag
+    offsetof-termios-c_lflag
+    offsetof-termios-c_cc
+    offsetof-termios-c_ispeed
+    offsetof-termios-c_ospeed
+    IGNBRK
+    BRKINT
+    IGNPAR
+    PARMRK
+    INPCK
+    ISTRIP
+    INLCR
+    IGNCR
+    ICRNL
+    IXON
+    IXANY
+    IXOFF
+    IMAXBEL
+    OPOST
+    B0
+    B50
+    B75
+    B110
+    B134
+    B150
+    B200
+    B300
+    B600
+    B1200
+    B1800
+    B2400
+    B4800
+    B9600
+    B19200
+    B38400
+    EXTA
+    EXTB
+    CSIZE
+    CS5
+    CS6
+    CS7
+    CS8
+    CSTOPB
+    CREAD
+    PARENB
+    PARODD
+    HUPCL
+    CLOCAL
+    B57600
+    B115200
+    B230400
+    B460800
+    B500000
+    B921600
+    B1000000
+    B1500000
+    B2000000
+    B2500000
+    B3000000
+    B3500000
+    B4000000
+    CRTSCTS
+    ISIG
+    ICANON
+    ECHO
+    ECHOE
+    ECHOK
+    ECHONL
+    NOFLSH
+    TOSTOP
+    ECHOCTL
+    ECHOPRT
+    ECHOKE
+    FLUSHO
+    PENDIN
+    IEXTEN
+    EXTPROC
+    NCCS
+    VINTR
+    VQUIT
+    VERASE
+    VKILL
+    VEOF
+    VTIME
+    VMIN
+    VSTART
+    VSTOP
+    VSUSP
+    VEOL
+    VREPRINT
+    VDISCARD
+    VWERASE
+    VLNEXT
+    VEOL2
+    TCSANOW
+    TCSADRAIN
+    TCSAFLUSH
     STDIN_FILENO
     STDOUT_FILENO
     STDERR_FILENO
@@ -292,6 +404,8 @@
 (define-inlined SYS_exit 1)
 (define-inlined SYS_faccessat 462)
 (define-inlined SYS_fchmodat 463)
+(define-inlined SYS_fork 2)
+(define-inlined SYS_ioctl 54)
 (define-inlined SYS_lseek 199)
 (define-inlined SYS_mmap 197)
 (define-inlined SYS_munmap 73)
@@ -566,6 +680,124 @@
 (define-inlined EUSERS 68)
 (define-inlined EWOULDBLOCK 35)
 (define-inlined EXDEV 18)
+
+;;; sys/termios.h
+(define-inlined TIOCGETA #x402c7413)
+(define-inlined TIOCSETA #x802c7414)
+(define-inlined TIOCSETAW #x802c7415)
+(define-inlined TIOCSETAF #x802c7416)
+(define-inlined TIOCGWINSZ #x40087468)
+(define-inlined sizeof-winsize 8)
+(define-inlined offsetof-winsize-ws_row 0)
+(define-inlined offsetof-winsize-ws_col 2)
+(define-inlined offsetof-winsize-ws_xpixel 4)
+(define-inlined offsetof-winsize-ws_ypixel 6)
+(define-inlined sizeof-termios 44)
+(define-inlined offsetof-termios-c_iflag 0)
+(define-inlined offsetof-termios-c_oflag 4)
+(define-inlined offsetof-termios-c_cflag 8)
+(define-inlined offsetof-termios-c_lflag 12)
+(define-inlined offsetof-termios-c_cc 16)
+(define-inlined offsetof-termios-c_ispeed 36)
+(define-inlined offsetof-termios-c_ospeed 40)
+;; c_iflag
+(define-inlined IGNBRK #o1)
+(define-inlined BRKINT #o2)
+(define-inlined IGNPAR #o4)
+(define-inlined PARMRK #o10)
+(define-inlined INPCK #o20)
+(define-inlined ISTRIP #o40)
+(define-inlined INLCR #o100)
+(define-inlined IGNCR #o200)
+(define-inlined ICRNL #o400)
+(define-inlined IXON #o1000)
+(define-inlined IXANY #o4000)
+(define-inlined IXOFF #o2000)
+(define-inlined IMAXBEL #o20000)
+;; c_oflag
+(define-inlined OPOST #o1)
+;; c_cflag
+(define-inlined B0 #o0)
+(define-inlined B50 #o62)
+(define-inlined B75 #o113)
+(define-inlined B110 #o156)
+(define-inlined B134 #o206)
+(define-inlined B150 #o226)
+(define-inlined B200 #o310)
+(define-inlined B300 #o454)
+(define-inlined B600 #o1130)
+(define-inlined B1200 #o2260)
+(define-inlined B1800 #o3410)
+(define-inlined B2400 #o4540)
+(define-inlined B4800 #o11300)
+(define-inlined B9600 #o22600)
+(define-inlined B19200 #o45400)
+(define-inlined B38400 #o113000)
+(define-inlined EXTA #o45400)
+(define-inlined EXTB #o113000)
+(define-inlined CSIZE #o1400)
+(define-inlined CS5 #o0)
+(define-inlined CS6 #o400)
+(define-inlined CS7 #o1000)
+(define-inlined CS8 #o1400)
+(define-inlined CSTOPB #o2000)
+(define-inlined CREAD #o4000)
+(define-inlined PARENB #o10000)
+(define-inlined PARODD #o20000)
+(define-inlined HUPCL #o40000)
+(define-inlined CLOCAL #o100000)
+(define-inlined B57600 #o160400)
+(define-inlined B115200 #o341000)
+(define-inlined B230400 #o702000)
+(define-inlined B460800 #o1604000)
+(define-inlined B500000 #o1720440)
+(define-inlined B921600 #o3410000)
+(define-inlined B1000000 #o3641100)
+(define-inlined B1500000 #o5561540)
+(define-inlined B2000000 #o7502200)
+(define-inlined B2500000 #o11422640)
+(define-inlined B3000000 #o13343300)
+(define-inlined B3500000 #o15263740)
+(define-inlined B4000000 #o17204400)
+(define-inlined CRTSCTS #o200000)
+;; c_lflag
+(define-inlined ISIG #o200)
+(define-inlined ICANON #o400)
+(define-inlined ECHO #o10)
+(define-inlined ECHOE #o2)
+(define-inlined ECHOK #o4)
+(define-inlined ECHONL #o20)
+(define-inlined NOFLSH #o20000000000)
+(define-inlined TOSTOP #o20000000)
+(define-inlined ECHOCTL #o100)
+(define-inlined ECHOPRT #o40)
+(define-inlined ECHOKE #o1)
+(define-inlined FLUSHO #o40000000)
+(define-inlined PENDIN #o4000000000)
+(define-inlined IEXTEN #o2000)
+(define-inlined EXTPROC #o4000)
+;; c_cc
+(define-inlined NCCS 20)
+(define-inlined VINTR 8)
+(define-inlined VQUIT 9)
+(define-inlined VERASE 3)
+(define-inlined VKILL 5)
+(define-inlined VEOF 0)
+(define-inlined VTIME 17)
+(define-inlined VMIN 16)
+(define-inlined VSTART 12)
+(define-inlined VSTOP 13)
+(define-inlined VSUSP 10)
+(define-inlined VEOL 1)
+(define-inlined VREPRINT 6)
+(define-inlined VDISCARD 15)
+(define-inlined VWERASE 4)
+(define-inlined VLNEXT 14)
+(define-inlined VEOL2 2)
+;; tcsetattr
+(define-inlined TCSANOW 0)
+(define-inlined TCSADRAIN 1)
+(define-inlined TCSAFLUSH 2)
 
 ;;; unistd.h
 (define-inlined STDIN_FILENO 0)

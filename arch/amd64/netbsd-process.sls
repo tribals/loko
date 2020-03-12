@@ -97,23 +97,23 @@
   ;;   (let ((prev (sys_fcntl fd F_GETFL 0)))
   ;;     (when (eqv? 0 (fxand O_NONBLOCK prev))
   ;;       (sys_fcntl fd F_SETFL (fxior O_NONBLOCK prev)))))
-  ;; (define (terminal? fd)
-  ;;   (let ((buf (make-bytevector sizeof-termios)))
-  ;;     (and
-  ;;       (let retry ()
-  ;;         (sys_ioctl fd TCGETS (bytevector-address buf)
-  ;;                    (lambda (errno)
-  ;;                      (cond ((eqv? errno EINTR)
-  ;;                             (retry))
-  ;;                            ((eqv? errno ENOTTY)
-  ;;                             #f)
-  ;;                            (else
-  ;;                             (raise
-  ;;                               (condition
-  ;;                                (make-who-condition 'terminal?)
-  ;;                                (make-syscall-error 'ioctl fd 'TCGETS)
-  ;;                                (make-irritants-condition (list fd)))))))))
-  ;;       #t)))
+  (define (terminal? fd)
+    (let ((buf (make-bytevector sizeof-termios)))
+      (and
+        (let retry ()
+          (sys_ioctl fd TIOCGETA (bytevector-address buf)
+                     (lambda (errno)
+                       (cond ((eqv? errno EINTR)
+                              (retry))
+                             ((eqv? errno ENOTTY)
+                              #f)
+                             (else
+                              (raise
+                                (condition
+                                 (make-who-condition 'terminal?)
+                                 (make-syscall-error 'ioctl fd 'TIOCGETA)
+                                 (make-irritants-condition (list fd)))))))))
+        #t)))
   ;; (set-fd-nonblocking STDIN_FILENO)
   ;; (set-fd-nonblocking STDOUT_FILENO)
   ;; (set-fd-nonblocking STDERR_FILENO)
@@ -126,7 +126,7 @@
                           (posix-write STDOUT_FILENO bv start count))
                         (lambda (bv start count)
                           (posix-write STDERR_FILENO bv start count))
-                        (if #t ;; (terminal? STDOUT_FILENO)
+                        (if (terminal? STDOUT_FILENO)
                             (buffer-mode line)
                             (buffer-mode block))
                         (eol-style lf))

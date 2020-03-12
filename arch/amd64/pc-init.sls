@@ -46,7 +46,7 @@
     (only (loko runtime control) print-condition)
     (loko runtime buddy)
     (loko system $x86)
-    (loko system $host)
+    (except (loko system $host) $process-start)
     (loko system $primitives)
     (only (loko) loko-version))
 

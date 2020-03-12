@@ -813,7 +813,8 @@
              (stack-disp (if (eqv? num-stack-args 0)
                              0
                              (fx* 8 (fx+ num-stack-args 1)))))
-        (emit `(sub rsp ,stack-disp))
+        (unless (eqv? stack-disp 0)
+          (emit `(sub rsp ,stack-disp)))
         (emit '(%comment likely)
               `(%comment call syscall ,(length operand*))
               ;; rcx and r11 are clobbered by syscall; *BSD sets carry
@@ -825,16 +826,18 @@
                ;; alternative would be to let syscall/carry be like if.
                (emit `(mov edx ,(immediate #f))
                      `(setc dh)
-                     `(sal rax ,(shift 'fixnum))
-                     `(add rsp ,stack-disp)
-                     `(mov (mem64+ ,ret-reg ,(fx- (tag 'pair))) rdx)
+                     `(sal rax ,(shift 'fixnum)))
+               (unless (eqv? 0 stack-disp)
+                 (emit `(add rsp ,stack-disp)))
+               (emit `(mov (mem64+ ,ret-reg ,(fx- (tag 'pair))) rdx)
                      `(mov (mem64+ ,ret-reg 8 ,(fx- (tag 'pair))) rax))
                (cg-void ctxt))
               (else
                ;; TODO: might need to construct a bignum. should maybe
                ;; return two values instead?
-               (emit `(sal rax ,(shift 'fixnum))
-                     `(add rsp ,stack-disp))
+               (emit `(sal rax ,(shift 'fixnum)))
+               (unless (eqv? 0 stack-disp)
+                 (emit `(add rsp ,stack-disp)))
                'rax)))))
 
   (define (cg-test ctxt rflags.x)

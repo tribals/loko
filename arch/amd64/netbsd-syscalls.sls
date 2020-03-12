@@ -38,15 +38,17 @@
     sys___sigprocmask14
     (rename (sys_close/finalizer sys_close))
     sys_exit
+    sys_faccessat
+    sys_fchmodat
+    sys_fork
+    sys_ioctl
     sys_lseek
     sys_mmap
     sys_munmap
     sys_openat
     sys_read
-    sys_write
-    sys_fchmodat
     sys_unlinkat
-    sys_faccessat
+    sys_write
     )
   (import
     (rnrs (6))
@@ -120,18 +122,20 @@
                             (k-failure errno))
                           (cdr tmp)))]))))))))
 
+(define-syscall (__sigaction_sigtramp signum *nsa *osa *tramp vers))
+(define-syscall (__sigaltstack14 *ss *oss))
+(define-syscall (__sigprocmask14 how *set *oset))
 (define-syscall (close fd))
 (define-syscall (exit status))
+(define-syscall (faccessat dfd *filename mode flags))
+(define-syscall (fchmodat dfd *filename mode flags))
+(define-syscall (fork))
+(define-syscall (ioctl fd request *buf))
 (define-syscall (lseek fd offset whence))
 (define-syscall (mmap addr len prot flags fd PAD pos))
 (define-syscall (munmap addr length))
 (define-syscall (openat dfd *pathname flags mode))
 (define-syscall (read fd *buf count))
-(define-syscall (write fd *buf count))
-(define-syscall (fchmodat dfd *filename mode flags))
-(define-syscall (faccessat dfd *filename mode flags))
 (define-syscall (unlinkat dfd *pathname flags))
-(define-syscall (__sigaction_sigtramp signum *nsa *osa *tramp vers))
-(define-syscall (__sigaltstack14 *ss *oss))
-(define-syscall (__sigprocmask14 how *set *oset))
+(define-syscall (write fd *buf count))
 )

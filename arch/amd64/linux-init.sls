@@ -36,7 +36,8 @@
     (loko arch amd64 linux-syscalls)
     (loko arch amd64 processes)
     (only (loko runtime io) $init-standard-ports)
-    (loko system $host)
+    (only (loko runtime scheduler) scheduler-loop)
+    (except (loko system $host) $process-start)
     (loko system $primitives)
     (only (loko runtime context)
           CPU-VECTOR:ALTSIGSTK-BASE
@@ -79,37 +80,38 @@
 (define (linux-init-signal-handlers)
   (define NULL 0)
   (define put! bytevector-u64-native-set!)
-  (define (rt_sigaction signal act)
-    (sys_rt_sigaction signal (bytevector-address act) NULL sizeof-sigset_t))
-  (define (rt_sigprocmask how set)
+  (define (sigaction signal sa_sigaction sa_mask sa_flags)
+    (let ((buf (make-bytevector sizeof-sigaction)))
+      (bytevector-u64-native-set! buf offsetof-sigaction-sa_handler sa_sigaction)
+      (bytevector-uint-set! buf offsetof-sigaction-sa_mask sa_mask (native-endianness)
+                            sizeof-sigset_t)
+      (bytevector-s32-native-set! buf offsetof-sigaction-sa_flags (fxior SA_RESTORER sa_flags))
+      (bytevector-s64-native-set! buf offsetof-sigaction-sa_restorer
+                                  ($linker-address 'linux:signal-return))
+      (sys_rt_sigaction signal (bytevector-address buf) NULL sizeof-sigset_t)))
+  (define (sigprocmask how set)
     (let ((buf (make-bytevector sizeof-sigset_t)))
       (bytevector-u64-native-set! buf 0 set)
       (sys_rt_sigprocmask how (bytevector-address buf) NULL (bytevector-length buf))))
+  (define (sigaltstack ss_sp ss_size ss_flags)
+    (let ((buf (make-bytevector sizeof-sigaltstack)))
+      (bytevector-s64-native-set! buf offsetof-sigaltstack-ss_sp ss_sp)
+      (bytevector-u64-native-set! buf offsetof-sigaltstack-ss_size ss_size)
+      (bytevector-s32-native-set! buf offsetof-sigaltstack-ss_flags ss_flags)
+      (sys_sigaltstack (bytevector-address buf) NULL)))
+  ;; Stack used when SA_ONSTACK is set
+  (sigaltstack ($processor-data-ref CPU-VECTOR:ALTSIGSTK-BASE)
+               ($processor-data-ref CPU-VECTOR:ALTSIGSTK-SIZE)
+               0)
   ;; SIGPIPE is not needed because the syscalls that would raise it
   ;; will instead get errors that are handled properly.
-  (rt_sigprocmask SIG_BLOCK (fxarithmetic-shift-left 1 (- SIGPIPE 1)))
-  (let ((act (make-bytevector sizeof-sigaction)))
-    ;; TODO: SIGWINCH via signalfd
-    (put! act offsetof-sigaction-sa_handler ($linker-address 'signal-handler))
-    (put! act offsetof-sigaction-sa_flags
-          (bitwise-ior SA_SIGINFO SA_NODEFER SA_RESTORER))
-    (put! act offsetof-sigaction-sa_restorer ($linker-address 'signal-return))
-    (rt_sigaction SIGBUS act)
-    (rt_sigaction SIGSEGV act)
-    (rt_sigaction SIGFPE act)
-    (rt_sigaction SIGILL act)
-    (let ((ss (make-bytevector sizeof-sigaltstack)))
-      ;; SIGURG runs on the alternate signal stack
-      (put! ss offsetof-sigaltstack-ss_sp ($processor-data-ref CPU-VECTOR:ALTSIGSTK-BASE))
-      (put! ss offsetof-sigaltstack-ss_size ($processor-data-ref CPU-VECTOR:ALTSIGSTK-SIZE))
-      (sys_sigaltstack (bytevector-address ss) NULL))
-    ;; SIGURG is for preemption.
-    ;; TODO: SIGSEGV must have the alternate stack, too. (stack overflow)
-    (put! act offsetof-sigaction-sa_handler ($linker-address 'linux:preempt))
-    (put! act offsetof-sigaction-sa_flags
-          (bitwise-ior SA_SIGINFO SA_RESTORER SA_RESTART SA_ONSTACK))
-    (put! act offsetof-sigaction-sa_restorer ($linker-address 'signal-return))
-    (rt_sigaction SIGURG act)))
+  (sigprocmask SIG_BLOCK (fxarithmetic-shift-left 1 (- SIGPIPE 1)))
+  (sigaction SIGBUS ($linker-address 'linux:signal-handler) 0 (fxior SA_SIGINFO SA_NODEFER))
+  ;; TODO: SIGSEGV should have the alternate stack, too (for stack overflow)
+  (sigaction SIGSEGV ($linker-address 'linux:signal-handler) 0 (fxior SA_SIGINFO SA_NODEFER))
+  (sigaction SIGFPE ($linker-address 'linux:signal-handler) 0 (fxior SA_SIGINFO SA_NODEFER))
+  (sigaction SIGILL ($linker-address 'linux:signal-handler) 0 (fxior SA_SIGINFO SA_NODEFER))
+  (sigaction SIGURG ($linker-address 'linux:preempt) 0 (fxior SA_SIGINFO SA_RESTART SA_ONSTACK)))
 
 ;; Initialize the terminal (just for the scheduler)
 (define (linux-init-terminal)
@@ -211,97 +213,6 @@
       (make-buddy base size 12)))
   (list tiny-heap))
 
-;; Pid 0 for Loko on Linux
-(define (linux-scheduler buddies)
-  ;; TODO: if msg is 'preempted then SIGURG delivery has been
-  ;; disabled. When scheduling a process that was preempted there
-  ;; is no need to manually unmask SIGURG. But if SIGURG is
-  ;; blocked and we're scheduling a process that yielded or that
-  ;; has not been started yet it is necessary to unmask SIGURG. If
-  ;; SIGURG is unmasked and we're returning to a process that was
-  ;; preempted it is likely necessary to mask SIGURG first, to
-  ;; prevent a race condition. See sigprocmask.
-
-  ;; TODO: most of the messages should have an implementation in
-  ;; common with the one in pc-init, and probably the basic scheduling
-  ;; as well.
-
-  ;; TODO: more than one process
-
-  ;; TODO: use epoll here to do the equivalent of IRQs and HLT, to
-  ;; allow fiber schedulers to exist in multiple processes
-
-  (let ((sp* ($process-start 1))
-        (m* #f)
-        (pid* 1)
-        (will-unmask?* #f)
-        (URG-masked #f))
-    (define-syntax print
-      (syntax-rules ()
-        #;
-        ((_ args ...) (begin (display args) ... (newline)))
-        ((_ . args) (begin 'dummy))))
-    (let lp ((sp* sp*))
-      (print "In scheduler! SP=" (number->string sp* 16))
-      ;; Switch back to the process
-      (let ((msg ($switch-stack sp* m*)))
-        (print "Message: " msg)
-        (cond ((eq? msg 'preempted)
-               ;; The SIGURG signal handler preempted the process,
-               ;; so SIGURG is now masked.
-               (set! URG-masked #t)
-               (set! will-unmask?* #t))
-              (else
-               ;; The process yielded, which means SIGURG is
-               ;; unmasked.
-               (set! URG-masked #f)
-               (set! will-unmask?* #f)))
-        (when (pair? msg)
-          (case (car msg)
-            ((exit)
-             (let ((target (cadr msg))
-                   (reason (caddr msg)))
-               ;; XXX: Can't use conditions as reason because they are
-               ;; generative.
-               (exit (if (fixnum? reason) reason (eqv? reason #t)))))
-            ((new-process)
-             ;; TODO:
-             (set! m* 'ok))
-            ((boot-loader)
-             (set! m* 'linux))
-            ((command-line)
-             ;; XXX: command-line and environment are extremely iffy.
-             ;; Process must immediately copy the variables to its own
-             ;; storage, before we do a GC here.
-             (set! m* (command-line)))
-            ((environment)
-             (set! m* (get-environment-variables)))
-            ((get-pid)
-             (set! m* pid*))))
-        (when (vector? msg)
-          (case (vector-ref msg 0)
-            ((allocate)
-             (let ((size (vector-ref msg 1))
-                   (mask (vector-ref msg 2)))
-               ;; Allocate a consecutive memory region.
-               (cond ((buddies-allocate! buddies size mask) =>
-                      (lambda (addr)
-                        (vector-set! msg 3 addr)
-                        (set! m* 'ok)))
-                     (else
-                      (set! m* #f)))))
-            ((free)
-             (let ((addr (vector-ref msg 1)))
-               ;; Deallocate a previously allocated region.
-               (cond ((buddies-free! buddies addr) =>
-                      (lambda (addr)
-                        (set! m* 'ok)))
-                     (else
-                      (set! m* #f))))))))
-      (let ((sp ($processor-data-ref CPU-VECTOR:SCHEDULER-SP)))
-        ($processor-data-set! CPU-VECTOR:SCHEDULER-SP 0)  ;indicate scheduler is running
-        (lp sp)))))
-
 (define (linux-init)
   (define (linux-mmap start length type)
     (sys_mmap start length
@@ -333,7 +244,7 @@
   (linux-init-setup-afl)
   (linux-init-preemption-timer)
   (let ((buddies (linux-init-heap)))
-    (linux-scheduler buddies)))
+    (scheduler-loop 'linux buddies)))
 
 (when (eq? ($boot-loader-type) 'linux)
   (init-set! 'init linux-init)))

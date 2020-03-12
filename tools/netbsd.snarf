@@ -7,6 +7,8 @@ SYS_close
 SYS_exit
 SYS_faccessat
 SYS_fchmodat
+SYS_fork
+SYS_ioctl
 SYS_lseek
 SYS_mmap
 SYS_munmap
@@ -21,10 +23,12 @@ SYS_write
 (sizeof int)
 (sizeof size_t)
 (c-include "machine/sysarch.h")
+(ifdef __x86_64__)
 X86_64_GET_FSBASE
 X86_64_GET_GSBASE
 X86_64_SET_FSBASE
 X86_64_SET_GSBASE
+(endif)
 
 (c-include "sys/mman.h")
 (fmt "#x%x")
@@ -278,6 +282,116 @@ ETXTBSY
 EUSERS
 EWOULDBLOCK
 EXDEV
+
+(c-include "sys/termios.h")
+(fmt "#x%x")
+TIOCGETA
+TIOCSETA
+TIOCSETAW
+TIOCSETAF
+TIOCGWINSZ
+(struct winsize ws_row ws_col ws_xpixel ws_ypixel)
+
+(fmt "#o%o")
+(struct termios c_iflag c_oflag c_cflag c_lflag c_cc c_ispeed c_ospeed)
+(comment "c_iflag")
+IGNBRK
+BRKINT
+IGNPAR
+PARMRK
+INPCK
+ISTRIP
+INLCR
+IGNCR
+ICRNL
+IXON
+IXANY
+IXOFF
+IMAXBEL
+(comment "c_oflag")
+OPOST
+(comment "c_cflag")
+B0
+B50
+B75
+B110
+B134
+B150
+B200
+B300
+B600
+B1200
+B1800
+B2400
+B4800
+B9600
+B19200
+B38400
+EXTA
+EXTB
+CSIZE
+CS5
+CS6
+CS7
+CS8
+CSTOPB
+CREAD
+PARENB
+PARODD
+HUPCL
+CLOCAL
+B57600
+B115200
+B230400
+B460800
+B500000
+B921600
+B1000000
+B1500000
+B2000000
+B2500000
+B3000000
+B3500000
+B4000000
+CRTSCTS
+(comment "c_lflag")
+ISIG
+ICANON
+ECHO
+ECHOE
+ECHOK
+ECHONL
+NOFLSH
+TOSTOP
+ECHOCTL
+ECHOPRT
+ECHOKE
+FLUSHO
+PENDIN
+IEXTEN
+EXTPROC
+(comment "c_cc") (fmt "%d")
+NCCS
+VINTR
+VQUIT
+VERASE
+VKILL
+VEOF
+VTIME
+VMIN
+VSTART
+VSTOP
+VSUSP
+VEOL
+VREPRINT
+VDISCARD
+VWERASE
+VLNEXT
+VEOL2
+(comment "tcsetattr")
+TCSANOW
+TCSADRAIN
+TCSAFLUSH
 
 (c-include "unistd.h")
 STDIN_FILENO

@@ -36,7 +36,8 @@
     (loko arch amd64 netbsd-syscalls)
     (loko arch amd64 processes)
     (only (loko runtime io) $init-standard-ports)
-    (loko system $host)
+    (only (loko runtime scheduler) scheduler-loop)
+    (except (loko system $host) $process-start)
     (loko system $primitives)
     (only (loko runtime context)
           CPU-VECTOR:ALTSIGSTK-BASE
@@ -76,10 +77,8 @@
 ;;     (sys_timer_settime timer flags (bytevector-address itimerspec)
 ;;                        NULL)))
 
-
 (define (netbsd-init-signal-handlers)
   (define NULL 0)
-
   (define (sigaction signal sa_sigaction sa_mask sa_flags)
     ;; __sigaction_sigtramp signum *nsa *osa *tramp vers
     (let ((buf (make-bytevector sizeof-sigaction)))
@@ -89,32 +88,29 @@
       (bytevector-s32-native-set! buf offsetof-sigaction-sa_flags sa_flags)
       (sys___sigaction_sigtramp signal (bytevector-address buf) NULL
                                 ($linker-address '__sigtramp_siginfo_2) 2)))
-
   (define (sigprocmask how set)
     (let ((buf (make-bytevector sizeof-sigset_t)))
       (bytevector-u64-native-set! buf 0 set)
       (sys___sigprocmask14 how (bytevector-address buf) NULL)))
-
-  ;; Tells the kernel what stack to use for signals that use SA_ONSTACK
   (define (sigaltstack ss_sp ss_size ss_flags)
     (let ((buf (make-bytevector sizeof-sigaltstack)))
       (bytevector-s64-native-set! buf offsetof-sigaltstack-ss_sp ss_sp)
       (bytevector-u64-native-set! buf offsetof-sigaltstack-ss_size ss_size)
       (bytevector-s32-native-set! buf offsetof-sigaltstack-ss_flags ss_flags)
       (sys___sigaltstack14 (bytevector-address buf) NULL)))
-
-  ;; SIGPIPE is not needed because the syscalls that would raise it
-  ;; will instead get errors that are handled properly.
+  ;; Stack used when SA_ONSTACK is set
   (sigaltstack ($processor-data-ref CPU-VECTOR:ALTSIGSTK-BASE)
                ($processor-data-ref CPU-VECTOR:ALTSIGSTK-SIZE)
                0)
+  ;; SIGPIPE is not needed because the syscalls that would raise it
+  ;; will instead get errors that are handled properly.
   (sigprocmask SIG_BLOCK (fxarithmetic-shift-left 1 (- SIGPIPE 1)))
-  (sigaction SIGBUS ($linker-address 'netbsd:signal-handler) 0 (bitwise-ior SA_SIGINFO SA_NODEFER))
+  (sigaction SIGBUS ($linker-address 'netbsd:signal-handler) 0 (fxior SA_SIGINFO SA_NODEFER))
   ;; TODO: SIGSEGV should have the alternate stack, too (for stack overflow)
-  (sigaction SIGSEGV ($linker-address 'netbsd:signal-handler) 0 (bitwise-ior SA_SIGINFO SA_NODEFER))
-  (sigaction SIGFPE ($linker-address 'netbsd:signal-handler) 0 (bitwise-ior SA_SIGINFO SA_NODEFER))
-  (sigaction SIGILL ($linker-address 'netbsd:signal-handler) 0 (bitwise-ior SA_SIGINFO SA_NODEFER))
-  (sigaction SIGURG ($linker-address 'netbsd:preempt) 0 (bitwise-ior SA_SIGINFO SA_RESTART SA_ONSTACK)))
+  (sigaction SIGSEGV ($linker-address 'netbsd:signal-handler) 0 (fxior SA_SIGINFO SA_NODEFER))
+  (sigaction SIGFPE ($linker-address 'netbsd:signal-handler) 0 (fxior SA_SIGINFO SA_NODEFER))
+  (sigaction SIGILL ($linker-address 'netbsd:signal-handler) 0 (fxior SA_SIGINFO SA_NODEFER))
+  (sigaction SIGURG ($linker-address 'netbsd:preempt) 0 (fxior SA_SIGINFO SA_RESTART SA_ONSTACK)))
 
 ;; Initialize the terminal (just for the scheduler)
 (define (netbsd-init-terminal)
@@ -153,7 +149,7 @@
     (init-set! 'auxiliary-vector auxiliary-vector)))
 
 ;; ;; Preemption timer
-;; (define (linux-init-preemption-timer)
+;; (define (netbsd-init-preemption-timer)
 ;;   ;; Create a timer that sends a SIGURG to the current thread at a
 ;;   ;; frequency of 50 Hz, but only counts up while the thread is
 ;;   ;; running.
@@ -177,80 +173,6 @@
                 -1 0 0)
       (make-buddy base size 12)))
   (list tiny-heap))
-
-;; Pid 0 for Loko on NetBSD
-
-(define (run-scheduler boot-loader-name buddies)
-  (let ((sp* ($process-start 1))
-        (m* #f)
-        (pid* 1)
-        (will-unmask?* #f)
-        (URG-masked #f))
-    (define-syntax print
-      (syntax-rules ()
-        #;
-        ((_ args ...) (begin (display args) ... (newline)))
-        ((_ . args) (begin 'dummy))))
-    (let lp ((sp* sp*))
-      (print "In scheduler! SP=" (number->string sp* 16))
-      ;; Switch back to the process
-      (let ((msg ($switch-stack sp* m*)))
-        (print "Message: " msg)
-        (cond ((eq? msg 'preempted)
-               ;; The SIGURG signal handler preempted the process,
-               ;; so SIGURG is now masked.
-               (set! URG-masked #t)
-               (set! will-unmask?* #t))
-              (else
-               ;; The process yielded, which means SIGURG is
-               ;; unmasked.
-               (set! URG-masked #f)
-               (set! will-unmask?* #f)))
-        (when (pair? msg)
-          (case (car msg)
-            ((exit)
-             (let ((target (cadr msg))
-                   (reason (caddr msg)))
-               ;; XXX: Can't use conditions as reason because they are
-               ;; generative.
-               (exit (if (fixnum? reason) reason (eqv? reason #t)))))
-            ((new-process)
-             ;; TODO:
-             (set! m* 'ok))
-            ((boot-loader)
-             (set! m* boot-loader-name))
-            ((command-line)
-             ;; XXX: command-line and environment are extremely iffy.
-             ;; Process must immediately copy the variables to its own
-             ;; storage, before we do a GC here.
-             (set! m* (command-line)))
-            ((environment)
-             (set! m* (get-environment-variables)))
-            ((get-pid)
-             (set! m* pid*))))
-        (when (vector? msg)
-          (case (vector-ref msg 0)
-            ((allocate)
-             (let ((size (vector-ref msg 1))
-                   (mask (vector-ref msg 2)))
-               ;; Allocate a consecutive memory region.
-               (cond ((buddies-allocate! buddies size mask) =>
-                      (lambda (addr)
-                        (vector-set! msg 3 addr)
-                        (set! m* 'ok)))
-                     (else
-                      (set! m* #f)))))
-            ((free)
-             (let ((addr (vector-ref msg 1)))
-               ;; Deallocate a previously allocated region.
-               (cond ((buddies-free! buddies addr) =>
-                      (lambda (addr)
-                        (set! m* 'ok)))
-                     (else
-                      (set! m* #f))))))))
-      (let ((sp ($processor-data-ref CPU-VECTOR:SCHEDULER-SP)))
-        ($processor-data-set! CPU-VECTOR:SCHEDULER-SP 0)  ;indicate scheduler is running
-        (lp sp)))))
 
 (define (netbsd-init)
   (define (netbsd-mmap start length type)
@@ -282,9 +204,7 @@
   (elf-init-process-data)
   ;; (linux-init-preemption-timer)
   (let ((buddies (netbsd-init-heap)))
-    (run-scheduler 'netbsd buddies))
-
-  )
+    (scheduler-loop 'netbsd buddies)))
 
 (when (eq? ($boot-loader-type) 'netbsd)
   (init-set! 'init netbsd-init)))

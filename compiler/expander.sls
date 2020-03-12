@@ -1137,8 +1137,6 @@
     ($cpuid!                  $x86)    ;FIXME: should use multiple values instead
     (cpuid                    $x86)
     (rdtsc                    $x86)
-    ($disable-interrupts      $x86)
-    ($enable-interrupts       $x86)
 
     ($mmap                    $host)
     (valgrind                 $host)
@@ -1148,6 +1146,7 @@
     (add-fdes-finalizer!      $host)
     (call-fd-finalizer        $host)
     (install-vfs              $host)
+    ($process-start           $host)
 
     (dma-allocate             $host)
     (dma-free                 $host)
@@ -1207,6 +1206,8 @@
     ($object->fixnum          $p)
     ;; ($current-closure         $p)
     ($syscall/carry!          $p)     ;FIXME: should use multiple values instead
+    ($disable-interrupts      $p)
+    ($enable-interrupts       $p)
 
     ;; Hack for speeding up self-compilation
     (compiler-passes     compiler)

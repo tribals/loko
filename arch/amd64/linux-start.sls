@@ -89,7 +89,7 @@
     ;; The arguments here are as follows: int signo, siginfo_t *,
     ;; ucontext_t *. They are passed in rdi, rsi and rdx.
     (%align 8)
-    (%label signal-return signal-handler)
+    (%label linux:signal-return linux:signal-handler)
     ;; This can only be done when ONSTACK has been used, because
     ;; otherwise the Scheme stack has been smashed and returning is
     ;; meaningless.
@@ -100,7 +100,7 @@
     ;;; that is a runtime error (type errors mainly).
     ;;;
     (%align 8)
-    (%label signal-handler)
+    (%label linux:signal-handler)
     ;; This needs to restore the original rsp because otherwise
     ;; there will be junk on the stack which the GC will hate.
     ;; Besides, the program will probably be executing on the
