@@ -235,3 +235,17 @@
                           (condition (make-syscall-error 'write errno)
                                      (make-irritants-condition
                                       (list fd 'bv start count))))))))))
+
+(define (posix-clock_gettime clock)
+  (let* ((x (make-bytevector sizeof-timespec))
+         (_ (sys_clock_gettime clock (bytevector-address x)))
+         (seconds (bytevector-u64-native-ref x offsetof-timespec-tv_sec))
+         (nanoseconds (bytevector-u64-native-ref x offsetof-timespec-tv_nsec)))
+    (values seconds nanoseconds)))
+
+(define (posix-clock_getres clock)
+  (let* ((x (make-bytevector sizeof-timespec))
+         (_ (sys_clock_getres clock (bytevector-address x)))
+         (seconds (bytevector-u64-native-ref x offsetof-timespec-tv_sec))
+         (nanoseconds (bytevector-u64-native-ref x offsetof-timespec-tv_nsec)))
+    (values seconds nanoseconds)))

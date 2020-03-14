@@ -11,6 +11,9 @@
     SYS___sigaction_sigtramp
     SYS___sigaltstack14
     SYS___sigprocmask14
+    SYS___clock_gettime50
+    SYS___clock_settime50
+    SYS___clock_getres50
     SYS_close
     SYS_exit
     SYS_faccessat
@@ -385,6 +388,18 @@
     TCSANOW
     TCSADRAIN
     TCSAFLUSH
+    CLOCK_REALTIME
+    CLOCK_VIRTUAL
+    CLOCK_PROF
+    CLOCK_MONOTONIC
+    CLOCK_THREAD_CPUTIME_ID
+    CLOCK_PROCESS_CPUTIME_ID
+    sizeof-itimerspec
+    offsetof-itimerspec-it_interval
+    offsetof-itimerspec-it_value
+    sizeof-timespec
+    offsetof-timespec-tv_sec
+    offsetof-timespec-tv_nsec
     STDIN_FILENO
     STDOUT_FILENO
     STDERR_FILENO
@@ -400,6 +415,9 @@
 (define-inlined SYS___sigaction_sigtramp 340)
 (define-inlined SYS___sigaltstack14 281)
 (define-inlined SYS___sigprocmask14 293)
+(define-inlined SYS___clock_gettime50 427)
+(define-inlined SYS___clock_settime50 428)
+(define-inlined SYS___clock_getres50 429)
 (define-inlined SYS_close 6)
 (define-inlined SYS_exit 1)
 (define-inlined SYS_faccessat 462)
@@ -798,6 +816,20 @@
 (define-inlined TCSANOW 0)
 (define-inlined TCSADRAIN 1)
 (define-inlined TCSAFLUSH 2)
+
+;;; sys/time.h
+(define-inlined CLOCK_REALTIME 0)
+(define-inlined CLOCK_VIRTUAL 1)
+(define-inlined CLOCK_PROF 2)
+(define-inlined CLOCK_MONOTONIC 3)
+(define-inlined CLOCK_THREAD_CPUTIME_ID 536870912)
+(define-inlined CLOCK_PROCESS_CPUTIME_ID 1073741824)
+(define-inlined sizeof-itimerspec 32)
+(define-inlined offsetof-itimerspec-it_interval 0)
+(define-inlined offsetof-itimerspec-it_value 16)
+(define-inlined sizeof-timespec 16)
+(define-inlined offsetof-timespec-tv_sec 0)
+(define-inlined offsetof-timespec-tv_nsec 8)
 
 ;;; unistd.h
 (define-inlined STDIN_FILENO 0)

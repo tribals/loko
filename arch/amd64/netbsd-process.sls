@@ -67,31 +67,16 @@
             (error who "Unhandled command" cmd))))))
     epoller))
 
-(define (netbsd-current-ticks)
-  0
-  #;
-  (let* ((x (make-bytevector sizeof-timespec))
-         (_ (sys_clock_gettime CLOCK_BOOTTIME (bytevector-address x)))
-         (seconds (bytevector-u64-native-ref x offsetof-timespec-tv_sec))
-         (nanoseconds (bytevector-u64-native-ref x offsetof-timespec-tv_nsec)))
-    (fx+ (fx* seconds 1000)
-         (fxdiv nanoseconds #e1e+6))))
-
-;; (define (netbsd-get-time clock)
-;;   (let* ((x (make-bytevector sizeof-timespec))
-;;          (_ (sys_clock_gettime clock (bytevector-address x)))
-;;          (seconds (bytevector-u64-native-ref x offsetof-timespec-tv_sec))
-;;          (nanoseconds (bytevector-u64-native-ref x offsetof-timespec-tv_nsec)))
-;;     (values seconds nanoseconds)))
-
-;; (define (netbsd-get-time-resolution clock)
-;;   (let* ((x (make-bytevector sizeof-timespec))
-;;          (_ (sys_clock_getres clock (bytevector-address x)))
-;;          (seconds (bytevector-u64-native-ref x offsetof-timespec-tv_sec))
-;;          (nanoseconds (bytevector-u64-native-ref x offsetof-timespec-tv_nsec)))
-;;     (values seconds nanoseconds)))
-
 (define (netbsd-process-setup)
+  (define-syntax sys_clock_getres (identifier-syntax sys___clock_getres50))
+  (define-syntax sys_clock_gettime (identifier-syntax sys___clock_gettime50))
+  (define (netbsd-current-ticks)
+    (let* ((x (make-bytevector sizeof-timespec))
+           (_ (sys_clock_gettime CLOCK_MONOTONIC (bytevector-address x)))
+           (seconds (bytevector-u64-native-ref x offsetof-timespec-tv_sec))
+           (nanoseconds (bytevector-u64-native-ref x offsetof-timespec-tv_nsec)))
+      (fx+ (fx* seconds 1000)
+           (fxdiv nanoseconds #e1e+6))))
   ;; XXX: Potential trouble here: https://cr.yp.to/unix/nonblock.html
   ;; (define (set-fd-nonblocking fd)
   ;;   (let ((prev (sys_fcntl fd F_GETFL 0)))
@@ -138,14 +123,12 @@
                'file-exists? posix-file-exists?
                'open-file posix-open-file
                'set-file-mode posix-set-file-mode)
-  ;; (time-init-set! 'cumulative-process-time
-  ;;                 (lambda () (netbsd-get-time CLOCK_THREAD_CPUTIME_ID)))
-  ;; (time-init-set! 'cumulative-process-time-resolution
-  ;;                 (lambda () (netbsd-get-time-resolution CLOCK_THREAD_CPUTIME_ID)))
-  ;; (time-init-set! 'current-time (lambda () (netbsd-get-time CLOCK_REALTIME)))
-  ;; (time-init-set! 'current-time-resolution (lambda () (netbsd-get-time-resolution CLOCK_REALTIME)))
-  (time-init-set! 'current-ticks netbsd-current-ticks)
-  )
+  (time-init-set! 'cumulative-process-time (lambda () (posix-clock_gettime CLOCK_PROCESS_CPUTIME_ID)))
+  ;; XXX: clock_getres(CLOCK_PROCESS_CPUTIME_ID) fails with EINVAL
+  (time-init-set! 'cumulative-process-time-resolution (lambda () (values 0 10000000)))
+  (time-init-set! 'current-time (lambda () (posix-clock_gettime CLOCK_REALTIME)))
+  (time-init-set! 'current-time-resolution (lambda () (posix-clock_getres CLOCK_REALTIME)))
+  (time-init-set! 'current-ticks netbsd-current-ticks))
 
 (define (netbsd-process-init)
   (init-set! 'exit process-exit)

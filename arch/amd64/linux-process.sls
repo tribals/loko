@@ -169,27 +169,13 @@
     epoller))
 
 (define (linux-current-ticks)
-  ;; TODO: See if CLOCK_MONOTONIC_COARSE and the vDSO is better for this
+  ;; TODO: See if the vDSO is better for this
   (let* ((x (make-bytevector sizeof-timespec))
          (_ (sys_clock_gettime CLOCK_BOOTTIME (bytevector-address x)))
          (seconds (bytevector-u64-native-ref x offsetof-timespec-tv_sec))
          (nanoseconds (bytevector-u64-native-ref x offsetof-timespec-tv_nsec)))
     (fx+ (fx* seconds 1000)
          (fxdiv nanoseconds #e1e+6))))
-
-(define (linux-get-time clock)
-  (let* ((x (make-bytevector sizeof-timespec))
-         (_ (sys_clock_gettime clock (bytevector-address x)))
-         (seconds (bytevector-u64-native-ref x offsetof-timespec-tv_sec))
-         (nanoseconds (bytevector-u64-native-ref x offsetof-timespec-tv_nsec)))
-    (values seconds nanoseconds)))
-
-(define (linux-get-time-resolution clock)
-  (let* ((x (make-bytevector sizeof-timespec))
-         (_ (sys_clock_getres clock (bytevector-address x)))
-         (seconds (bytevector-u64-native-ref x offsetof-timespec-tv_sec))
-         (nanoseconds (bytevector-u64-native-ref x offsetof-timespec-tv_nsec)))
-    (values seconds nanoseconds)))
 
 (define (linux-process-setup)
   ;; XXX: Potential trouble here: https://cr.yp.to/unix/nonblock.html
@@ -236,12 +222,10 @@
                'file-exists? posix-file-exists?
                'open-file posix-open-file
                'set-file-mode posix-set-file-mode)
-  (time-init-set! 'cumulative-process-time
-                  (lambda () (linux-get-time CLOCK_THREAD_CPUTIME_ID)))
-  (time-init-set! 'cumulative-process-time-resolution
-                  (lambda () (linux-get-time-resolution CLOCK_THREAD_CPUTIME_ID)))
-  (time-init-set! 'current-time (lambda () (linux-get-time CLOCK_REALTIME)))
-  (time-init-set! 'current-time-resolution (lambda () (linux-get-time-resolution CLOCK_REALTIME)))
+  (time-init-set! 'cumulative-process-time (lambda () (posix-clock_gettime CLOCK_THREAD_CPUTIME_ID)))
+  (time-init-set! 'cumulative-process-time-resolution (lambda () (posix-clock_getres CLOCK_THREAD_CPUTIME_ID)))
+  (time-init-set! 'current-time (lambda () (posix-clock_gettime CLOCK_REALTIME)))
+  (time-init-set! 'current-time-resolution (lambda () (posix-clock_getres CLOCK_REALTIME)))
   (time-init-set! 'current-ticks linux-current-ticks))
 
 (define (linux-process-init)

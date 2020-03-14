@@ -3,6 +3,9 @@
 SYS___sigaction_sigtramp
 SYS___sigaltstack14
 SYS___sigprocmask14
+SYS___clock_gettime50
+SYS___clock_settime50
+SYS___clock_getres50
 SYS_close
 SYS_exit
 SYS_faccessat
@@ -392,6 +395,16 @@ VEOL2
 TCSANOW
 TCSADRAIN
 TCSAFLUSH
+
+(c-include "sys/time.h")
+CLOCK_REALTIME
+CLOCK_VIRTUAL
+CLOCK_PROF
+CLOCK_MONOTONIC
+CLOCK_THREAD_CPUTIME_ID
+CLOCK_PROCESS_CPUTIME_ID
+(struct itimerspec it_interval it_value)
+(struct timespec tv_sec tv_nsec)
 
 (c-include "unistd.h")
 STDIN_FILENO

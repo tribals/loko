@@ -33,6 +33,8 @@
     condition-syscall-symbol
     condition-syscall-message
 
+    sys___clock_getres50
+    sys___clock_gettime50
     sys___sigaction_sigtramp
     sys___sigaltstack14
     sys___sigprocmask14
@@ -122,6 +124,8 @@
                             (k-failure errno))
                           (cdr tmp)))]))))))))
 
+(define-syscall (__clock_getres50 clk-id *ts))
+(define-syscall (__clock_gettime50 clk-id *ts))
 (define-syscall (__sigaction_sigtramp signum *nsa *osa *tramp vers))
 (define-syscall (__sigaltstack14 *ss *oss))
 (define-syscall (__sigprocmask14 how *set *oset))
