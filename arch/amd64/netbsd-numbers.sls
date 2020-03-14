@@ -8,18 +8,21 @@
 (library (loko arch amd64 netbsd-numbers)
   (export
     errno-list
+    SYS___clock_getres50
+    SYS___clock_gettime50
+    SYS___clock_settime50
+    SYS___kevent50
     SYS___sigaction_sigtramp
     SYS___sigaltstack14
     SYS___sigprocmask14
-    SYS___clock_gettime50
-    SYS___clock_settime50
-    SYS___clock_getres50
     SYS_close
     SYS_exit
     SYS_faccessat
     SYS_fchmodat
     SYS_fork
+    SYS_fcntl
     SYS_ioctl
+    SYS_kqueue1
     SYS_lseek
     SYS_mmap
     SYS_munmap
@@ -158,25 +161,44 @@
     O_RDONLY
     O_WRONLY
     O_RDWR
+    O_ACCMODE
+    O_NONBLOCK
+    O_APPEND
+    O_SHLOCK
+    O_EXLOCK
+    O_ASYNC
+    O_SYNC
+    O_NOFOLLOW
     O_CREAT
+    O_TRUNC
     O_EXCL
     O_NOCTTY
-    O_TRUNC
-    O_APPEND
-    O_NONBLOCK
     O_DSYNC
+    O_RSYNC
+    O_ALT_IO
     O_DIRECT
-    O_LARGEFILE
     O_DIRECTORY
-    O_NOFOLLOW
     O_CLOEXEC
-    O_SYNC
+    O_SEARCH
+    O_NOSIGPIPE
+    O_REGULAR
+    O_LARGEFILE
     F_DUPFD
-    F_DUPFD_CLOEXEC
     F_GETFD
     F_SETFD
     F_GETFL
     F_SETFL
+    F_GETOWN
+    F_SETOWN
+    F_GETLK
+    F_SETLK
+    F_SETLKW
+    F_CLOSEM
+    F_MAXFD
+    F_DUPFD_CLOEXEC
+    F_GETNOSIGPIPE
+    F_SETNOSIGPIPE
+    FD_CLOEXEC
     SEEK_SET
     SEEK_CUR
     SEEK_END
@@ -400,6 +422,55 @@
     sizeof-timespec
     offsetof-timespec-tv_sec
     offsetof-timespec-tv_nsec
+    EVFILT_READ
+    EVFILT_WRITE
+    EVFILT_AIO
+    EVFILT_VNODE
+    EVFILT_PROC
+    EVFILT_SIGNAL
+    EVFILT_TIMER
+    EVFILT_FS
+    EVFILT_SYSCOUNT
+    sizeof-kevent
+    offsetof-kevent-ident
+    offsetof-kevent-filter
+    offsetof-kevent-flags
+    offsetof-kevent-fflags
+    offsetof-kevent-data
+    offsetof-kevent-udata
+    EV_ADD
+    EV_DELETE
+    EV_ENABLE
+    EV_DISABLE
+    EV_ONESHOT
+    EV_CLEAR
+    EV_RECEIPT
+    EV_DISPATCH
+    EV_FLAG1
+    EV_EOF
+    EV_ERROR
+    NOTE_LOWAT
+    NOTE_DELETE
+    NOTE_WRITE
+    NOTE_EXTEND
+    NOTE_ATTRIB
+    NOTE_LINK
+    NOTE_RENAME
+    NOTE_REVOKE
+    NOTE_EXIT
+    NOTE_FORK
+    NOTE_EXEC
+    NOTE_PCTRLMASK
+    NOTE_PDATAMASK
+    NOTE_TRACK
+    NOTE_TRACKERR
+    NOTE_CHILD
+    sizeof-kfilter_mapping
+    offsetof-kfilter_mapping-name
+    offsetof-kfilter_mapping-len
+    offsetof-kfilter_mapping-filter
+    KFILTER_BYFILTER
+    KFILTER_BYNAME
     STDIN_FILENO
     STDOUT_FILENO
     STDERR_FILENO
@@ -412,18 +483,21 @@
      (define-syntax name (identifier-syntax v)))))
 
 ;;; sys/syscall.h
+(define-inlined SYS___clock_getres50 429)
+(define-inlined SYS___clock_gettime50 427)
+(define-inlined SYS___clock_settime50 428)
+(define-inlined SYS___kevent50 435)
 (define-inlined SYS___sigaction_sigtramp 340)
 (define-inlined SYS___sigaltstack14 281)
 (define-inlined SYS___sigprocmask14 293)
-(define-inlined SYS___clock_gettime50 427)
-(define-inlined SYS___clock_settime50 428)
-(define-inlined SYS___clock_getres50 429)
 (define-inlined SYS_close 6)
 (define-inlined SYS_exit 1)
 (define-inlined SYS_faccessat 462)
 (define-inlined SYS_fchmodat 463)
 (define-inlined SYS_fork 2)
+(define-inlined SYS_fcntl 92)
 (define-inlined SYS_ioctl 54)
+(define-inlined SYS_kqueue1 455)
 (define-inlined SYS_lseek 199)
 (define-inlined SYS_mmap 197)
 (define-inlined SYS_munmap 73)
@@ -573,28 +647,47 @@
 
 ;;; sys/fcntl.h
 (define-inlined AT_FDCWD -100)
-(define-inlined O_RDONLY #o0)
-(define-inlined O_WRONLY #o1)
-(define-inlined O_RDWR #o2)
-(define-inlined O_CREAT #o1000)
-(define-inlined O_EXCL #o4000)
-(define-inlined O_NOCTTY #o100000)
-(define-inlined O_TRUNC #o2000)
-(define-inlined O_APPEND #o10)
-(define-inlined O_NONBLOCK #o4)
-(define-inlined O_DSYNC #o200000)
-(define-inlined O_DIRECT #o2000000)
-(define-inlined O_LARGEFILE #o0)
-(define-inlined O_DIRECTORY #o10000000)
-(define-inlined O_NOFOLLOW #o400)
-(define-inlined O_CLOEXEC #o20000000)
-(define-inlined O_SYNC #o200)
+(define-inlined O_RDONLY #x0)
+(define-inlined O_WRONLY #x1)
+(define-inlined O_RDWR #x2)
+(define-inlined O_ACCMODE #x3)
+(define-inlined O_NONBLOCK #x4)
+(define-inlined O_APPEND #x8)
+(define-inlined O_SHLOCK #x10)
+(define-inlined O_EXLOCK #x20)
+(define-inlined O_ASYNC #x40)
+(define-inlined O_SYNC #x80)
+(define-inlined O_NOFOLLOW #x100)
+(define-inlined O_CREAT #x200)
+(define-inlined O_TRUNC #x400)
+(define-inlined O_EXCL #x800)
+(define-inlined O_NOCTTY #x8000)
+(define-inlined O_DSYNC #x10000)
+(define-inlined O_RSYNC #x20000)
+(define-inlined O_ALT_IO #x40000)
+(define-inlined O_DIRECT #x80000)
+(define-inlined O_DIRECTORY #x200000)
+(define-inlined O_CLOEXEC #x400000)
+(define-inlined O_SEARCH #x800000)
+(define-inlined O_NOSIGPIPE #x1000000)
+(define-inlined O_REGULAR #x2000000)
+(define-inlined O_LARGEFILE #x0)
 (define-inlined F_DUPFD 0)
-(define-inlined F_DUPFD_CLOEXEC 12)
 (define-inlined F_GETFD 1)
 (define-inlined F_SETFD 2)
 (define-inlined F_GETFL 3)
 (define-inlined F_SETFL 4)
+(define-inlined F_GETOWN 5)
+(define-inlined F_SETOWN 6)
+(define-inlined F_GETLK 7)
+(define-inlined F_SETLK 8)
+(define-inlined F_SETLKW 9)
+(define-inlined F_CLOSEM 10)
+(define-inlined F_MAXFD 11)
+(define-inlined F_DUPFD_CLOEXEC 12)
+(define-inlined F_GETNOSIGPIPE 13)
+(define-inlined F_SETNOSIGPIPE 14)
+(define-inlined FD_CLOEXEC 1)
 (define-inlined SEEK_SET 0)
 (define-inlined SEEK_CUR 1)
 (define-inlined SEEK_END 2)
@@ -830,6 +923,57 @@
 (define-inlined sizeof-timespec 16)
 (define-inlined offsetof-timespec-tv_sec 0)
 (define-inlined offsetof-timespec-tv_nsec 8)
+
+;;; sys/event.h
+(define-inlined EVFILT_READ 0)
+(define-inlined EVFILT_WRITE 1)
+(define-inlined EVFILT_AIO 2)
+(define-inlined EVFILT_VNODE 3)
+(define-inlined EVFILT_PROC 4)
+(define-inlined EVFILT_SIGNAL 5)
+(define-inlined EVFILT_TIMER 6)
+(define-inlined EVFILT_FS 7)
+(define-inlined EVFILT_SYSCOUNT 8)
+(define-inlined sizeof-kevent 40)
+(define-inlined offsetof-kevent-ident 0)
+(define-inlined offsetof-kevent-filter 8)
+(define-inlined offsetof-kevent-flags 12)
+(define-inlined offsetof-kevent-fflags 16)
+(define-inlined offsetof-kevent-data 24)
+(define-inlined offsetof-kevent-udata 32)
+(define-inlined EV_ADD #x1)
+(define-inlined EV_DELETE #x2)
+(define-inlined EV_ENABLE #x4)
+(define-inlined EV_DISABLE #x8)
+(define-inlined EV_ONESHOT #x10)
+(define-inlined EV_CLEAR #x20)
+(define-inlined EV_RECEIPT #x40)
+(define-inlined EV_DISPATCH #x80)
+(define-inlined EV_FLAG1 #x2000)
+(define-inlined EV_EOF #x8000)
+(define-inlined EV_ERROR #x4000)
+(define-inlined NOTE_LOWAT #x1)
+(define-inlined NOTE_DELETE #x1)
+(define-inlined NOTE_WRITE #x2)
+(define-inlined NOTE_EXTEND #x4)
+(define-inlined NOTE_ATTRIB #x8)
+(define-inlined NOTE_LINK #x10)
+(define-inlined NOTE_RENAME #x20)
+(define-inlined NOTE_REVOKE #x40)
+(define-inlined NOTE_EXIT #x80000000)
+(define-inlined NOTE_FORK #x40000000)
+(define-inlined NOTE_EXEC #x20000000)
+(define-inlined NOTE_PCTRLMASK #xf0000000)
+(define-inlined NOTE_PDATAMASK #xfffff)
+(define-inlined NOTE_TRACK #x1)
+(define-inlined NOTE_TRACKERR #x2)
+(define-inlined NOTE_CHILD #x4)
+(define-inlined sizeof-kfilter_mapping 24)
+(define-inlined offsetof-kfilter_mapping-name 0)
+(define-inlined offsetof-kfilter_mapping-len 8)
+(define-inlined offsetof-kfilter_mapping-filter 16)
+(define-inlined KFILTER_BYFILTER #xc0186b00)
+(define-inlined KFILTER_BYNAME #xc0186b01)
 
 ;;; unistd.h
 (define-inlined STDIN_FILENO 0)

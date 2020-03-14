@@ -46,127 +46,126 @@
     (loko arch amd64 linux-syscalls))
 
 (define (linux-open-i/o-poller)
+  (define who 'linux-i/o-poller)
   (define NULL 0)
+  (define maxevents 10)
+  (define event-size sizeof-epoll_event)
+  (define fds (make-eqv-hashtable))
+  (define events (make-bytevector (* maxevents event-size)))
+  (define num-waiting 0)
   (define (poll-type->events poll-type)
     ;; TODO: EPOLLPRI     ;out of band data
-    (fxior (case poll-type
-             ((read) EPOLLIN)
-             ((write) EPOLLOUT)
-             (else 0))
-           (fxior EPOLLRDHUP           ;peer closed
-                  EPOLLERR EPOLLHUP    ;can't be unset
-                  EPOLLET              ;event-triggered
-                  EPOLLONESHOT)))      ;one event only
+    (let ((flags (fxior EPOLLRDHUP           ;peer closed
+                        EPOLLERR EPOLLHUP    ;can't be unset
+                        EPOLLET              ;event-triggered
+                        EPOLLONESHOT)))     ;one event only
+      (case poll-type
+        ((read) (fxior flags EPOLLIN))
+        ((write) (fxior flags EPOLLOUT))
+        (else flags))))
   (define (epoll_ctl epfd op fd events user-data)
     (if (eqv? op EPOLL_CTL_DEL)
         (sys_epoll_ctl epfd EPOLL_CTL_DEL fd NULL)
-        (let ((event (make-bytevector sizeof-epoll_event)))
+        (let ((event (make-bytevector event-size)))
           (bytevector-u32-native-set! event 0 events)
           (bytevector-u32-native-set! event 4 user-data)
           (sys_epoll_ctl epfd op fd (bytevector-address event)))))
-  (let* ((epfd (sys_epoll_create1 EPOLL_CLOEXEC))
-         (maxevents 10)
-         (events (make-bytevector (* maxevents sizeof-epoll_event)))
-         (fds (make-eqv-hashtable))
-         (num-waiting 0)
-         (who 'linux-i/o-poller))
-    (define epoller
-      (case-lambda
-        (()
-         num-waiting)
-        ((wakeup)            ;wakeup = no-wait / forever / <timeout>
-         (let ((n (if (and (eqv? (hashtable-size fds) 0)
-                           (eq? wakeup 'no-wait))
-                      0               ;nothing to do
-                      (let ((timeout
-                             (cond ((eq? wakeup 'no-wait) 0)
-                                   ((eq? wakeup 'forever) -1)
-                                   (else
-                                    ;; Let's wait until the wakeup
-                                    ;; time. It doesn't matter if we
-                                    ;; wait shorter.
-                                    (max 0 (min (- wakeup (linux-current-ticks))
-                                                60000))))))
-                        (if (and (eqv? (hashtable-size fds) 0)
-                                 (not (fx>=? timeout 0)))
-                            0  ;even more nothing to do
-                            ;; TODO: Ask pid 0 to do the polling.
-                            ;; Pid 0 can have its own epoll that we
-                            ;; put this epoll inside.
-                            (sys_epoll_pwait epfd (bytevector-address events) maxevents
-                                             timeout NULL 0))))))
-           (do ((i 0 (fx+ i 1))
-                (offset 0 (fx+ offset sizeof-epoll_event))
-                (ret '()
-                     (let ((events (bytevector-u32-native-ref events (fx+ offset offsetof-epoll_event-events)))
-                           (fd (bytevector-u32-native-ref events (fx+ offset offsetof-epoll_event-data))))
-                       (match (hashtable-ref fds fd #f)
-                         [(and #(readers writers) fd-data)
-                          ;; XXX: This never deletes fds from the
-                          ;; epoll set.
-                          (let ((wakeup
-                                 (cond ((not (eqv? 0 (fxand events (fxior EPOLLRDHUP EPOLLERR EPOLLHUP))))
-                                        ;; Notify everyone about errors
-                                        (vector-set! fd-data 0 '())
-                                        (vector-set! fd-data 1 '())
-                                        (append readers writers))
-                                       ((not (eqv? 0 (fxand events (fxior EPOLLIN EPOLLPRI))))
-                                        (vector-set! fd-data 0 '())
-                                        readers)
-                                       ((not (eqv? 0 (fxand events EPOLLOUT)))
-                                        (vector-set! fd-data 1 '())
-                                        writers)
-                                       (else
-                                        (error who "Unknown event on fd" epfd fd events)))))
-                            (cond ((and (null? (vector-ref fd-data 0))
-                                        (null? (vector-ref fd-data 1)))
-                                   #f)
-                                  ((pair? (vector-ref fd-data 1))
-                                   (epoll_ctl epfd EPOLL_CTL_MOD fd (poll-type->events 'write) fd))
-                                  ((pair? (vector-ref fd-data 0))
-                                   (epoll_ctl epfd EPOLL_CTL_MOD fd (poll-type->events 'read) fd)))
-                            (append wakeup ret))]
-                         [else
-                          (error who "Event on unknown fd" epfd fd)]))))
-               ((fx=? i n)
-                (set! num-waiting (fx- num-waiting (length ret)))
-                ret))))
-        ((cmd fd poll-type user-value)
-         (case cmd
-           ((add)
-            ;; Add a file descriptor to the epoll set. Need to be
-            ;; careful if the fd is already in there. Two fibers can
-            ;; be waiting for the same fd.
-            (let ((old-fd-data (hashtable-ref fds fd #f)))
-              (match (or old-fd-data (vector '() '()))
-                [(and #(readers writers) fd-data)
-                 (set! num-waiting (fx+ num-waiting 1))
-                 (if (eq? poll-type 'read)
-                     (vector-set! fd-data 0 (cons user-value readers))
-                     (vector-set! fd-data 1 (cons user-value writers)))
-                 (let* ((read-events (if (null? (vector-ref fd-data 0))
-                                         0
-                                         (poll-type->events 'read)))
-                        (write-events (if (null? (vector-ref fd-data 1))
-                                          0
-                                          (poll-type->events 'write)))
-                        (events (fxior read-events write-events)))
-                   (cond ((not old-fd-data)
-                          ;; XXX: closed fds are automatically
-                          ;; removed from the epoll set.
-                          (add-fdes-finalizer! fd (lambda (fd)
-                                                    (hashtable-delete! fds fd)))
-                          (hashtable-set! fds fd fd-data)
-                          (epoll_ctl epfd EPOLL_CTL_ADD fd events fd))
-                         ((or (not (boolean=? (null? readers) (null? (vector-ref fd-data 0))))
-                              (not (boolean=? (null? writers) (null? (vector-ref fd-data 1)))))
-                          ;; The events mask has changed
-                          (epoll_ctl epfd EPOLL_CTL_MOD fd events fd))))])))
-           ((close)
-            (sys_close epfd))
-           (else
-            (error who "Unhandled command" cmd))))))
-    epoller))
+  (define pollfd (sys_epoll_create1 EPOLL_CLOEXEC))
+  (define (poll wakeup)
+    (if (and (eqv? (hashtable-size fds) 0)
+             (eq? wakeup 'no-wait))
+        0               ;nothing to do
+        (let ((timeout
+               (cond ((eq? wakeup 'no-wait) 0)
+                     ((eq? wakeup 'forever) -1)
+                     (else
+                      ;; Let's wait until the wakeup time. It doesn't
+                      ;; matter if we wait shorter.
+                      (max 0 (min 60000 (- wakeup (linux-current-ticks))))))))
+          (if (and (eqv? (hashtable-size fds) 0)
+                   (not (fx>=? timeout 0)))
+              0  ;even more nothing to do
+              (sys_epoll_pwait pollfd (bytevector-address events) maxevents
+                               timeout NULL 0)))))
+  (define (parse-event offset ret)
+    (let ((events (bytevector-u32-native-ref events (fx+ offset offsetof-epoll_event-events)))
+          (fd (bytevector-u32-native-ref events (fx+ offset offsetof-epoll_event-data))))
+      (match (hashtable-ref fds fd #f)
+        [(and #(readers writers) fd-data)
+         ;; XXX: This never deletes fds from the epoll set.
+         (let ((wakeup
+                (cond ((not (eqv? 0 (fxand events (fxior EPOLLRDHUP EPOLLERR EPOLLHUP))))
+                       ;; Notify everyone about errors
+                       (vector-set! fd-data 0 '())
+                       (vector-set! fd-data 1 '())
+                       (append readers writers))
+                      ((not (eqv? 0 (fxand events (fxior EPOLLIN EPOLLPRI))))
+                       (vector-set! fd-data 0 '())
+                       readers)
+                      ((not (eqv? 0 (fxand events EPOLLOUT)))
+                       (vector-set! fd-data 1 '())
+                       writers)
+                      (else
+                       (error who "Unknown event on fd" pollfd fd events)))))
+           (cond ((and (null? (vector-ref fd-data 0))
+                       (null? (vector-ref fd-data 1)))
+                  #f)
+                 ((pair? (vector-ref fd-data 1))
+                  (epoll_ctl pollfd EPOLL_CTL_MOD fd (poll-type->events 'write) fd))
+                 ((pair? (vector-ref fd-data 0))
+                  (epoll_ctl pollfd EPOLL_CTL_MOD fd (poll-type->events 'read) fd)))
+           (append wakeup ret))]
+        [else
+         (error who "Event on unknown fd" pollfd fd)])))
+  (define (parse-events n)
+    (do ((i 0 (fx+ i 1))
+         (offset 0 (fx+ offset event-size))
+         (ret '() (parse-event offset ret)))
+        ((fx=? i n) ret)))
+  (define epoller
+    (case-lambda
+      (()
+       num-waiting)
+      ((wakeup)            ;wakeup = no-wait / forever / <timeout>
+       (let ((ret (parse-events (poll wakeup))))
+         (set! num-waiting (fx- num-waiting (length ret)))
+         ret))
+      ((cmd fd poll-type user-value)
+       (case cmd
+         ((add)
+          ;; Add a file descriptor to the epoll set. Need to be
+          ;; careful if the fd is already in there. Two fibers can
+          ;; be waiting for the same fd.
+          (let ((old-fd-data (hashtable-ref fds fd #f)))
+            (match (or old-fd-data (vector '() '()))
+              [(and #(readers writers) fd-data)
+               (set! num-waiting (fx+ num-waiting 1))
+               (if (eq? poll-type 'read)
+                   (vector-set! fd-data 0 (cons user-value readers))
+                   (vector-set! fd-data 1 (cons user-value writers)))
+               (let* ((read-events (if (null? (vector-ref fd-data 0))
+                                       0
+                                       (poll-type->events 'read)))
+                      (write-events (if (null? (vector-ref fd-data 1))
+                                        0
+                                        (poll-type->events 'write)))
+                      (events (fxior read-events write-events)))
+                 (cond ((not old-fd-data)
+                        ;; XXX: closed fds are automatically
+                        ;; removed from the epoll set.
+                        (add-fdes-finalizer! fd (lambda (fd)
+                                                  (hashtable-delete! fds fd)))
+                        (hashtable-set! fds fd fd-data)
+                        (epoll_ctl pollfd EPOLL_CTL_ADD fd events fd))
+                       ((or (not (boolean=? (null? readers) (null? (vector-ref fd-data 0))))
+                            (not (boolean=? (null? writers) (null? (vector-ref fd-data 1)))))
+                        ;; The events mask has changed
+                        (epoll_ctl pollfd EPOLL_CTL_MOD fd events fd))))])))
+         ((close)
+          (sys_close pollfd))
+         (else
+          (error who "Unhandled command" cmd))))))
+  epoller)
 
 (define (linux-current-ticks)
   ;; TODO: See if the vDSO is better for this

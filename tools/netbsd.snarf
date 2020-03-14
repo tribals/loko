@@ -1,17 +1,20 @@
 ;; -*- scheme -*-
 (c-include "sys/syscall.h")
+SYS___clock_getres50
+SYS___clock_gettime50
+SYS___clock_settime50
+SYS___kevent50
 SYS___sigaction_sigtramp
 SYS___sigaltstack14
 SYS___sigprocmask14
-SYS___clock_gettime50
-SYS___clock_settime50
-SYS___clock_getres50
 SYS_close
 SYS_exit
 SYS_faccessat
 SYS_fchmodat
 SYS_fork
+SYS_fcntl
 SYS_ioctl
+SYS_kqueue1
 SYS_lseek
 SYS_mmap
 SYS_munmap
@@ -157,30 +160,49 @@ BUS_ADRALN
 
 (c-include "sys/fcntl.h")
 AT_FDCWD
-(fmt "#o%o")
+(fmt "#x%x")
 O_RDONLY
 O_WRONLY
 O_RDWR
+O_ACCMODE
+O_NONBLOCK
+O_APPEND
+O_SHLOCK
+O_EXLOCK
+O_ASYNC
+O_SYNC
+O_NOFOLLOW
 O_CREAT
+O_TRUNC
 O_EXCL
 O_NOCTTY
-O_TRUNC
-O_APPEND
-O_NONBLOCK
 O_DSYNC
+O_RSYNC
+O_ALT_IO
 O_DIRECT
-(define O_LARGEFILE 0)   ;compat for Linux weirdness
 O_DIRECTORY
-O_NOFOLLOW
 O_CLOEXEC
-O_SYNC
+O_SEARCH
+O_NOSIGPIPE
+O_REGULAR
+(define O_LARGEFILE 0)   ;compat for Linux weirdness
 (fmt "%d")
 F_DUPFD
-F_DUPFD_CLOEXEC
 F_GETFD
 F_SETFD
 F_GETFL
 F_SETFL
+F_GETOWN
+F_SETOWN
+F_GETLK
+F_SETLK
+F_SETLKW
+F_CLOSEM
+F_MAXFD
+F_DUPFD_CLOEXEC
+F_GETNOSIGPIPE
+F_SETNOSIGPIPE
+FD_CLOEXEC
 (fmt "%d")
 SEEK_SET
 SEEK_CUR
@@ -397,6 +419,7 @@ TCSADRAIN
 TCSAFLUSH
 
 (c-include "sys/time.h")
+(fmt "%d")
 CLOCK_REALTIME
 CLOCK_VIRTUAL
 CLOCK_PROF
@@ -406,10 +429,57 @@ CLOCK_PROCESS_CPUTIME_ID
 (struct itimerspec it_interval it_value)
 (struct timespec tv_sec tv_nsec)
 
+(c-include "sys/event.h")
+(fmt "%d")
+EVFILT_READ
+EVFILT_WRITE
+EVFILT_AIO
+EVFILT_VNODE
+EVFILT_PROC
+EVFILT_SIGNAL
+EVFILT_TIMER
+EVFILT_FS
+EVFILT_SYSCOUNT
+(struct kevent ident filter flags fflags data udata)
+(fmt "#x%x")
+EV_ADD
+EV_DELETE
+EV_ENABLE
+EV_DISABLE
+EV_ONESHOT
+EV_CLEAR
+EV_RECEIPT
+EV_DISPATCH
+EV_FLAG1
+EV_EOF
+EV_ERROR
+NOTE_LOWAT
+NOTE_DELETE
+NOTE_WRITE
+NOTE_EXTEND
+NOTE_ATTRIB
+NOTE_LINK
+NOTE_RENAME
+NOTE_REVOKE
+NOTE_EXIT
+NOTE_FORK
+NOTE_EXEC
+NOTE_PCTRLMASK
+NOTE_PDATAMASK
+NOTE_TRACK
+NOTE_TRACKERR
+NOTE_CHILD
+(struct kfilter_mapping name len filter)
+(fmt "#x%x")
+KFILTER_BYFILTER
+KFILTER_BYNAME
+
 (c-include "unistd.h")
+(fmt "%d")
 STDIN_FILENO
 STDOUT_FILENO
 STDERR_FILENO
 
 (c-include "sysexits.h")
+(fmt "%d")
 EX_SOFTWARE

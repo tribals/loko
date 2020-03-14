@@ -35,6 +35,7 @@
 
     sys___clock_getres50
     sys___clock_gettime50
+    sys___kevent50
     sys___sigaction_sigtramp
     sys___sigaltstack14
     sys___sigprocmask14
@@ -42,8 +43,10 @@
     sys_exit
     sys_faccessat
     sys_fchmodat
+    sys_fcntl
     sys_fork
     sys_ioctl
+    sys_kqueue1
     sys_lseek
     sys_mmap
     sys_munmap
@@ -126,6 +129,7 @@
 
 (define-syscall (__clock_getres50 clk-id *ts))
 (define-syscall (__clock_gettime50 clk-id *ts))
+(define-syscall (__kevent50 fd *changelist nchanges *eventlist nevents *timeout))
 (define-syscall (__sigaction_sigtramp signum *nsa *osa *tramp vers))
 (define-syscall (__sigaltstack14 *ss *oss))
 (define-syscall (__sigprocmask14 how *set *oset))
@@ -133,8 +137,10 @@
 (define-syscall (exit status))
 (define-syscall (faccessat dfd *filename mode flags))
 (define-syscall (fchmodat dfd *filename mode flags))
+(define-syscall (fcntl fd cmd maybe-arg))
 (define-syscall (fork))
 (define-syscall (ioctl fd request *buf))
+(define-syscall (kqueue1 flags))
 (define-syscall (lseek fd offset whence))
 (define-syscall (mmap addr len prot flags fd PAD pos))
 (define-syscall (munmap addr length))
