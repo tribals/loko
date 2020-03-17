@@ -25,6 +25,7 @@
   (export
     command-line
     get-environment-variables get-environment-variable
+    putenv
     exit
     file-exists? delete-file
     open-file-input-port
@@ -42,7 +43,8 @@
             file-exists? delete-file
             open-file-input-port
             open-file-output-port
-            open-file-input/output-port))
+            open-file-input/output-port)
+    (rnrs mutable-pairs))
 
 (define *command-line* '("loko"))
 (define (command-line)
@@ -55,6 +57,21 @@
 (define (get-environment-variable name)
   (cond ((assoc name *environment-variables*) => cdr)
         (else #f)))
+
+;; Putenv
+(define (putenv name value)
+  (assert (string? name))
+  (assert (or (string? value) (not value)))
+  (cond
+    ((not value)
+     (set! *environment-variables*
+           (remp (lambda (x) (equal? name (car x))) *environment-variables*)))
+    ((assoc name *environment-variables*) =>
+     (lambda (pair)
+       (set-cdr! pair value)))
+    (else
+     (set! *environment-variables*
+           (cons (cons name value) *environment-variables*)))))
 
 ;; Linux auxiliary vector, auxv
 (define *auxiliary-vector* '())

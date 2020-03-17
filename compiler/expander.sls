@@ -1082,6 +1082,7 @@
     (make-parameter            ^)       ;Chez-style (not SRFI-39)
     (record-writer             ^)       ;Chez-style record writers
     (loko-version              ^)       ;Loko version number, SemVer
+    (putenv                    ^)
 
     ;; Procedures that cp0 can emit calls to
     (bitwise-lsr)

@@ -232,6 +232,28 @@ The version number of the Loko Scheme runtime. This is a SemVer number
 and may include build information in the future.
 @end deffn
 
+@deffn Procedure putenv name value
+Set the environment variable @var{name} to @var{value}. The @var{name}
+is always string.
+
+If the @var{value} is a string then the variable is set to that value.
+
+If the @var{value} is @code{#f} then the variable is removed.
+
+This updates the environment used by SRFI 98 and can also be expected
+to be visible to any child processes started after the call.
+
+The strings must not contain any @code{#\nul} characters. The
+@var{name} must not contain a @code{#\=} character. These limitations
+are not checked.
+
+The names and values are always transcoded to/from UTF-8 in the POSIX
+interfaces.
+
+Please beware that other Scheme implementations commonly leak memory
+through this procedure.
+@end deffn
+
 @c Local Variables:
 @c TeX-master: "loko.texi"
 @c End:
