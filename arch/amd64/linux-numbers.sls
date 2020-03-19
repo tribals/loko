@@ -451,6 +451,29 @@
     offsetof-sigevent-sigev_value
     offsetof-sigevent-sigev_signo
     offsetof-sigevent-sigev_notify
+    SFD_CLOEXEC
+    SFD_NONBLOCK
+    sizeof-signalfd_siginfo
+    offsetof-signalfd_siginfo-ssi_signo
+    offsetof-signalfd_siginfo-ssi_errno
+    offsetof-signalfd_siginfo-ssi_code
+    offsetof-signalfd_siginfo-ssi_pid
+    offsetof-signalfd_siginfo-ssi_uid
+    offsetof-signalfd_siginfo-ssi_fd
+    offsetof-signalfd_siginfo-ssi_tid
+    offsetof-signalfd_siginfo-ssi_band
+    offsetof-signalfd_siginfo-ssi_overrun
+    offsetof-signalfd_siginfo-ssi_trapno
+    offsetof-signalfd_siginfo-ssi_status
+    offsetof-signalfd_siginfo-ssi_int
+    offsetof-signalfd_siginfo-ssi_ptr
+    offsetof-signalfd_siginfo-ssi_utime
+    offsetof-signalfd_siginfo-ssi_stime
+    offsetof-signalfd_siginfo-ssi_addr
+    offsetof-signalfd_siginfo-ssi_addr_lsb
+    offsetof-signalfd_siginfo-ssi_syscall
+    offsetof-signalfd_siginfo-ssi_call_addr
+    offsetof-signalfd_siginfo-ssi_arch
     MAP_SHARED
     MAP_PRIVATE
     MAP_FIXED
@@ -1280,6 +1303,31 @@
 (define-inlined offsetof-sigevent-sigev_value 0)
 (define-inlined offsetof-sigevent-sigev_signo 8)
 (define-inlined offsetof-sigevent-sigev_notify 12)
+
+;;; linux/signalfd.h
+(define-inlined SFD_CLOEXEC 524288)
+(define-inlined SFD_NONBLOCK 2048)
+(define-inlined sizeof-signalfd_siginfo 128)
+(define-inlined offsetof-signalfd_siginfo-ssi_signo 0)
+(define-inlined offsetof-signalfd_siginfo-ssi_errno 4)
+(define-inlined offsetof-signalfd_siginfo-ssi_code 8)
+(define-inlined offsetof-signalfd_siginfo-ssi_pid 12)
+(define-inlined offsetof-signalfd_siginfo-ssi_uid 16)
+(define-inlined offsetof-signalfd_siginfo-ssi_fd 20)
+(define-inlined offsetof-signalfd_siginfo-ssi_tid 24)
+(define-inlined offsetof-signalfd_siginfo-ssi_band 28)
+(define-inlined offsetof-signalfd_siginfo-ssi_overrun 32)
+(define-inlined offsetof-signalfd_siginfo-ssi_trapno 36)
+(define-inlined offsetof-signalfd_siginfo-ssi_status 40)
+(define-inlined offsetof-signalfd_siginfo-ssi_int 44)
+(define-inlined offsetof-signalfd_siginfo-ssi_ptr 48)
+(define-inlined offsetof-signalfd_siginfo-ssi_utime 56)
+(define-inlined offsetof-signalfd_siginfo-ssi_stime 64)
+(define-inlined offsetof-signalfd_siginfo-ssi_addr 72)
+(define-inlined offsetof-signalfd_siginfo-ssi_addr_lsb 80)
+(define-inlined offsetof-signalfd_siginfo-ssi_syscall 84)
+(define-inlined offsetof-signalfd_siginfo-ssi_call_addr 88)
+(define-inlined offsetof-signalfd_siginfo-ssi_arch 96)
 
 ;;; linux/mman.h
 (define-inlined MAP_SHARED #x1)
