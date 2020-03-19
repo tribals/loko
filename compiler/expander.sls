@@ -1083,6 +1083,7 @@
     (record-writer             ^)       ;Chez-style record writers
     (loko-version              ^)       ;Loko version number, SemVer
     (putenv                    ^)
+    (collections               ^)       ;Chez compatible
 
     ;; Procedures that cp0 can emit calls to
     (bitwise-lsr)
@@ -1141,7 +1142,6 @@
 
     ($mmap                    $host)
     (valgrind                 $host)
-    (garbage-collection-count $host)
     (nanosleep                $host)
     (stack-trace              $host)
     (add-fdes-finalizer!      $host)

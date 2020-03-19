@@ -254,6 +254,10 @@ Please beware that other Scheme implementations commonly leak memory
 through this procedure.
 @end deffn
 
+@deffn Procedure collections
+The number of garbage collections.
+@end deffn
+
 @c Local Variables:
 @c TeX-master: "loko.texi"
 @c End:

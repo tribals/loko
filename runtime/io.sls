@@ -612,7 +612,8 @@
 ;;; Textual input
 
 (define (get-char p)
-  (assert (and (input-port? p) (textual-port? p)))
+  (unless (and (input-port? p) (textual-port? p))
+    (assertion-violation 'get-char "Expected an open textual input port" p))
   (let ((c (lookahead-char p)))
     (port-buffer-char-set! p #f)
     c))
@@ -645,7 +646,8 @@
 
 (define (lookahead-char p)
   (define tc (port-transcoder p))
-  (assert (and (input-port? p) (textual-port? p)))
+  (unless (and (input-port? p) (textual-port? p))
+    (assertion-violation 'lookahead-char "Expected an open textual input port" p))
   (port-ensure-direction! p 'input)
   (cond
     ((port-buffer-char p))

@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -24,7 +24,7 @@
 (library (loko arch amd64 playground)
   (export
     time-it time-it*
-    garbage-collection-count
+    collections
     disassemble
     stack-trace
     valgrind)
@@ -47,14 +47,9 @@
           PROCESS-VECTOR:STACK-TOP
           PROCESS-VECTOR:GARBAGE-COLLECTION-COUNT))
 
-(define (garbage-collection-count)
+(define (collections)
   (vector-ref ($processor-data-ref CPU-VECTOR:PROCESS-VECTOR)
               PROCESS-VECTOR:GARBAGE-COLLECTION-COUNT))
-
-(define (stack-top)
-  (fx* (vector-ref ($processor-data-ref CPU-VECTOR:PROCESS-VECTOR)
-                   PROCESS-VECTOR:STACK-TOP)
-       8))
 
 (define (time-it what thunk)
   (define (print . x) (for-each display x) (newline))
@@ -67,12 +62,12 @@
          (t1 (cumulative-process-time))
          (t2 (cumulative-process-time))
          (t3 (cumulative-process-time))
-         (_ (garbage-collection-count))
+         (_ (collections))
          (_ ($heap-remaining))
          ;; TODO: check if this is right by averaging even more
          ;; numbers and see if this is a good approximation
          (overhead (div (- (time->µs t3) (time->µs t0)) 4)))
-    (let* ((gc0 (garbage-collection-count))
+    (let* ((gc0 (collections))
            (time0 (cumulative-process-time))
            (hr0 ($heap-remaining))
            (tsc0 (rdtsc 'start)))
@@ -80,7 +75,7 @@
         (let* ((tsc1 (rdtsc 'stop))
                (hr1 ($heap-remaining))
                (time1 (cumulative-process-time))
-               (gc1 (garbage-collection-count)))
+               (gc1 (collections)))
           (print "Timings for " what ":")
           (print "  " (- gc1 gc0) " garbage collection runs")
           (print "  " (- (time->µs time1) (time->µs time0) overhead)
@@ -346,6 +341,10 @@
   ;; This code is currently specific to amd64. This code will work
   ;; *very* unreliably if interpreted by a tree code interpreter.
   (define (print . x) (for-each (lambda (x) (display x p)) x) (newline p))
+  (define (stack-top)
+    (fx* (vector-ref ($processor-data-ref CPU-VECTOR:PROCESS-VECTOR)
+                     PROCESS-VECTOR:STACK-TOP)
+         8))
   (define (get-mem-uint addr size)
     ;; XXX: this clearly shows that the encoding is too complex for
     ;; an assembler decoder. Always using two bytes for the size
