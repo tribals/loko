@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -237,21 +237,22 @@
                    'forever)))
            (_ (debug 'WAKEUP (current-ticks) wakeup))
            (ready-for-i/o (i/o-poll *scheduler-i/o* wakeup)))
-      (let ((now (current-ticks)))
-        (debug 'READY-FOR-I/O ready-for-i/o)
-        (for-each (lambda (x) (enqueue/push! *scheduler-inbox* x)) ready-for-i/o)
-        ;; Schedule expired timers.
-        (let lp ((heap *scheduler-timers*))
-          (cond
-            ((or (heap-empty? heap) (fx>? (car (heap-min heap)) now))
-             (set! *scheduler-timers* heap))
-            (else
-             (debug 'EXPIRED (heap-min heap))
-             (match (heap-min heap)
-               [(_wakeup-time . thunk)
-                (enqueue! *scheduler-inbox* thunk)
-                (lp (heap-delete-min heap))]))))
-        (debug 'PENDING *scheduler-timers*))))
+      (debug 'READY-FOR-I/O ready-for-i/o)
+      (for-each (lambda (x) (enqueue/push! *scheduler-inbox* x)) ready-for-i/o)
+      (unless (heap-empty? *scheduler-timers*)
+        (let ((now (current-ticks)))
+          ;; Schedule expired timers.
+          (let lp ((heap *scheduler-timers*))
+            (cond
+              ((or (heap-empty? heap) (fx>? (car (heap-min heap)) now))
+               (set! *scheduler-timers* heap))
+              (else
+               (debug 'EXPIRED (heap-min heap))
+               (match (heap-min heap)
+                 [(_wakeup-time . thunk)
+                  (enqueue! *scheduler-inbox* thunk)
+                  (lp (heap-delete-min heap))]))))
+          (debug 'PENDING *scheduler-timers*)))))
   (debug 'SCHEDULER-STARTING)
   (do ()
       ((and (queue-empty? *scheduler-next*)
