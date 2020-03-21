@@ -7,6 +7,7 @@ __NR_chdir
 __NR_chown
 __NR_clock_getres
 __NR_clock_gettime
+__NR_clone3
 __NR_close
 __NR_connect
 __NR_dup3
@@ -90,6 +91,7 @@ __NR_uname
 __NR_unlinkat
 __NR_utimensat
 __NR_wait4
+__NR_waitid
 __NR_write
 
 (sizeof gid_t)
@@ -436,6 +438,18 @@ SI_KERNEL
 SEGV_MAPERR
 SEGV_ACCERR
 BUS_ADRALN
+CLD_EXITED
+CLD_KILLED
+CLD_DUMPED
+CLD_TRAPPED
+CLD_STOPPED
+CLD_CONTINUED
+(struct* siginfo_t si_signo si_code si_errno
+         si_pid si_uid si_tid si_overrun si_sys_private
+         si_status si_utime si_stime si_value si_int
+         si_ptr si_addr si_addr_lsb si_lower
+         si_upper si_pkey si_band si_fd si_call_addr
+         si_syscall si_arch)
 
 SIGEV_SIGNAL
 (struct sigevent sigev_value sigev_signo sigev_notify)
@@ -552,11 +566,49 @@ AT_STATX_FORCE_SYNC
 AT_STATX_DONT_SYNC
 
 (c-include "linux/wait.h")
+(fmt "#x%x")
 WNOHANG
 WUNTRACED
 WEXITED
 WCONTINUED
 WNOWAIT
+__WNOTHREAD
+__WALL
+__WCLONE
+(fmt "%d")
+P_ALL
+P_PID
+P_PGID
+P_PIDFD
+
+(c-include "linux/sched.h")
+(fmt "#x%x")
+CLONE_VM
+CLONE_FS
+CLONE_FILES
+CLONE_SIGHAND
+CLONE_PIDFD
+CLONE_PTRACE
+CLONE_VFORK
+CLONE_PARENT
+CLONE_THREAD
+CLONE_NEWNS
+CLONE_SYSVSEM
+CLONE_SETTLS
+CLONE_PARENT_SETTID
+CLONE_CHILD_CLEARTID
+CLONE_DETACHED
+CLONE_UNTRACED
+CLONE_CHILD_SETTID
+CLONE_NEWCGROUP
+CLONE_NEWUTS
+CLONE_NEWIPC
+CLONE_NEWUSER
+CLONE_NEWPID
+CLONE_NEWNET
+CLONE_IO
+(struct clone_args flags pidfd child_tid parent_tid
+        exit_signal stack stack_size tls)
 
 (c-include "linux/eventpoll.h")
 (struct epoll_event events data)
@@ -772,6 +824,9 @@ PRIO_MAX
 PRIO_PROCESS
 PRIO_PGRP
 PRIO_USER
+(struct rusage ru_utime ru_stime ru_maxrss ru_ixrss ru_idrss ru_isrss
+        ru_minflt ru_majflt ru_nswap ru_inblock ru_oublock ru_msgsnd
+        ru_msgrcv ru_nsignals ru_nvcsw ru_nivcsw)
 
 (c-include "linux/uio.h")
 (struct iovec iov_base iov_len)

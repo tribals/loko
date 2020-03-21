@@ -1155,6 +1155,9 @@
     (disable-irq              $host)
     (acknowledge-irq          $host)
     (wait-irq-operation       $host)
+    (enable-signal            $host)
+    (acknowledge-signal       $host)
+    (wait-signal-operation    $host)
 
     ;; The (loko system $primitives) library
     ($bootstrap-symbols       $p)

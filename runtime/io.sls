@@ -1784,15 +1784,19 @@
 (define *stdout-bufmode* (buffer-mode line))
 
 (define (standard-input-port)
-  (make-custom-binary-input-port "*stdin*" *stdin-read* #f #f #f))
+  (let ((p (make-custom-binary-input-port "*stdin*" *stdin-read* #f #f #f)))
+    (port-file-descriptor-set! p 0)
+    p))
 
 (define (standard-output-port)
   (let ((p (make-custom-binary-output-port "*stdout*" *stdout-write* #f #f #f)))
+    (port-file-descriptor-set! p 1)
     ($port-buffer-mode-set! p *stdout-bufmode*)
     p))
 
 (define (standard-error-port)
   (let ((p (make-custom-binary-output-port "*stderr*" *stderr-write* #f #f #f)))
+    (port-file-descriptor-set! p 2)
     ($port-buffer-mode-set! p (buffer-mode none))
     p))
 

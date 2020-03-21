@@ -103,9 +103,10 @@
   (sigaltstack ($processor-data-ref CPU-VECTOR:ALTSIGSTK-BASE)
                ($processor-data-ref CPU-VECTOR:ALTSIGSTK-SIZE)
                0)
-  ;; SIGPIPE is not needed because the syscalls that would raise it
-  ;; will instead get errors that are handled properly.
-  (sigprocmask SIG_BLOCK (fxarithmetic-shift-left 1 (- SIGPIPE 1)))
+  (sigprocmask SIG_BLOCK
+               (fxior (fxarithmetic-shift-left 1 (- SIGPIPE 1)) ;not used
+                      (fxarithmetic-shift-left 1 (- SIGCHLD 1)) ;signalfd
+                      (fxarithmetic-shift-left 1 (- SIGWINCH 1)))) ;signalfd
   (sigaction SIGBUS ($linker-address 'linux:signal-handler) 0 (fxior SA_SIGINFO SA_NODEFER))
   ;; TODO: SIGSEGV should have the alternate stack, too (for stack overflow)
   (sigaction SIGSEGV ($linker-address 'linux:signal-handler) 0 (fxior SA_SIGINFO SA_NODEFER))

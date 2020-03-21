@@ -116,6 +116,7 @@
     sys_unlinkat
     sys_utimensat
     sys_wait4
+    sys_waitid
     sys_write
     )
   (import
@@ -284,5 +285,6 @@
 (define-syscall (unlinkat dfd *pathname flags))
 (define-syscall (utimensat dfd *filename *utimes flags))
 (define-syscall (wait4 pid *status options *rusage))
+(define-syscall (waitid which id *infop options *ru))
 (define-syscall (write fd *buf count))
 )

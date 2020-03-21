@@ -37,6 +37,7 @@
     (loko runtime fibers)
     (loko runtime scheduler)
     (only (loko runtime init) init-set! install-vfs)
+    (only (loko runtime scheduler) signal-signal!)
     (loko arch amd64 processes)
     (only (loko runtime io) $init-standard-ports $port-buffer-mode-set!
           port-file-descriptor-set! add-fdes-finalizer!)
@@ -176,6 +177,24 @@
     (fx+ (fx* seconds 1000)
          (fxdiv nanoseconds #e1e+6))))
 
+(define (linux-listen-signals)
+  (define NULL 0)
+  (let ((fd (let ((buf (make-bytevector sizeof-sigset_t 0))
+                  (mask (fxior (fxarithmetic-shift-left 1 (- SIGCHLD 1))
+                               (fxarithmetic-shift-left 1 (- SIGWINCH 1)))))
+              (bytevector-uint-set! buf 0 mask (native-endianness) sizeof-sigset_t)
+              (sys_signalfd4 -1 (bytevector-address buf) (bytevector-length buf)
+                             (fxior SFD_NONBLOCK SFD_CLOEXEC)))))
+    (let lp ()
+      (wait-for-readable fd)
+      (let ((buf (make-bytevector sizeof-signalfd_siginfo)))
+        (when (eqv? (sys_read fd (bytevector-address buf) (bytevector-length buf))
+                    (bytevector-length buf))
+          (let ((signo (bytevector-u32-native-ref buf offsetof-signalfd_siginfo-ssi_signo)))
+            (when (fx<? signo 256)
+              (signal-signal! signo)))))
+      (lp))))
+
 (define (linux-process-setup)
   ;; XXX: Potential trouble here: https://cr.yp.to/unix/nonblock.html
   (define (set-fd-nonblocking fd)
@@ -188,10 +207,8 @@
         (let retry ()
           (sys_ioctl fd TCGETS (bytevector-address buf)
                      (lambda (errno)
-                       (cond ((eqv? errno EINTR)
-                              (retry))
-                             ((eqv? errno ENOTTY)
-                              #f)
+                       (cond ((eqv? errno EINTR) (retry))
+                             ((eqv? errno ENOTTY) #f)
                              (else
                               (raise
                                 (condition
@@ -225,7 +242,8 @@
   (time-init-set! 'cumulative-process-time-resolution (lambda () (posix-clock_getres CLOCK_THREAD_CPUTIME_ID)))
   (time-init-set! 'current-time (lambda () (posix-clock_gettime CLOCK_REALTIME)))
   (time-init-set! 'current-time-resolution (lambda () (posix-clock_getres CLOCK_REALTIME)))
-  (time-init-set! 'current-ticks linux-current-ticks))
+  (time-init-set! 'current-ticks linux-current-ticks)
+  (spawn-fiber linux-listen-signals))
 
 (define (linux-process-init)
   (init-set! 'exit process-exit)

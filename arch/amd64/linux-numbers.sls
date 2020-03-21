@@ -15,6 +15,7 @@
     __NR_chown
     __NR_clock_getres
     __NR_clock_gettime
+    __NR_clone3
     __NR_close
     __NR_connect
     __NR_dup3
@@ -98,6 +99,7 @@
     __NR_unlinkat
     __NR_utimensat
     __NR_wait4
+    __NR_waitid
     __NR_write
     sizeof-gid_t
     sizeof-int
@@ -446,6 +448,37 @@
     SEGV_MAPERR
     SEGV_ACCERR
     BUS_ADRALN
+    CLD_EXITED
+    CLD_KILLED
+    CLD_DUMPED
+    CLD_TRAPPED
+    CLD_STOPPED
+    CLD_CONTINUED
+    sizeof-siginfo_t
+    offsetof-siginfo_t-si_signo
+    offsetof-siginfo_t-si_code
+    offsetof-siginfo_t-si_errno
+    offsetof-siginfo_t-si_pid
+    offsetof-siginfo_t-si_uid
+    offsetof-siginfo_t-si_tid
+    offsetof-siginfo_t-si_overrun
+    offsetof-siginfo_t-si_sys_private
+    offsetof-siginfo_t-si_status
+    offsetof-siginfo_t-si_utime
+    offsetof-siginfo_t-si_stime
+    offsetof-siginfo_t-si_value
+    offsetof-siginfo_t-si_int
+    offsetof-siginfo_t-si_ptr
+    offsetof-siginfo_t-si_addr
+    offsetof-siginfo_t-si_addr_lsb
+    offsetof-siginfo_t-si_lower
+    offsetof-siginfo_t-si_upper
+    offsetof-siginfo_t-si_pkey
+    offsetof-siginfo_t-si_band
+    offsetof-siginfo_t-si_fd
+    offsetof-siginfo_t-si_call_addr
+    offsetof-siginfo_t-si_syscall
+    offsetof-siginfo_t-si_arch
     SIGEV_SIGNAL
     sizeof-sigevent
     offsetof-sigevent-sigev_value
@@ -569,6 +602,46 @@
     WEXITED
     WCONTINUED
     WNOWAIT
+    __WNOTHREAD
+    __WALL
+    __WCLONE
+    P_ALL
+    P_PID
+    P_PGID
+    P_PIDFD
+    CLONE_VM
+    CLONE_FS
+    CLONE_FILES
+    CLONE_SIGHAND
+    CLONE_PIDFD
+    CLONE_PTRACE
+    CLONE_VFORK
+    CLONE_PARENT
+    CLONE_THREAD
+    CLONE_NEWNS
+    CLONE_SYSVSEM
+    CLONE_SETTLS
+    CLONE_PARENT_SETTID
+    CLONE_CHILD_CLEARTID
+    CLONE_DETACHED
+    CLONE_UNTRACED
+    CLONE_CHILD_SETTID
+    CLONE_NEWCGROUP
+    CLONE_NEWUTS
+    CLONE_NEWIPC
+    CLONE_NEWUSER
+    CLONE_NEWPID
+    CLONE_NEWNET
+    CLONE_IO
+    sizeof-clone_args
+    offsetof-clone_args-flags
+    offsetof-clone_args-pidfd
+    offsetof-clone_args-child_tid
+    offsetof-clone_args-parent_tid
+    offsetof-clone_args-exit_signal
+    offsetof-clone_args-stack
+    offsetof-clone_args-stack_size
+    offsetof-clone_args-tls
     sizeof-epoll_event
     offsetof-epoll_event-events
     offsetof-epoll_event-data
@@ -762,6 +835,9 @@
     PRIO_PROCESS
     PRIO_PGRP
     PRIO_USER
+    sizeof-rusage
+    offsetof-rusage-ru_utime
+    offsetof-rusage-ru_stime
     sizeof-iovec
     offsetof-iovec-iov_base
     offsetof-iovec-iov_len
@@ -841,6 +917,7 @@
 (define-inlined __NR_chown 92)
 (define-inlined __NR_clock_getres 229)
 (define-inlined __NR_clock_gettime 228)
+(define-inlined __NR_clone3 435)
 (define-inlined __NR_close 3)
 (define-inlined __NR_connect 42)
 (define-inlined __NR_dup3 292)
@@ -924,6 +1001,7 @@
 (define-inlined __NR_unlinkat 263)
 (define-inlined __NR_utimensat 280)
 (define-inlined __NR_wait4 61)
+(define-inlined __NR_waitid 247)
 (define-inlined __NR_write 1)
 (define-inlined sizeof-gid_t 4)
 (define-inlined sizeof-int 4)
@@ -1298,6 +1376,37 @@
 (define-inlined SEGV_MAPERR 1)
 (define-inlined SEGV_ACCERR 2)
 (define-inlined BUS_ADRALN 1)
+(define-inlined CLD_EXITED 1)
+(define-inlined CLD_KILLED 2)
+(define-inlined CLD_DUMPED 3)
+(define-inlined CLD_TRAPPED 4)
+(define-inlined CLD_STOPPED 5)
+(define-inlined CLD_CONTINUED 6)
+(define-inlined sizeof-siginfo_t 128)
+(define-inlined offsetof-siginfo_t-si_signo 0)
+(define-inlined offsetof-siginfo_t-si_code 8)
+(define-inlined offsetof-siginfo_t-si_errno 4)
+(define-inlined offsetof-siginfo_t-si_pid 16)
+(define-inlined offsetof-siginfo_t-si_uid 20)
+(define-inlined offsetof-siginfo_t-si_tid 16)
+(define-inlined offsetof-siginfo_t-si_overrun 20)
+(define-inlined offsetof-siginfo_t-si_sys_private 32)
+(define-inlined offsetof-siginfo_t-si_status 24)
+(define-inlined offsetof-siginfo_t-si_utime 32)
+(define-inlined offsetof-siginfo_t-si_stime 40)
+(define-inlined offsetof-siginfo_t-si_value 24)
+(define-inlined offsetof-siginfo_t-si_int 24)
+(define-inlined offsetof-siginfo_t-si_ptr 24)
+(define-inlined offsetof-siginfo_t-si_addr 16)
+(define-inlined offsetof-siginfo_t-si_addr_lsb 24)
+(define-inlined offsetof-siginfo_t-si_lower 32)
+(define-inlined offsetof-siginfo_t-si_upper 40)
+(define-inlined offsetof-siginfo_t-si_pkey 32)
+(define-inlined offsetof-siginfo_t-si_band 16)
+(define-inlined offsetof-siginfo_t-si_fd 24)
+(define-inlined offsetof-siginfo_t-si_call_addr 16)
+(define-inlined offsetof-siginfo_t-si_syscall 24)
+(define-inlined offsetof-siginfo_t-si_arch 28)
 (define-inlined SIGEV_SIGNAL 0)
 (define-inlined sizeof-sigevent 64)
 (define-inlined offsetof-sigevent-sigev_value 0)
@@ -1430,11 +1539,53 @@
 (define-inlined AT_STATX_DONT_SYNC #x4000)
 
 ;;; linux/wait.h
-(define-inlined WNOHANG 1)
-(define-inlined WUNTRACED 2)
-(define-inlined WEXITED 4)
-(define-inlined WCONTINUED 8)
-(define-inlined WNOWAIT 16777216)
+(define-inlined WNOHANG #x1)
+(define-inlined WUNTRACED #x2)
+(define-inlined WEXITED #x4)
+(define-inlined WCONTINUED #x8)
+(define-inlined WNOWAIT #x1000000)
+(define-inlined __WNOTHREAD #x20000000)
+(define-inlined __WALL #x40000000)
+(define-inlined __WCLONE #x80000000)
+(define-inlined P_ALL 0)
+(define-inlined P_PID 1)
+(define-inlined P_PGID 2)
+(define-inlined P_PIDFD 3)
+
+;;; linux/sched.h
+(define-inlined CLONE_VM #x100)
+(define-inlined CLONE_FS #x200)
+(define-inlined CLONE_FILES #x400)
+(define-inlined CLONE_SIGHAND #x800)
+(define-inlined CLONE_PIDFD #x1000)
+(define-inlined CLONE_PTRACE #x2000)
+(define-inlined CLONE_VFORK #x4000)
+(define-inlined CLONE_PARENT #x8000)
+(define-inlined CLONE_THREAD #x10000)
+(define-inlined CLONE_NEWNS #x20000)
+(define-inlined CLONE_SYSVSEM #x40000)
+(define-inlined CLONE_SETTLS #x80000)
+(define-inlined CLONE_PARENT_SETTID #x100000)
+(define-inlined CLONE_CHILD_CLEARTID #x200000)
+(define-inlined CLONE_DETACHED #x400000)
+(define-inlined CLONE_UNTRACED #x800000)
+(define-inlined CLONE_CHILD_SETTID #x1000000)
+(define-inlined CLONE_NEWCGROUP #x2000000)
+(define-inlined CLONE_NEWUTS #x4000000)
+(define-inlined CLONE_NEWIPC #x8000000)
+(define-inlined CLONE_NEWUSER #x10000000)
+(define-inlined CLONE_NEWPID #x20000000)
+(define-inlined CLONE_NEWNET #x40000000)
+(define-inlined CLONE_IO #x80000000)
+(define-inlined sizeof-clone_args 64)
+(define-inlined offsetof-clone_args-flags 0)
+(define-inlined offsetof-clone_args-pidfd 8)
+(define-inlined offsetof-clone_args-child_tid 16)
+(define-inlined offsetof-clone_args-parent_tid 24)
+(define-inlined offsetof-clone_args-exit_signal 32)
+(define-inlined offsetof-clone_args-stack 40)
+(define-inlined offsetof-clone_args-stack_size 48)
+(define-inlined offsetof-clone_args-tls 56)
 
 ;;; linux/eventpoll.h
 (define-inlined sizeof-epoll_event 12)
@@ -1654,6 +1805,9 @@
 (define-inlined PRIO_PROCESS 0)
 (define-inlined PRIO_PGRP 1)
 (define-inlined PRIO_USER 2)
+(define-inlined sizeof-rusage 144)
+(define-inlined offsetof-rusage-ru_utime 0)
+(define-inlined offsetof-rusage-ru_stime 16)
 
 ;;; linux/uio.h
 (define-inlined sizeof-iovec 16)

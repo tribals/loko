@@ -25,11 +25,17 @@
     dma-allocate
     dma-free
 
-    ;; IRQ handling
+    ;; IRQ/signal handling
     enable-irq
     disable-irq
     acknowledge-irq
     wait-irq-operation
+
+    ;; POSIX signals
+    signal-signal!
+    enable-signal
+    acknowledge-signal
+    wait-signal-operation
 
     ;; Misc calls to the scheduler
     get-environment
@@ -56,7 +62,9 @@
     (loko runtime buddy)
     (loko runtime fibers)
     (except (loko system $host) dma-allocate dma-free
-            enable-irq disable-irq acknowledge-irq wait-irq-operation)
+            enable-irq disable-irq acknowledge-irq wait-irq-operation
+            signal-signal! enable-signal acknowledge-signal
+            wait-signal-operation)
     (only (loko runtime context) CPU-VECTOR:SCHEDULER-RUNNING?
           CPU-VECTOR:SCHEDULER-SP)
     (prefix (srfi :98 os-environment-variables) srfi-98:))
@@ -194,6 +202,25 @@
 
 (define (wait-irq-operation irq)
   (wait-operation (vector-ref *interrupt-cvars* irq)))
+
+;;; POSIX signal support
+
+(define *signal-cvars* *interrupt-cvars*)
+
+(define (signal-signal! signo)
+  (cond ((vector-ref *signal-cvars* signo) => signal-cvar!)))
+
+(define (enable-signal signo)
+  (unless (vector-ref *signal-cvars* signo)
+    (vector-set! *signal-cvars* signo (make-cvar))))
+
+(define (acknowledge-signal signo)
+  (unless (vector-ref *signal-cvars* signo)
+    (error 'acknowledge-signal "Signal not enabled" signo))
+  (vector-set! *interrupt-cvars* signo (make-cvar)))
+
+(define (wait-signal-operation signo)
+  (wait-operation (vector-ref *signal-cvars* signo)))
 
 ;;; This is an actual scheduler implementation, pid 0
 
