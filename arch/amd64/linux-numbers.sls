@@ -53,6 +53,7 @@
     __NR_getsockopt
     __NR_getuid
     __NR_ioctl
+    __NR_kill
     __NR_lchown
     __NR_linkat
     __NR_listen
@@ -838,6 +839,20 @@
     sizeof-rusage
     offsetof-rusage-ru_utime
     offsetof-rusage-ru_stime
+    offsetof-rusage-ru_maxrss
+    offsetof-rusage-ru_ixrss
+    offsetof-rusage-ru_idrss
+    offsetof-rusage-ru_isrss
+    offsetof-rusage-ru_minflt
+    offsetof-rusage-ru_majflt
+    offsetof-rusage-ru_nswap
+    offsetof-rusage-ru_inblock
+    offsetof-rusage-ru_oublock
+    offsetof-rusage-ru_msgsnd
+    offsetof-rusage-ru_msgrcv
+    offsetof-rusage-ru_nsignals
+    offsetof-rusage-ru_nvcsw
+    offsetof-rusage-ru_nivcsw
     sizeof-iovec
     offsetof-iovec-iov_base
     offsetof-iovec-iov_len
@@ -955,6 +970,7 @@
 (define-inlined __NR_getsockopt 55)
 (define-inlined __NR_getuid 102)
 (define-inlined __NR_ioctl 16)
+(define-inlined __NR_kill 62)
 (define-inlined __NR_lchown 94)
 (define-inlined __NR_linkat 265)
 (define-inlined __NR_listen 50)
@@ -1808,6 +1824,20 @@
 (define-inlined sizeof-rusage 144)
 (define-inlined offsetof-rusage-ru_utime 0)
 (define-inlined offsetof-rusage-ru_stime 16)
+(define-inlined offsetof-rusage-ru_maxrss 32)
+(define-inlined offsetof-rusage-ru_ixrss 40)
+(define-inlined offsetof-rusage-ru_idrss 48)
+(define-inlined offsetof-rusage-ru_isrss 56)
+(define-inlined offsetof-rusage-ru_minflt 64)
+(define-inlined offsetof-rusage-ru_majflt 72)
+(define-inlined offsetof-rusage-ru_nswap 80)
+(define-inlined offsetof-rusage-ru_inblock 88)
+(define-inlined offsetof-rusage-ru_oublock 96)
+(define-inlined offsetof-rusage-ru_msgsnd 104)
+(define-inlined offsetof-rusage-ru_msgrcv 112)
+(define-inlined offsetof-rusage-ru_nsignals 120)
+(define-inlined offsetof-rusage-ru_nvcsw 128)
+(define-inlined offsetof-rusage-ru_nivcsw 136)
 
 ;;; linux/uio.h
 (define-inlined sizeof-iovec 16)

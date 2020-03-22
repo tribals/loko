@@ -180,6 +180,15 @@ install: all
 	$(INSTALL) -m 0644 srfi/38/with-shared-structure.loko.sls \
 	                                                 $(DESTDIR)$(PREFIX)/share/r6rs/srfi/%3a38
 
+	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/pre-srfi
+	$(INSTALL) -m 0644 srfi/pre-srfi/processes.loko.sls \
+	                                                 $(DESTDIR)$(PREFIX)/share/r6rs/pre-srfi/processes.loko.sls
+	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/pre-srfi/processes
+	$(INSTALL) -m 0644 srfi/pre-srfi/processes/processlib.scm \
+	                                                 $(DESTDIR)$(PREFIX)/share/r6rs/pre-srfi/processes
+	$(INSTALL) -m 0644 srfi/pre-srfi/processes/linux.loko.sls \
+	                                                 $(DESTDIR)$(PREFIX)/share/r6rs/pre-srfi/processes/compat.loko.sls
+
 # Libraries needed when compiling programs
 	(cd .akku/lib; find * -type d | \
 	  while read fn; do \

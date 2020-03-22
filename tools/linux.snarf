@@ -45,6 +45,7 @@ __NR_getsockname
 __NR_getsockopt
 __NR_getuid
 __NR_ioctl
+__NR_kill
 __NR_lchown
 __NR_linkat
 __NR_listen

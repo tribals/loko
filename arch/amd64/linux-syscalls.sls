@@ -73,6 +73,7 @@
     sys_getsockopt
     sys_getuid
     sys_ioctl
+    sys_kill
     sys_lchown
     sys_linkat
     sys_listen
@@ -243,6 +244,7 @@
 (define-syscall (getsockopt fd level optname *optval *optlen))
 (define-syscall (getuid))
 (define-syscall (ioctl fd request *buf))
+(define-syscall (kill pid sig))
 (define-syscall (lchown *filename user group))
 (define-syscall (linkat olddfd *oldname newdfd *newname flags))
 (define-syscall (listen fd backlog))

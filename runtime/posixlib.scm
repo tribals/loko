@@ -119,7 +119,8 @@
          (fd (let retry ()
                (sys_openat AT_FDCWD
                            (bytevector-address fn)
-                           (fxior flags access-mode (fxior O_NOCTTY O_LARGEFILE O_NONBLOCK))
+                           (fxior flags access-mode
+                                  (fxior O_NOCTTY O_LARGEFILE O_NONBLOCK O_CLOEXEC))
                            #o644
                            (lambda (errno)
                              (if (eqv? errno EINTR)
