@@ -75,6 +75,33 @@
     (let ((tc (native-transcoder)))
       (values (transcoded-port in tc) (transcoded-port out tc)))))
 
+(define (child-handle-fds setup ports)
+  ;; FDs to keep open
+  (for-each
+   (lambda (fd)
+     (let ((prev (sys_fcntl fd F_GETFL 0)))
+       (unless (eqv? 0 (fxand O_CLOEXEC prev))
+         (sys_fcntl fd F_SETFL (fxand (fxnot O_CLOEXEC) prev)))))
+   (setup-ref setup 'open-fds '()))
+  ;; Arrange the ports on their assigned fds
+  ;; TODO: dup pre-pass so fds don't step on each other
+  (for-each
+   (match-lambda
+    ((child-fd . '#t)
+     ;; Should be the same as in the parent process
+     #f)
+    ((child-fd . '#f)
+     (sys_close child-fd))
+    ((child-fd . 'null)
+     (let* ((null (open-file-input/output-port "/dev/null" (file-options no-fail)))
+            (fd (port-file-descriptor null)))
+       (sys_dup3 fd child-fd 0)))
+    ((child-fd . port)
+     (let ((parent-fd (port-file-descriptor port)))
+       (unless (= child-fd parent-fd)
+         (sys_dup3 parent-fd child-fd 0)))))
+   ports))
+
 (define (make-process setup cmd . args)
   (let-values (((errin errout) (make-textual-pipe)))
     (let ((ports (append (list (cons 0 (setup-ref setup 'stdin #t))
@@ -100,31 +127,8 @@
                     (sys_exit EX_OSERR))
                    (else
                     (sys_exit EX_SOFTWARE)))
-             ;; FDs to keep open
-             (for-each
-              (lambda (fd)
-                (let ((prev (sys_fcntl fd F_GETFL 0)))
-                  (unless (eqv? 0 (fxand O_CLOEXEC prev))
-                    (sys_fcntl fd F_SETFL (fxand (fxnot O_CLOEXEC) prev)))))
-              (setup-ref setup 'open-fds '()))
-             ;; Arrange the ports on their assigned fds
-             ;; TODO: dup pre-pass so fds don't stop on each other
-             (for-each
-              (match-lambda
-               ((child-fd . '#t)
-                ;; Should be the same as in the parent process
-                #f)
-               ((child-fd . '#f)
-                (sys_close child-fd))
-               ((child-fd . 'null)
-                (let* ((null (open-file-input/output-port "/dev/null" (file-options no-fail)))
-                       (fd (port-file-descriptor null)))
-                  (sys_dup3 fd child-fd 0)))
-               ((child-fd . port)
-                (let ((parent-fd (port-file-descriptor port)))
-                  (unless (= child-fd parent-fd)
-                    (sys_dup3 parent-fd child-fd 0)))))
-              ports)
+             ;; Put all fds in their right places
+             (child-handle-fds setup ports)
              ;; Process group + session
              (match (setup-ref setup 'group #f)
                ('new             (sys_setpgid 0 (sys_getpid)))
@@ -183,7 +187,6 @@
 ;;; Synthetic process objects
 
 (define (pid->proc pid)
-  ;; TODO: open the pid, support waiting, etc
   (mkprocess pid #f))
 
 ;;; Process object predicates
@@ -197,33 +200,43 @@
 ;; process-child-id
 
 (define (process-child-group proc)
-  (error 'process-child-group "Not yet implemented"))
+  (sys_getpgid (process-child-id proc)))
 
 (define (process-child-session proc)
-  (error 'process-child-session "Not yet implemented"))
+  (sys_getsid (process-child-id proc)))
 
 ;; XXX: process-exited? is missing
 
 (define (process-terminated? proc)      ;WIFSIGNALED
+  (when (synthetic-process? proc)
+    (error 'process-terminated? "Not implemented for synthetic processes" proc))
   (let ((code (process-code proc)))
     (or (eqv? code CLD_KILLED)
         (eqv? code CLD_DUMPED))))
 
 (define (process-stopped? proc)         ;WIFSTOPPED
+  (when (synthetic-process? proc)
+    (error 'process-stopped? "Not implemented for synthetic processes" proc))
   (let ((code (process-code proc)))
     (eqv? code CLD_STOPPED)))
 
 (define (process-exit-code proc)        ;WEXITSTATUS
+  (when (synthetic-process? proc)
+    (error 'process-exit-code "Not implemented for synthetic processes" proc))
   (let ((code (process-code proc)))
     (and (eqv? code CLD_EXITED)
          (process-status proc))))
 
 (define (process-stop-signal proc)      ;WSTOPSIG
+  (when (synthetic-process? proc)
+    (error 'process-stop-signal "Not implemented for synthetic processes" proc))
   (let ((code (process-code proc)))
     (and (eqv? code CLD_STOPPED)
          (process-status proc))))
 
 (define (process-terminate-signal proc) ;WTERMSIG
+  (when (synthetic-process? proc)
+    (error 'process-terminate-signal "Not implemented for synthetic processes" proc))
   (let ((code (process-code proc)))
     (and (or (eqv? code CLD_KILLED)
              (eqv? code CLD_DUMPED))
@@ -238,6 +251,29 @@
     (put-message chld-sub-ch (cons pid ch))
     ch))
 
+(define (sys-wait idtype id)
+  (let* ((si (make-bytevector sizeof-siginfo_t 0))
+         (ru (make-bytevector sizeof-rusage 0))
+         (options (fxior WNOHANG WEXITED WUNTRACED WCONTINUED __WALL __WNOTHREAD)))
+    (and (let retry ()
+           (sys_waitid idtype id (bytevector-address si) options
+                       (bytevector-address ru)
+                       (lambda (errno)
+                         (cond ((eqv? errno EINTR) (retry))
+                               ((eqv? errno ECHILD) #f)
+                               (else
+                                (raise
+                                  (condition
+                                   (make-process-exception)
+                                   (make-who-condition 'linux-listen-signals)
+                                   (make-syscall-error 'waitid errno))))))))
+         (let ((pid (bytevector-u32-native-ref si offsetof-siginfo_t-si_pid))
+               (code (bytevector-s32-native-ref si offsetof-siginfo_t-si_code))
+               (uid (bytevector-u32-native-ref si offsetof-siginfo_t-si_uid))
+               (status (bytevector-s32-native-ref si offsetof-siginfo_t-si_status)))
+           (list (cons 'status status) (cons 'pid pid)
+                 (cons 'code code) (cons 'uid uid))))))
+
 (define (sigchld-fiber)
   (define children (make-eqv-hashtable))
   (enable-signal SIGCHLD)
@@ -248,35 +284,19 @@
                               (wrap-operation (get-operation chld-sub-ch)
                                               (lambda (x) (cons 'sub x)))))
       ('SIGCHLD
-       (let* ((si (make-bytevector sizeof-siginfo_t 0))
-              (ru (make-bytevector sizeof-rusage 0))
-              (options (fxior WNOHANG WEXITED WUNTRACED WCONTINUED __WALL __WNOTHREAD))
-              (status (let retry ()
-                        (sys_waitid P_ALL -1 (bytevector-address si) options
-                                    (bytevector-address ru)
-                                    (lambda (errno)
-                                      (cond ((eqv? errno EINTR) (retry))
-                                            ((eqv? errno ECHILD) #f)
-                                            (else
-                                             (raise
-                                               (condition
-                                                (make-process-exception)
-                                                (make-who-condition 'linux-listen-signals)
-                                                (make-syscall-error 'waitid errno))))))))))
-         (when status
-           (let ((pid (bytevector-u32-native-ref si offsetof-siginfo_t-si_pid))
-                 (code (bytevector-s32-native-ref si offsetof-siginfo_t-si_code))
-                 (uid (bytevector-u32-native-ref si offsetof-siginfo_t-si_uid))
-                 (status (bytevector-s32-native-ref si offsetof-siginfo_t-si_status)))
-             ;; Notify everyone who was interested in this child
-             (let ((msg (list (cons 'status status) (cons 'pid pid)
-                              (cons 'code code) (cons 'uid uid))))
-               (for-each (lambda (ch)
-                           (spawn-fiber (lambda () (put-message ch msg))))
-                         (hashtable-ref children pid '())))
-             ;; The child is no more
-             (when (or (eqv? code CLD_EXITED) (eqv? code CLD_KILLED) (eqv? code CLD_DUMPED))
-               (hashtable-delete! children pid)))))
+       (let loop ()
+         (cond
+           ((sys-wait P_ALL -1) =>
+            (lambda (info)
+              (let ((pid (cdr (assq 'pid info)))
+                    (code (cdr (assq 'code info))))
+                ;; Notify everyone who was interested in this child
+                (for-each (lambda (ch) (spawn-fiber (lambda () (put-message ch info))))
+                          (hashtable-ref children pid '()))
+                (when (or (eqv? code CLD_EXITED) (eqv? code CLD_KILLED) (eqv? code CLD_DUMPED))
+                  ;; The child is no more
+                  (hashtable-delete! children pid)))
+              (loop)))))
        (acknowledge-signal SIGCHLD))
       (('sub . (pid . ch))
        (hashtable-update! children pid (lambda (ch*) (cons ch ch*)) '())))))
