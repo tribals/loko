@@ -106,7 +106,7 @@ Disassembly for #<procedure car loko/libs/pairs.loko.sls:3224>
 @deffn Procedure machine-type
 The machine type that Loko is running on. This is a vector where the
 first element is the CPU type @code{amd64} and the second is the system
-environment (@code{linux} or @code{pc}).
+environment (@code{linux}, @code{netbsd} or @code{pc}).
 @end deffn
 
 @deffn Syntax time expr

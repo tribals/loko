@@ -2,8 +2,8 @@
 
 It is going to depend on what people want to work on, but Loko will
 likely be going in two directions: a platform for running programs on
-Linux (and other kernels if people add support), and as a platform for
-an operating system kernel.
+Linux and NetBSD (and other kernels if people add support), and as a
+platform for an operating system kernel.
 
 The use cases for Loko can grow forever and become quite variegated.
 It's fairly important that the project doesn't become a mess. Some of

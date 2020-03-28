@@ -249,7 +249,12 @@ loko -feval --compile hello.sps --output hello
 
 The supported targets can be changed with @code{-ftarget=TARGET}. The
 default target is @code{pc+linux}. Other targets are @code{linux} for
-Linux only and @code{pc} for only bare metal.
+Linux only, @code{netbsd} for NetBSD only and @code{pc} for only bare
+metal.
+
+An additional weird target is provided. It is called @code{polyglot}
+and creates binaries that run on Linux, NetBSD and bare metal. This is
+even less useful than it seems.
 
 You can also omit the normal Scheme libraries. If you use
 @code{-ffreestanding} then only the assembler based runtime is added

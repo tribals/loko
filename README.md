@@ -1,7 +1,7 @@
 # Loko Scheme
 
 Loko Scheme is an implementation of the algorithmic language R6RS
-Scheme. It runs on the Linux kernel (amd64) and on bare amd64
+Scheme. It runs on Linux/amd64, NetBSD/amd64 and on bare amd64
 hardware.
 
 Loko Scheme is intended to be a platform for application and operating
