@@ -231,7 +231,7 @@
          (make-irritants-condition (list filename mask)))))
     (proc filename mask)))
 
-;; Some kind of virtual
+;; Some kind of virtual filesystem
 (define (install-vfs . op*)
   (let ((extra (make-eq-hashtable)))
     (let lp ((op* op*) (delete-file #f) (file-exists? #f)

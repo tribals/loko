@@ -238,7 +238,6 @@
           (mutable buffer)
           (mutable buffer-r)
           (mutable buffer-w)
-          (mutable buffer-pos)          ;position before last read
           (mutable buffer-char)
           (mutable buffer-mode))        ;XXX: could be in flags
   (sealed #t) (opaque #t) #;(nongenerative))
@@ -266,13 +265,6 @@
          (flush-output-port port))
         ((input)
          (assert (input-port? port))
-         (when (port-has-set-port-position!? port)
-           ;; The previous operation was a write. We should try to
-           ;; position the port to the same position that the program
-           ;; was reading from.
-           ((port-set-positioner port)
-            (fx+ (port-buffer-pos port)
-                 (port-buffer-r port))))
          ;; Invalidate the input buffer
          (port-buffer-r-set! port 0)
          (port-buffer-w-set! port 0)
@@ -326,7 +318,6 @@
                          (port-buffer p)
                          (port-buffer-r p)
                          (port-buffer-w p)
-                         (port-buffer-pos p)
                          (port-buffer-char p)
                          (port-buffer-mode p))))
     (port-sink-set! p #f)
@@ -346,9 +337,16 @@
 
 (define (port-position p)
   (if (port-has-port-position? p)
-      (if (eq? 'input (port-direction p))
-          (+ (port-buffer-r p) (port-buffer-pos p))
-          (+ (port-buffer-w p) (port-buffer-pos p)))
+      (let ((underlying-pos ((port-get-positioner p))))
+        (cond ((eq? 'input (port-direction p))
+               ;; In input mode the underlying object is at the
+               ;; position immediately after the last byte/char in our
+               ;; buffer.
+               (- underlying-pos (fx- (port-buffer-w p) (port-buffer-r p))))
+              (else
+               ;; In output mode the underlying object is positioned
+               ;; at the immediate beginning of our buffer.
+               (+ underlying-pos (port-buffer-w p)))))
       (assertion-violation 'port-position
                            "This port does not support port-position" p)))
 
@@ -361,7 +359,6 @@
     (flush-output-port p))
   (cond ((port-has-set-port-position!? p)
          ((port-set-positioner p) pos)
-         (port-buffer-pos-set! p pos)
          (port-buffer-r-set! p 0)
          (port-buffer-w-set! p 0))
         (else
@@ -454,14 +451,14 @@
   (assert (string? id))
   (make-port (string-copy id) #f (cons #f #f) #b10
              #f read! get-position set-position! close #f #f
-             'input (make-bytevector 4096) 0 0 0 #f
+             'input (make-bytevector 4096) 0 0 #f
              'block))
 
 (define (make-custom-textual-input-port id read! get-position set-position! close)
   (assert (string? id))
   (make-port (string-copy id) #f (cons #f #f) #b110
              #f read! get-position set-position! close #f #f
-             'input (make-string 512) 0 0 0 #f
+             'input (make-string 512) 0 0 #f
              'block))
 
 ;;; Binary input
@@ -490,16 +487,13 @@
               ;; Buffer empty, time to call the byte source
               (unless (bytevector? b)
                 (assertion-violation 'lookahead-u8 "The port is closed" p))
-              (let* ((pos (cond ((port-get-positioner p) => (lambda (x) (x)))
-                                (else #f)))
-                     (source (port-source p))
+              (let* ((source (port-source p))
                      (req (bytevector-length b))
                      (bytes (source b 0 req)))
                 (assert (fx<=? 0 bytes req))
                 (cond ((eqv? bytes 0)
                        (eof-object))
                       (else
-                       (port-buffer-pos-set! p pos)
                        (port-buffer-r-set! p 0)
                        (port-buffer-w-set! p bytes)
                        (bytevector-u8-ref b 0)))))
@@ -568,10 +562,7 @@
                    (unless (bytevector? b)
                      (assertion-violation 'get-bytevector-some
                                           "The port is closed" p))
-                   (let* ((pos (cond ((port-get-positioner p) =>
-                                      (lambda (x) (x)))
-                                     (else #f)))
-                          (source (port-source p))
+                   (let* ((source (port-source p))
                           (req (bytevector-length b))
                           (bytes (source b 0 req)))
                      (assert (fx<=? 0 bytes req))
@@ -579,7 +570,6 @@
                             (error 'get-bytevector-some
                                    "The port was unexpectedly closed" p))
                            (else
-                            (port-buffer-pos-set! p pos)
                             (port-buffer-r-set! p 0)
                             (port-buffer-w-set! p bytes)
                             (bytevector-u8-ref b 0)
@@ -761,18 +751,14 @@
      (let ((b (port-buffer p))
            (r (port-buffer-r p))
            (w (port-buffer-w p)))
-       ;; XXX: duplicated in lookahead-u8
        (cond ((fx=? r w)
-              (let* ((pos (cond ((port-get-positioner p) => (lambda (x) (x)))
-                                (else #f)))
-                     (source (port-source p))
+              (let* ((source (port-source p))
                      (req (string-length b))
                      (chars (source b 0 req)))
                 (assert (fx<=? 0 chars req))
                 (cond ((eqv? chars 0)
                        (eof-object))
                       (else
-                       (port-buffer-pos-set! p pos)
                        (port-buffer-r-set! p 1)
                        (port-buffer-w-set! p chars)
                        (let ((c (string-ref b 0)))
@@ -849,12 +835,6 @@
 
 ;;; Output ports
 
-(define (%sync-position p)
-  (cond ((port-get-positioner p) =>
-         (lambda (get-pos)
-           (port-buffer-pos-set! p (get-pos))))
-        (else (if #f #f))))
-
 (define (flush-output-port p)
   (assert (output-port? p))
   (trace "flush-output-port r=" (port-buffer-r p) " w=" (port-buffer-w p))
@@ -871,8 +851,7 @@
             (port-buffer-r-set! p r*)
             (lp r* k*))))))
   (port-buffer-r-set! p 0)
-  (port-buffer-w-set! p 0)
-  (%sync-position p))
+  (port-buffer-w-set! p 0))
 
 (define (output-port-buffer-mode p)
   (assert (output-port? p))
@@ -899,7 +878,6 @@
              (position pos))
          (set! buf #vu8())
          (set! pos 0)
-         (%sync-position port)
          (trace "extracting " position " bytes from " buffer)
          (if (fx=? (bytevector-length buffer) position)
              buffer
@@ -997,20 +975,20 @@
   (assert (string? id))
   (make-port (string-copy id) #f (cons #f #f) #b01
              write! #f get-position set-position! close #f #f
-             'output (make-bytevector 4096) 0 0 0 #f
+             'output (make-bytevector 4096) 0 0 #f
              'block))
 
 (define (make-custom-textual-output-port id write! get-position set-position! close)
   (assert (string? id))
   (make-port (string-copy id) #f (cons #f #f) #b101
              write! #f get-position set-position! close #f #f
-             'output (make-string 4096) 0 0 0 #f
+             'output (make-string 4096) 0 0 #f
              'block))
 
 ;;; SRFI 6-style string ports
 
 (define (open-output-string)
-  (let-values ([(port extractor) (open-string-output-port)])
+  (let-values ([(port _) (open-string-output-port)])
     port))
 
 (define (get-output-string port)
@@ -1073,8 +1051,7 @@
                       (assert (fx>? bytes 0))
                       (let ((r* (fx+ r bytes))
                             (k* (fx- k bytes)))
-                        (lp r* k*))))))
-              (%sync-position p))
+                        (lp r* k*)))))))
              ((and (output-port? p)
                    (eq? mode 'block)
                    (fx<? count (fx- (bytevector-length buf)
@@ -1260,21 +1237,24 @@
 
 ;; open-file-input/output-port is defined elsewhere.
 
+;; input/output ports are unbuffered because the port would otherwise
+;; need to be repositioned when going between reading and writing.
+
 (define (make-custom-binary-input/output-port id read! write!
                                               get-position set-position! close)
   (assert (string? id))
   (make-port (string-copy id) #f (cons #f #f) #b11
              write! read! get-position set-position! close #f #f
-             'output (make-bytevector 4096) 0 0 0 #f
-             'block))
+             'output (make-bytevector 1) 0 0 #f
+             'none))
 
 (define (make-custom-textual-input/output-port id read! write!
                                                get-position set-position! close)
   (assert (string? id))
   (make-port (string-copy id) #f (cons #f #f) #b111
              write! read! get-position set-position! close #f #f
-             'output (make-string 512) 0 0 0 #f
-             'block))
+             'output (make-string 1) 0 0 #f
+             'none))
 
 ;;; Simple I/O
 
@@ -1376,7 +1356,7 @@
   (put-char p #\;))
 
 (define (write-symbol name p)
-  ;; TODO: make tables and handle latin-1 ports
+  ;; FIXME: handle latin-1 ports
   (define (char-initial? c)
     (or (char<=? #\a c #\z)
         (char<=? #\A c #\Z)
@@ -1561,7 +1541,7 @@
        (define (info-name x) ($box-ref x 2))
        (define (info-source x) ($box-ref x 3))
        (cond ((info? info)
-              (if (eq? (info-free-length info) 0)
+              (if (eqv? (info-free-length info) 0)
                   (display "#<procedure " p)
                   (display "#<closure " p))
               (if (info-name info)
@@ -1839,12 +1819,12 @@
     (set! *curout* (transcoded-port (standard-output-port) tc))
     (set! *curerr* (transcoded-port (standard-error-port) tc))))
 
-($init-standard-ports (lambda x 0)
+($init-standard-ports (lambda _ 0)
                       (lambda (bv start count)
                         (do ((end (+ start count))
                              (i start (fx+ i 1)))
                             ((fx=? i end) count)
                           ($debug-put-u8 (bytevector-u8-ref bv i))))
-                      (lambda (bv start count) count)
+                      (lambda (_bv _start count) count)
                       (buffer-mode none)
                       (native-eol-style)))
