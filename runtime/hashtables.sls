@@ -372,9 +372,8 @@
                    (vals vals (cdr vals)))
                   ((not (pair? vals)))
                 (hashtable-set! new-ht (caar vals) (cdar vals)))))
-       ;; Temporarily commented out due to some weirdness
-       ;; with (machine-code assembler x86).
-       #;(hashtable-mutable?-set! ht (if mutable? #t #f))
+       (when (not mutable?)
+         (hashtable-mutable?-set! new-ht #f))
        new-ht))))
 
 (define hashtable-clear!
