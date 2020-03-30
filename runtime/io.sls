@@ -217,9 +217,12 @@
                           (finalizer fd))
                         finalizer*)))))
 
-;; XXX: Needs to be reworked
+;;; Port data type
+
 (define-record-type port
-  (fields id transcoder tc-state
+  (sealed #t) (opaque #t)
+  (fields id
+          transcoder tc-state
           ;; Flags bits:
           ;; 0     1 = output port
           ;; 1     1 = input port (combined ports exist)
@@ -228,65 +231,70 @@
           ;; 4     |  eol style (0-7)
           ;; 5     `-
           flags
-          (mutable sink) (mutable source)
+          ;; Hooks
+          (mutable sink)
+          (mutable source)
           (mutable get-positioner)
           (mutable set-positioner)
           (mutable closer)
-          (mutable extractor)
-          (mutable file-descriptor)
+          (mutable extractor)           ;for in-memory output ports
+
+          (mutable file-descriptor)     ;fd or #f
           (mutable direction)           ;last buffer direction
+
           (mutable buffer)
           (mutable buffer-r)
           (mutable buffer-w)
           (mutable buffer-char)
           (mutable buffer-mode))        ;XXX: could be in flags
-  (sealed #t) (opaque #t) #;(nongenerative))
+  )
 
-(define ($port-buffer-mode-set! port mode)
-  ;; It's the caller's responsibility to check that the mode is a
-  ;; valid buffer-mode. The buffer mode can also only be changed
-  ;; once, right after the port has been created.
-  (port-buffer-mode-set! port mode)
-  (case mode
-    ((none)
-     ;; Make the buffer only hold one value. This way there's no
-     ;; need to check if the buffer mode is none every time the port
-     ;; is used.
-     (if (string? (port-buffer port))
-         (port-buffer-set! port (make-string 1 0))
-         (port-buffer-set! port (make-bytevector 1 0))))))
+(define (make-custom-binary-input-port id read! get-position set-position! close)
+  (assert (string? id))
+  (make-port (string-copy id) #f (cons #f #f) #b10
+             #f read! get-position set-position! close #f #f
+             'input (make-bytevector 4096) 0 0 #f
+             'block))
 
-(define (port-ensure-direction! port direction)
-  (let ((current-dir (port-direction port)))
-    (unless (eq? (port-direction port) direction)
-      (case current-dir
-        ((output)
-         (assert (output-port? port))
-         (flush-output-port port))
-        ((input)
-         (assert (input-port? port))
-         ;; Invalidate the input buffer
-         (port-buffer-r-set! port 0)
-         (port-buffer-w-set! port 0)
-         (port-buffer-char-set! port #f)
-         (set-cdr! (port-tc-state port) #f)))
-      (port-direction-set! port direction))))
+(define (make-custom-textual-input-port id read! get-position set-position! close)
+  (assert (string? id))
+  (make-port (string-copy id) #f (cons #f #f) #b110
+             #f read! get-position set-position! close #f #f
+             'input (make-string 512) 0 0 #f
+             'block))
 
-(define (textual-port? p)
-  (and (port? p) (eqv? (fxand (port-flags p) #b100) #b100)))
+(define (make-custom-binary-output-port id write! get-position set-position! close)
+  (assert (string? id))
+  (make-port (string-copy id) #f (cons #f #f) #b01
+             write! #f get-position set-position! close #f #f
+             'output (make-bytevector 4096) 0 0 #f
+             'block))
 
-(define (binary-port? p)
-  (and (port? p) (eqv? (fxand (port-flags p) #b100) 0)))
+(define (make-custom-textual-output-port id write! get-position set-position! close)
+  (assert (string? id))
+  (make-port (string-copy id) #f (cons #f #f) #b101
+             write! #f get-position set-position! close #f #f
+             'output (make-string 4096) 0 0 #f
+             'block))
 
-(define (input-port? p)
-  (and (port? p) (eqv? #b10 (fxand (port-flags p) #b10))))
+;; input/output ports are unbuffered because the port would otherwise
+;; need to be repositioned when going between reading and writing.
 
-(define (output-port? p)
-  (and (port? p) (eqv? #b01 (fxand (port-flags p) #b01))))
+(define (make-custom-binary-input/output-port id read! write!
+                                              get-position set-position! close)
+  (assert (string? id))
+  (make-port (string-copy id) #f (cons #f #f) #b11
+             write! read! get-position set-position! close #f #f
+             'output (make-bytevector 1) 0 0 #f
+             'none))
 
-(define (port-eol-style p)
-  (vector-ref '#(none lf crlf cr nel crnel ls #f)
-              (fxbit-field (port-flags p) 3 6)))
+(define (make-custom-textual-input/output-port id read! write!
+                                               get-position set-position! close)
+  (assert (string? id))
+  (make-port (string-copy id) #f (cons #f #f) #b111
+             write! read! get-position set-position! close #f #f
+             'output (make-string 1) 0 0 #f
+             'none))
 
 (define (transcoded-port p tc)
   (unless (and (binary-port? p) (port-buffer p))
@@ -331,6 +339,38 @@
     (port-buffer-r-set! p 0)
     (port-buffer-w-set! p 0)
     ret))
+
+(define ($port-buffer-mode-set! port mode)
+  ;; It's the caller's responsibility to check that the mode is a
+  ;; valid buffer-mode. The buffer mode can also only be changed
+  ;; once, right after the port has been created.
+  (port-buffer-mode-set! port mode)
+  (case mode
+    ((none)
+     ;; Make the buffer only hold one value. This way there's no
+     ;; need to check if the buffer mode is none every time the port
+     ;; is used.
+     (if (string? (port-buffer port))
+         (port-buffer-set! port (make-string 1 0))
+         (port-buffer-set! port (make-bytevector 1 0))))))
+
+;;; Predicates and general stuff
+
+(define (textual-port? p)
+  (and (port? p) (eqv? (fxand (port-flags p) #b100) #b100)))
+
+(define (binary-port? p)
+  (and (port? p) (eqv? (fxand (port-flags p) #b100) 0)))
+
+(define (input-port? p)
+  (and (port? p) (eqv? #b10 (fxand (port-flags p) #b10))))
+
+(define (output-port? p)
+  (and (port? p) (eqv? #b01 (fxand (port-flags p) #b01))))
+
+(define (port-eol-style p)
+  (vector-ref '#(none lf crlf cr nel crnel ls #f)
+              (fxbit-field (port-flags p) 3 6)))
 
 (define (port-has-port-position? p)
   (and (port-get-positioner p) #t))
@@ -447,58 +487,54 @@
   (assert (string? str))
   (make-custom-textual-input-port "*string*" read! get-position set-position! close))
 
-(define (make-custom-binary-input-port id read! get-position set-position! close)
-  (assert (string? id))
-  (make-port (string-copy id) #f (cons #f #f) #b10
-             #f read! get-position set-position! close #f #f
-             'input (make-bytevector 4096) 0 0 #f
-             'block))
-
-(define (make-custom-textual-input-port id read! get-position set-position! close)
-  (assert (string? id))
-  (make-port (string-copy id) #f (cons #f #f) #b110
-             #f read! get-position set-position! close #f #f
-             'input (make-string 512) 0 0 #f
-             'block))
-
 ;;; Binary input
+
+(define (fill-buffer-u8 p who)
+  ;; Called iff the port input buffer is empty. Ensures that there is
+  ;; at least one byte in the buffer and then returns it.
+  (assert (input-port? p))
+  (let ((b (port-buffer p)))
+    (unless (bytevector? b)
+      (assertion-violation who "The input port is closed" p))
+    ;; FIXME: two fibers might get to here. Block all others until
+    ;; the source returns.
+    (let* ((source (port-source p))
+           (req (bytevector-length b))
+           (bytes (source b 0 req)))
+      (assert (fx<=? 0 bytes req))
+      (cond ((eqv? bytes 0)
+             (eof-object))
+            (else
+             (port-buffer-r-set! p (if (eq? who 'get-u8) 1 0))
+             (port-buffer-w-set! p bytes)
+             (bytevector-u8-ref b 0))))))
 
 (define get-u8
   (case-lambda
-    (() (sys:get-u8 (current-input-port)))
     ((p)
-     (let ((x (sys:lookahead-u8 p)))
-       (cond ((sys:eof-object? x)
-              (sys:eof-object))
-             (else
-              (port-buffer-r-set! p (fx+ (port-buffer-r p) 1))
-              x))))))
-
-(define lookahead-u8
-  (case-lambda
-    (() (sys:lookahead-u8 (current-input-port)))
-    ((p)
-     (assert (input-port? p))
      (port-ensure-direction! p 'input)
      (let ((b (port-buffer p))
            (r (port-buffer-r p))
            (w (port-buffer-w p)))
        (cond ((fx=? r w)
-              ;; Buffer empty, time to call the byte source
-              (unless (bytevector? b)
-                (assertion-violation 'lookahead-u8 "The port is closed" p))
-              (let* ((source (port-source p))
-                     (req (bytevector-length b))
-                     (bytes (source b 0 req)))
-                (assert (fx<=? 0 bytes req))
-                (cond ((eqv? bytes 0)
-                       (eof-object))
-                      (else
-                       (port-buffer-r-set! p 0)
-                       (port-buffer-w-set! p bytes)
-                       (bytevector-u8-ref b 0)))))
+              (fill-buffer-u8 p 'get-u8))
              (else
-              (bytevector-u8-ref b r)))))))
+              (port-buffer-r-set! p (fx+ r 1))
+              (bytevector-u8-ref b r)))))
+    (() (sys:get-u8 (current-input-port)))))
+
+(define lookahead-u8
+  (case-lambda
+    ((p)
+     (port-ensure-direction! p 'input)
+     (let ((b (port-buffer p))
+           (r (port-buffer-r p))
+           (w (port-buffer-w p)))
+       (cond ((fx=? r w)
+              (fill-buffer-u8 p 'lookahead-u8))
+             (else
+              (bytevector-u8-ref b r)))))
+    (() (sys:lookahead-u8 (current-input-port)))))
 
 (define (get-bytevector-n port n)
   ;; TODO: first try to empty the buffer, then use the source
@@ -971,20 +1007,6 @@
       (close-port port)
       ret)))
 
-(define (make-custom-binary-output-port id write! get-position set-position! close)
-  (assert (string? id))
-  (make-port (string-copy id) #f (cons #f #f) #b01
-             write! #f get-position set-position! close #f #f
-             'output (make-bytevector 4096) 0 0 #f
-             'block))
-
-(define (make-custom-textual-output-port id write! get-position set-position! close)
-  (assert (string? id))
-  (make-port (string-copy id) #f (cons #f #f) #b101
-             write! #f get-position set-position! close #f #f
-             'output (make-string 4096) 0 0 #f
-             'block))
-
 ;;; SRFI 6-style string ports
 
 (define (open-output-string)
@@ -1237,24 +1259,20 @@
 
 ;; open-file-input/output-port is defined elsewhere.
 
-;; input/output ports are unbuffered because the port would otherwise
-;; need to be repositioned when going between reading and writing.
-
-(define (make-custom-binary-input/output-port id read! write!
-                                              get-position set-position! close)
-  (assert (string? id))
-  (make-port (string-copy id) #f (cons #f #f) #b11
-             write! read! get-position set-position! close #f #f
-             'output (make-bytevector 1) 0 0 #f
-             'none))
-
-(define (make-custom-textual-input/output-port id read! write!
-                                               get-position set-position! close)
-  (assert (string? id))
-  (make-port (string-copy id) #f (cons #f #f) #b111
-             write! read! get-position set-position! close #f #f
-             'output (make-string 1) 0 0 #f
-             'none))
+(define (port-ensure-direction! port direction)
+  (unless (eq? (port-direction port) direction)
+    (case (port-direction port)
+      ((output)
+       (assert (output-port? port))
+       (flush-output-port port))
+      ((input)
+       (assert (input-port? port))
+       ;; Invalidate the input buffer
+       (port-buffer-r-set! port 0)
+       (port-buffer-w-set! port 0)
+       (port-buffer-char-set! port #f)
+       (set-cdr! (port-tc-state port) #f)))
+    (port-direction-set! port direction)))
 
 ;;; Simple I/O
 
