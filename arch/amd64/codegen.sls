@@ -1752,12 +1752,16 @@
          (((or 'bytevector-s16-ref 'bytevector-s32-ref
                'bytevector-u16-ref 'bytevector-u32-ref)
            bv idx (? (lambda (x)
-                       (constant? x)
-                       (memq (constant-value x) '(little big)))
+                       (and (constant? x)
+                            (memq (constant-value x) '(little big))))
                      endian))
           ;; Known endianness.
           (cg-bv-known-ref name bv idx (constant-value endian) ctxt env))
-         ((_ bv idx)
+         (((or 'bytevector-s8-ref 'bytevector-u8-ref
+               'bytevector-s16-native-ref 'bytevector-u16-native-ref
+               'bytevector-s32-native-ref 'bytevector-u32-native-ref
+               'bytevector-ieee-single-native-ref)
+           bv idx)
           (cg-bv-known-ref name bv idx (endianness little) ctxt env))
          (_
           (cg-primcall-proc name operand* ctxt env tail?))))
