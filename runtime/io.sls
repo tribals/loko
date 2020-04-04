@@ -462,12 +462,11 @@
     ((bv tc)
      (define pos 0)
      (define (read! buf start count)
-       (let ((bv bv))
-         (let ((n (fxmin (fx- (bytevector-length bv) pos)
-                         count)))
-           (bytevector-copy! bv pos buf start n)
-           (set! pos (fx+ n pos))
-           n)))
+       (let ((n (fxmin (fx- (bytevector-length bv) pos)
+                       count)))
+         (bytevector-copy! bv pos buf start n)
+         (set! pos (fx+ n pos))
+         n))
      (define (get-position) pos)
      (define (set-position! new-pos) (set! pos new-pos))
      (define (close)
@@ -548,53 +547,79 @@
               (bytevector-u8-ref b r)))))
     (() (sys:lookahead-u8 (current-input-port)))))
 
-(define (get-bytevector-n port n)
-  ;; TODO: first try to empty the buffer, then use the source
-  ;; directly.
+(define (bytevector-shrink! src n)
+  ;; TODO: do this without copying
+  (if (fx=? n (bytevector-length src))
+      src
+      (let ((dst (make-bytevector n)))
+        (bytevector-copy! src 0 dst 0 n)
+        dst)))
+
+(define (get-bytevector-n p n)
   (unless (fx>=? n 0)
     (assertion-violation 'get-bytevector-n
-                         "Expected a non-negative count" port n))
-  (let ((buf (make-bytevector n)))
-    (let lp ((i 0))
-      (if (fx=? n i)
-          buf
-          (let ((b (sys:get-u8 port)))
-            (cond
-              ((sys:eof-object? b)
-               (if (eqv? i 0)
-                   (eof-object)
-                   (let ((ret (make-bytevector i)))
-                     (bytevector-copy! buf 0 ret 0 i)
-                     ret)))
-              (else
-               (bytevector-u8-set! buf i b)
-               (lp (fx+ i 1)))))))))
+                         "Expected a non-negative count" p n))
+  (assert (input-port? p))
+  (port-ensure-direction! p 'input)
+  (let ((buf (port-buffer p))
+        (r (port-buffer-r p))
+        (w (port-buffer-w p)))
+    (cond
+      ((eqv? n 0) #vu8())
+      ((and (eqv? r 0) (fx=? w n))      ;steal the whole buffer
+       (port-buffer-set! p (make-bytevector (bytevector-length buf)))
+       (port-buffer-r-set! p w)
+       buf)
+      (else
+       (let ((i (fxmin n (fx- w r)))
+             (dst (make-bytevector n)))
+         ;; Take as much as possible from the port buffer
+         (bytevector-copy! buf r dst 0 i)
+         (port-buffer-r-set! p (fx+ r i))
+         ;; Use the source directly until eof or the buffer is filled
+         (let ((source (port-source p)))
+           (let lp ((i i) (remaining (fx- n i)))
+             (if (eqv? remaining 0)
+                 (if (eqv? i 0) (eof-object) dst)
+                 (let ((bytes (source dst i remaining)))
+                   (if (eqv? bytes 0)   ;early eof
+                       (if (eqv? i 0)
+                           (eof-object)
+                           (bytevector-shrink! dst i))
+                       (lp (fx+ i bytes) (fx- remaining bytes))))))))))))
 
-(define (get-bytevector-n! port buf start count)
-  (unless (and (fixnum? start) (not (fxnegative? start))
-               (fixnum? count) (not (fxnegative? count)))
+(define (get-bytevector-n! p dst start n)
+  (unless (and (fixnum? n) (not (fxnegative? n))
+               (fixnum? n) (not (fxnegative? n)))
     (assertion-violation 'get-bytevector-n!
                          "Expected an exact, non-negative start and count"
-                         port buf start count))
-  (port-ensure-direction! port 'input)
-  (let ((end (fx+ start count)))
-    (unless (fx>=? (bytevector-length buf) end)
-      (assertion-violation 'get-bytevector-n!
-                           "Expected a bytevector that is at least start+count long"
-                           port buf start count))
-    (let lp ((i start))
-      (if (fx=? i end)
-          count
-          (let ((b (sys:get-u8 port)))
-            (cond
-              ((eof-object? b)
-               (let ((consumed (fx- i start)))
-                 (if (eqv? consumed 0)
-                     (eof-object)
-                     consumed)))
-              (else
-               (bytevector-u8-set! buf i b)
-               (lp (fx+ i 1)))))))))
+                         p dst start n))
+  (port-ensure-direction! p 'input)
+  (let ((buf (port-buffer p))
+        (r (port-buffer-r p))
+        (w (port-buffer-w p)))
+    (cond
+      ((eqv? n 0) 0)
+      ((and (eqv? r 0) (fx=? w n))      ;steal the whole buffer
+       (port-buffer-set! p (make-bytevector (bytevector-length buf)))
+       (port-buffer-r-set! p w)
+       buf)
+      (else
+       (let ((i (fxmin n (fx- w r))))
+         ;; Take as much as possible from the port buffer
+         (bytevector-copy! buf r dst start i)
+         (port-buffer-r-set! p (fx+ r i))
+         ;; Use the source directly until eof or the buffer is filled
+         (let ((source (port-source p)))
+           (let lp ((i (fx+ start i)) (remaining (fx- n i)))
+             (if (eqv? remaining 0)
+                 (if (eqv? i 0) (eof-object) (fx- i start))
+                 (let ((bytes (source dst i remaining)))
+                   (if (eqv? bytes 0)   ;early eof
+                       (if (eqv? i 0)
+                           (eof-object)
+                           (fx- i start))
+                       (lp (fx+ i bytes) (fx- remaining bytes))))))))))))
 
 (define (get-bytevector-some p)
   (unless (input-port-open? p)
@@ -607,17 +632,15 @@
         (buf (port-buffer p)))
     (cond ((fx=? r w)
            (eof-object))
-          ((and (eqv? r 0) (fx=? w (bytevector-length buf)))
+          ((eqv? r 0)
            (port-buffer-set! p (make-bytevector (bytevector-length buf)))
            (port-buffer-r-set! p w)
-           buf)
-          #;
-          ((eqv? r 0) (bytevector-shorten! buf w))
+           (bytevector-shrink! buf w))
           (else
            (let* ((n (fx- w r))
                   (bv (make-bytevector n)))
              (bytevector-copy! buf r bv 0 n)
-             (port-buffer-r-set! p n)
+             (port-buffer-r-set! p w)
              bv)))))
 
 (define (get-bytevector-all ip)
