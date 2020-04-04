@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -707,102 +707,10 @@
        ret))))
 
 (define (utf8->string x)
-  (call-with-string-output-port
-    (lambda (p)
-      (define ref bytevector-u8-ref)
-      (define fxasl fxarithmetic-shift-left)
-      (define (put c)
-        ;; (display "PUT: #\\x")
-        ;; (display (number->string (char->integer c) 16))
-        ;; (newline)
-        (put-char p c))
-      (define (valid? b) (fx=? (fxand b #b11000000) #b10000000))
-      (let lp ((i 0))
-        (unless (fx=? i (bytevector-length x))
-          (let ((b (bytevector-u8-ref x i)))
-            ;; TODO: the length can be decoded like a prefix code,
-            ;; might be faster.
-            (cond ((fx<? b #x80) ;;(fx=? (fxand b #b10000000) #b00000000)
-                   ;; One byte
-                   (put (integer->char b))
-                   (lp (fx+ i 1)))
-                  ((fx=? (fxand b #b11100000) #b11000000)
-                   ;; Two bytes
-                   (cond ((fx<? (fx+ i 1) (bytevector-length x))
-                          (let* ((b2 (ref x (fx+ i 1)))
-                                 (v (fxior (fxasl (fxand #b00011111 b) 6)
-                                           (fxand #b00111111 b2))))
-                            (cond ((or (fx<? v #x80)
-                                       (not (valid? b2)))
-                                   (put #\xFFFD)
-                                   (cond ((valid? b2)
-                                          (lp (fx+ i 2)))
-                                         (else
-                                          (lp (fx+ i 1)))))
-                                  (else
-                                   (put (integer->char v))
-                                   (lp (fx+ i 2))))))
-                         (else        ;premature end of input
-                          (put #\xFFFD)
-                          (lp (fx+ i 1)))))
-                  ((fx=? (fxand b #b11110000) #b11100000)
-                   ;; Three bytes
-                   (cond ((fx<? (fx+ i 2) (bytevector-length x))
-                          (let* ((b2 (ref x (fx+ i 1)))
-                                 (b3 (ref x (fx+ i 2)))
-                                 (v (fxior (fxasl (fxand #b00001111 b) 12)
-                                           (fxasl (fxand #b00111111 b2) 6)
-                                           (fxand #b00111111 b3))))
-                            (cond ((or (fx<? v #x800)
-                                       ;; The forbidden surrogate pairs
-                                       (fx<=? #xD800 v #xDFFF)
-                                       (not (valid? b2)) (not (valid? b3)))
-                                   (put #\xFFFD)
-                                   (cond ((and (valid? b2) (valid? b3))
-                                          (lp (fx+ i 3)))
-                                         ((valid? b2)
-                                          (lp (fx+ i 2)))
-                                         (else
-                                          (lp (fx+ i 1)))))
-                                  (else
-                                   (put (integer->char v))
-                                   (lp (fx+ i 3))))))
-                         (else
-                          (put #\xFFFD)
-                          (lp (fx+ i 1)))))
-                  ((fx=? (fxand b #b11111000) #b11110000)
-                   ;; Four bytes
-                   (cond ((fx<? (fx+ i 3) (bytevector-length x))
-                          (let* ((b2 (ref x (fx+ i 1)))
-                                 (b3 (ref x (fx+ i 2)))
-                                 (b4 (ref x (fx+ i 3)))
-                                 (v (fxior (fxasl (fxand #b00000111 b) 18)
-                                           (fxasl (fxand #b00111111 b2) 12)
-                                           (fxasl (fxand #b00111111 b3) 6)
-                                           (fxand #b00111111 b4))))
-                            (cond ((or (fx<? v #x10000) (fx>? v #x10FFFF)
-                                       (not (valid? b2))
-                                       (not (valid? b3))
-                                       (not (valid? b4)))
-                                   (put #\xFFFD)
-                                   (cond ((and (valid? b2) (valid? b3) (valid? b4))
-                                          (lp (fx+ i 4)))
-                                         ((and (valid? b2) (valid? b3))
-                                          (lp (fx+ i 3)))
-                                         ((valid? b2)
-                                          (lp (fx+ i 2)))
-                                         (else
-                                          (lp (fx+ i 1)))))
-                                  (else
-                                   (put (integer->char v))
-                                   (lp (fx+ i 4))))))
-                         (else
-                          (put #\xFFFD)
-                          (lp (fx+ i 1)))))
-                  (else
-                   ;; Invalid byte
-                   (put #\xFFFD)
-                   (lp (fx+ i 1))))))))))
+  ;; XXX: assumes the native transcoder uses: utf-8-codec, none, replace
+  (let ((str (get-string-all (transcoded-port (open-bytevector-input-port x)
+                                              (native-transcoder)))))
+    (if (eof-object? str) "" str)))
 
 (define utf16->string
   (case-lambda

@@ -131,6 +131,7 @@
     (only (rnrs mutable-strings) string-set!)
     (rnrs mutable-pairs)
     (prefix (rnrs io ports) sys:)
+    (loko runtime io-tc)
     (only (loko runtime arithmetic) $display-number)
     (only (loko runtime symbols) $gensym-generate-names!)
     (only (loko runtime records) record-writer)
@@ -163,7 +164,7 @@
 
 (define-record-type transcoder
   (fields codec eol-style error-handling-mode)
-  (sealed #t) (opaque #t) #;(nongenerative)
+  (sealed #t) (opaque #f) #;(nongenerative)
   (protocol
    (lambda (p)
      (define make-transcoder
@@ -219,18 +220,22 @@
 
 ;;; Port data type
 
+(define BUFFER-MODE-MASK  #b11000)
+(define BUFFER-MODE-NONE  #b00000)
+(define BUFFER-MODE-LINE  #b01000)
+(define BUFFER-MODE-BLOCK #b10000)
+
 (define-record-type port
   (sealed #t) (opaque #t)
   (fields id
-          transcoder tc-state
           ;; Flags bits:
           ;; 0     1 = output port
           ;; 1     1 = input port (combined ports exist)
           ;; 2     1 = textual, 0 = binary
-          ;; 3     .-
-          ;; 4     |  eol style (0-7)
-          ;; 5     `-
-          flags
+          ;; 3     \
+          ;; 4     /  0=none, 1=line, 2=block
+          (mutable flags)
+
           ;; Hooks
           (mutable sink)
           (mutable source)
@@ -241,93 +246,97 @@
 
           (mutable file-descriptor)     ;fd or #f
           (mutable direction)           ;last buffer direction
+          transcoder
 
+          ;; FIXME: These should be first
           (mutable buffer)
           (mutable buffer-r)
-          (mutable buffer-w)
-          (mutable buffer-char)
-          (mutable buffer-mode))        ;XXX: could be in flags
-  )
+          (mutable buffer-w)))
+
+(define (port-buffer-mode p)
+  (let ((mode (fxand BUFFER-MODE-MASK (port-flags p))))
+    (cond ((eqv? mode BUFFER-MODE-NONE) 'none)
+          ((eqv? mode BUFFER-MODE-LINE) 'line)
+          (else 'block))))
+
+(define ($port-buffer-mode-set! port mode)
+  ;; It's the caller's responsibility to check that the mode is a
+  ;; valid buffer-mode. The buffer mode can also only be changed once,
+  ;; right after the port has been created.
+  (port-flags-set! port (fxior (case mode
+                                 ((none) BUFFER-MODE-NONE)
+                                 ((line) BUFFER-MODE-LINE)
+                                 (else BUFFER-MODE-BLOCK))
+                               (fxand (fxnot BUFFER-MODE-MASK)
+                                      (port-flags port))))
+  (when (eq? mode 'none)
+    ;; Make the buffer only hold one value. This way there's no need
+    ;; to check if the buffer mode is none every time the port is
+    ;; used.
+    (if (string? (port-buffer port))
+        (port-buffer-set! port (make-string 1))
+        (port-buffer-set! port (make-bytevector 1)))))
 
 (define (make-custom-binary-input-port id read! get-position set-position! close)
   (assert (string? id))
-  (make-port (string-copy id) #f (cons #f #f) #b10
+  (make-port id (fxior #b10 BUFFER-MODE-BLOCK)
              #f read! get-position set-position! close #f #f
-             'input (make-bytevector 4096) 0 0 #f
-             'block))
+             'input #f (make-bytevector 4096) 0 0))
 
 (define (make-custom-textual-input-port id read! get-position set-position! close)
   (assert (string? id))
-  (make-port (string-copy id) #f (cons #f #f) #b110
+  (make-port id (fxior #b110 BUFFER-MODE-BLOCK)
              #f read! get-position set-position! close #f #f
-             'input (make-string 512) 0 0 #f
-             'block))
+             'input #f (make-string 512) 0 0))
 
 (define (make-custom-binary-output-port id write! get-position set-position! close)
   (assert (string? id))
-  (make-port (string-copy id) #f (cons #f #f) #b01
+  (make-port id (fxior #b01 BUFFER-MODE-BLOCK)
              write! #f get-position set-position! close #f #f
-             'output (make-bytevector 4096) 0 0 #f
-             'block))
+             'output #f (make-bytevector 4096) 0 0))
 
 (define (make-custom-textual-output-port id write! get-position set-position! close)
   (assert (string? id))
-  (make-port (string-copy id) #f (cons #f #f) #b101
+  (make-port id (fxior #b101 BUFFER-MODE-BLOCK)
              write! #f get-position set-position! close #f #f
-             'output (make-string 4096) 0 0 #f
-             'block))
+             'output #f (make-string 512) 0 0))
 
 ;; input/output ports are unbuffered because the port would otherwise
 ;; need to be repositioned when going between reading and writing.
+;; FIXME: just use separate read/write buffer capacities
 
 (define (make-custom-binary-input/output-port id read! write!
                                               get-position set-position! close)
   (assert (string? id))
-  (make-port (string-copy id) #f (cons #f #f) #b11
+  (make-port id (fxior #b11 BUFFER-MODE-NONE)
              write! read! get-position set-position! close #f #f
-             'output (make-bytevector 1) 0 0 #f
-             'none))
+             'output #f (make-bytevector 1) 0 0))
 
 (define (make-custom-textual-input/output-port id read! write!
                                                get-position set-position! close)
   (assert (string? id))
-  (make-port (string-copy id) #f (cons #f #f) #b111
+  (make-port id (fxior #b111 BUFFER-MODE-NONE)
              write! read! get-position set-position! close #f #f
-             'output (make-string 1) 0 0 #f
-             'none))
+             'output #f (make-string 1) 0 0))
 
-(define (transcoded-port p tc)
-  (unless (and (binary-port? p) (port-buffer p))
-    (assertion-violation 'transcoded-port
-                         "Expected an open binary port as the first argument" p tc))
-  (unless (transcoder? tc)
-    (assertion-violation 'transcoded-port
-                         "Expected a transcoder as the second argument" p tc))
-  (let* ((eol-flags (case (transcoder-eol-style tc)
-                      ((none) 0)
-                      ((lf) 1)
-                      ((crlf) 2)
-                      ((cr) 3)
-                      ((nel) 4)
-                      ((crnel) 5)
-                      ((ls) 6)
-                      (else 0)))
-         (ret (make-port (port-id p) tc (cons #f #f)
-                         (fxior #b100
-                                (fxarithmetic-shift-left eol-flags 3)
-                                (port-flags p))
+;; Make a new port object that mirrors exactly the original port. The
+;; original port is closed. Used by transcoded-port: "transcoded-port
+;; closes binary-port in a special way…".
+;; FIXME: investigate if this is really needed
+(define (clone/close-port p tc)
+  (let* ((ret (make-port (port-id p)
+                         (port-flags p)
                          (port-sink p) (port-source p)
                          (port-get-positioner p)
                          (port-set-positioner p)
                          (port-closer p)
-                         #f
+                         (port-extractor p)
                          (port-file-descriptor p)
                          (port-direction p)
+                         tc
                          (port-buffer p)
                          (port-buffer-r p)
-                         (port-buffer-w p)
-                         (port-buffer-char p)
-                         (port-buffer-mode p))))
+                         (port-buffer-w p))))
     (port-sink-set! p #f)
     (port-source-set! p #f)
     (port-get-positioner-set! p #f)
@@ -340,19 +349,18 @@
     (port-buffer-w-set! p 0)
     ret))
 
-(define ($port-buffer-mode-set! port mode)
-  ;; It's the caller's responsibility to check that the mode is a
-  ;; valid buffer-mode. The buffer mode can also only be changed
-  ;; once, right after the port has been created.
-  (port-buffer-mode-set! port mode)
-  (case mode
-    ((none)
-     ;; Make the buffer only hold one value. This way there's no
-     ;; need to check if the buffer mode is none every time the port
-     ;; is used.
-     (if (string? (port-buffer port))
-         (port-buffer-set! port (make-string 1 0))
-         (port-buffer-set! port (make-bytevector 1 0))))))
+(define (transcoded-port binp tc)
+  (unless (and (binary-port? binp) (port-buffer binp))
+    (assertion-violation 'transcoded-port
+                         "Expected an open binary port as the first argument" binp tc))
+  (unless (transcoder? tc)
+    (assertion-violation 'transcoded-port
+                         "Expected a transcoder as the second argument" binp tc))
+  (let* ((id (port-id binp))
+         (binp (clone/close-port binp tc)))
+    (let ((p (transcode-port id binp tc)))
+      ($port-buffer-mode-set! p (port-buffer-mode binp))
+      p)))
 
 ;;; Predicates and general stuff
 
@@ -368,9 +376,11 @@
 (define (output-port? p)
   (and (port? p) (eqv? #b01 (fxand (port-flags p) #b01))))
 
-(define (port-eol-style p)
-  (vector-ref '#(none lf crlf cr nel crnel ls #f)
-              (fxbit-field (port-flags p) 3 6)))
+(define (input-port-open? p)
+  (and (port-source p) #t))
+
+(define (output-port-open? p)
+  (and (port-sink p) #t))
 
 (define (port-has-port-position? p)
   (and (port-get-positioner p) #t))
@@ -462,6 +472,8 @@
      (define (set-position! new-pos) (set! pos new-pos))
      (define (close)
        (set! bv 'closed))
+     ;; FIXME: should not need to copy the bv. it's for the position
+     ;; stuff to work.
      (assert (bytevector? bv))
      (let ((p (make-custom-binary-input-port
                "*bytevector*" read! get-position set-position! close)))
@@ -573,7 +585,7 @@
     (let lp ((i start))
       (if (fx=? i end)
           count
-          (let ((b (get-u8 port)))
+          (let ((b (sys:get-u8 port)))
             (cond
               ((eof-object? b)
                (let ((consumed (fx- i start)))
@@ -585,43 +597,28 @@
                (lp (fx+ i 1)))))))))
 
 (define (get-bytevector-some p)
-  (if (port-eof? p)
-      (eof-object)
-      (call-with-bytevector-output-port
-        (lambda (out)
-          (port-ensure-direction! p 'input)
-          (let ((b (port-buffer p))
-                (r (port-buffer-r p))
-                (w (port-buffer-w p)))
-            (cond ((fx=? r w)
-                   ;; Buffer empty, time to call the byte source
-                   (unless (bytevector? b)
-                     (assertion-violation 'get-bytevector-some
-                                          "The port is closed" p))
-                   (let* ((source (port-source p))
-                          (req (bytevector-length b))
-                          (bytes (source b 0 req)))
-                     (assert (fx<=? 0 bytes req))
-                     (cond ((eqv? bytes 0)
-                            (error 'get-bytevector-some
-                                   "The port was unexpectedly closed" p))
-                           (else
-                            (port-buffer-r-set! p 0)
-                            (port-buffer-w-set! p bytes)
-                            (bytevector-u8-ref b 0)
-                            ;; TODO: Here it would be great to just
-                            ;; shorten the length of the buffer and
-                            ;; return it immediately.
-                            (do ((r 0 (fx+ r 1)))
-                                ((fx=? r w)
-                                 (port-buffer-r-set! p w))
-                              (put-u8 out r))))))
-                  (else
-                   ;; Return everything we have buffered.
-                   (do ((r r (fx+ r 1)))
-                       ((fx=? r w)
-                        (port-buffer-r-set! p w))
-                     (put-u8 out (bytevector-u8-ref b r))))))))))
+  (unless (input-port-open? p)
+    (assertion-violation 'get-bytevector-some "The port is closed" p))
+  (port-ensure-direction! p 'input)
+  (when (fx=? (port-buffer-r p) (port-buffer-w p))
+    (fill-buffer-u8 p 'get-bytevector-some))
+  (let ((r (port-buffer-r p))
+        (w (port-buffer-w p))
+        (buf (port-buffer p)))
+    (cond ((fx=? r w)
+           (eof-object))
+          ((and (eqv? r 0) (fx=? w (bytevector-length buf)))
+           (port-buffer-set! p (make-bytevector (bytevector-length buf)))
+           (port-buffer-r-set! p w)
+           buf)
+          #;
+          ((eqv? r 0) (bytevector-shorten! buf w))
+          (else
+           (let* ((n (fx- w r))
+                  (bv (make-bytevector n)))
+             (bytevector-copy! buf r bv 0 n)
+             (port-buffer-r-set! p n)
+             bv)))))
 
 (define (get-bytevector-all ip)
   (let ((datum (get-bytevector-n ip 4096)))
@@ -637,177 +634,52 @@
 
 ;;; Textual input
 
-(define (get-char p)
-  (unless (and (input-port? p) (textual-port? p))
-    (assertion-violation 'get-char "Expected an open textual input port" p))
-  (let ((c (lookahead-char p)))
-    (port-buffer-char-set! p #f)
-    c))
-
-(define (error-decoding p message)
-  (raise
-    (condition
-     (make-who-condition 'put-char)
-     (make-i/o-decoding-error p)
-     (make-message-condition message)
-     (make-irritants-condition (list p)))))
-
-(define (%read-utf8 n i lower-limit p)
-  (let lp ((n n) (i i))
-    (if (eqv? i 0)
-        (if (or (fx<? n lower-limit)
-                (fx<=? #xD800 n #xDFFF)
-                (fx>? n #x10FFFF))
-            'invalid
-            (integer->char n))
-        (let ((b (lookahead-u8 p)))
-          (cond ((and (fixnum? b)
-                      (eqv? (fxand b #b11000000) #b10000000))
-                 ;; Found a valid UTF-8 byte
-                 (get-u8 p)
-                 (lp (fxior (fxarithmetic-shift-left n 6)
-                            (fxand b #b111111))
-                     (fx- i 1)))
-                (else 'invalid))))))
-
-(define (lookahead-char p)
-  (define tc (port-transcoder p))
-  (unless (and (input-port? p) (textual-port? p))
-    (assertion-violation 'lookahead-char "Expected an open textual input port" p))
-  (port-ensure-direction! p 'input)
-  (cond
-    ((port-buffer-char p))
-    ((cdr (port-tc-state p)) =>
-     (lambda (ch)
-       (set-cdr! (port-tc-state p) #f)
-       (port-buffer-char-set! p ch)
-       ch))
-    (tc
-     (let ((c (case (transcoder-codec tc)
-                ((utf-8-codec)
-                 (let ((b (get-u8 p)))
-                   (cond
-                     ((eof-object? b) b)
-                     ((fx<? b #x80)
-                      (integer->char b))
-                     ((eqv? (fxand b #b11100000) #b11000000)
-                      (%read-utf8 (fxand b #b00011111) 1 #x80 p))
-                     ((eqv? (fxand b #b11110000) #b11100000)
-                      (%read-utf8 (fxand b #b00001111) 2 #x800 p))
-                     ((eqv? (fxand b #b11111000) #b11110000)
-                      (%read-utf8 (fxand b #b00000111) 3 #x10000 p))
-                     (else 'invalid))))
-                ((latin-1-codec)
-                 (let ((u8 (get-u8 p)))
-                   (if (eof-object? u8)
-                       (eof-object)
-                       (integer->char u8))))
-                ((utf-16-codec)
-                 (let lp ()
-                   (let ((b0 (get-u8 p)) (b1 (get-u8 p))
-                         (endian (car (port-tc-state p))))
-                     (cond
-                       ((eof-object? b0) (eof-object))
-                       ((eof-object? b1) 'invalid)
-                       (else
-                        (let* ((endian (or endian
-                                           (cond ((and (eqv? b0 #xff) (eqv? b1 #xfe))
-                                                  (set-car! (port-tc-state p) 'little)
-                                                  'bom)
-                                                 ((and (eqv? b0 #xfe) (eqv? b1 #xff))
-                                                  (set-car! (port-tc-state p) 'big)
-                                                  'bom)
-                                                 (else ;RFC 2718
-                                                  (set-car! (port-tc-state p) 'big)
-                                                  'big))))
-                               (w0 (case endian
-                                     ((big)
-                                      (fxior (fxarithmetic-shift-left b0 8) b1))
-                                     ((little)
-                                      (fxior (fxarithmetic-shift-left b1 8) b0))
-                                     (else 'bom))))
-                          (cond
-                            ((eq? w0 'bom) ;ignore the BOM
-                             (lp))
-                            ((fx<=? #xD800 w0 #xDFFF)
-                             (let ((b2 (get-u8 p)) (b3 (get-u8 p)))
-                               (cond
-                                 ((or (eof-object? b2) (eof-object? b3))
-                                  'invalid)
-                                 (else
-                                  (let ((w1 (if (eq? endian 'big)
-                                                (fxior (fxarithmetic-shift-left b2 8) b3)
-                                                (fxior (fxarithmetic-shift-left b3 8) b2))))
-                                    (if (fx<=? #xD800 w1 #xDFFF)
-                                        (let ((w (fx+ (fxior (fxarithmetic-shift-left
-                                                              (fx- w0 #xD800) 10)
-                                                             (fxbit-field (fx- w1 #xDC00) 0 10))
-                                                      #x10000)))
-                                          (if (fx>? w #x10FFFF)
-                                              'invalid
-                                              (integer->char w)))
-                                        'invalid))))))
-                            (else
-                             (integer->char w0)))))))))
-                (else
-                 (error 'lookahead-char "Unimplemented input codec"
-                        (transcoder-codec tc))))))
-       (case c
-         ((invalid)
-          (cond
-            ((eq? (transcoder-error-handling-mode tc) 'raise)
-             (error-decoding p "Invalid UTF-8 sequence"))
-            ((eq? (transcoder-error-handling-mode tc) 'ignore)
-             (lookahead-char p))
-            (else #\xFFFD)))
-         (else
-          (case (transcoder-eol-style tc)
-            ((none)
-             (port-buffer-char-set! p c)
-             c)
+(define (fill-buffer-char p who)
+  ;; Called iff the port input buffer is empty. Ensures that there is
+  ;; at least one byte in the buffer and then returns it.
+  (assert (input-port? p))
+  (let ((b (port-buffer p)))
+    (unless (string? b)
+      (assertion-violation who "The input port is closed" p))
+    ;; FIXME: two fibers might get to here. Block all others until
+    ;; the source returns.
+    (let* ((source (port-source p))
+           (req (string-length b))
+           (bytes (source b 0 req)))
+      (assert (fx<=? 0 bytes req))
+      (cond ((eqv? bytes 0)
+             (eof-object))
             (else
-             (cond ((or (eqv? c #\x0085) (eqv? c #\x2028))
-                    (port-buffer-char-set! p #\linefeed)
-                    #\linefeed)
-                   ((eqv? c #\return)
-                    (let ((peek-ch (lookahead-char p)))
-                      (unless (or (eqv? peek-ch #\linefeed)
-                                  (eqv? peek-ch #\x0085)
-                                  (eof-object? peek-ch))
-                        ;; Ooops, it was just one #\return. Put the
-                        ;; peeked char in the cdr of the tc-state, so
-                        ;; that the next read operation will return it.
-                        (set-cdr! (port-tc-state p) peek-ch))
-                      (port-buffer-char-set! p #\linefeed)
-                      #\linefeed))
-                   (else
-                    (port-buffer-char-set! p c)
-                    c))))))))
-    ((string? (port-buffer p))
+             (port-buffer-r-set! p (if (eq? who 'get-char) 1 0))
+             (port-buffer-w-set! p bytes)
+             (string-ref b 0))))))
+
+(define get-char
+  (case-lambda
+    ((p)
+     (port-ensure-direction! p 'input)
      (let ((b (port-buffer p))
            (r (port-buffer-r p))
            (w (port-buffer-w p)))
        (cond ((fx=? r w)
-              (let* ((source (port-source p))
-                     (req (string-length b))
-                     (chars (source b 0 req)))
-                (assert (fx<=? 0 chars req))
-                (cond ((eqv? chars 0)
-                       (eof-object))
-                      (else
-                       (port-buffer-r-set! p 1)
-                       (port-buffer-w-set! p chars)
-                       (let ((c (string-ref b 0)))
-                         (port-buffer-char-set! p c)
-                         c)))))
+              (fill-buffer-char p 'get-char))
              (else
-              (let ((c (string-ref b r)))
-                (port-buffer-r-set! p (fx+ r 1))
-                (port-buffer-char-set! p c)
-                c)))))
-    (else
-     ;; XXX: can report bad &who
-     (assertion-violation 'lookahead-char "The port is closed" p))))
+              (port-buffer-r-set! p (fx+ r 1))
+              (string-ref b r)))))
+    (() (sys:get-char (current-input-port)))))
+
+(define lookahead-char
+  (case-lambda
+    ((p)
+     (port-ensure-direction! p 'input)
+     (let ((b (port-buffer p))
+           (r (port-buffer-r p))
+           (w (port-buffer-w p)))
+       (cond ((fx=? r w)
+              (fill-buffer-char p 'lookahead-char))
+             (else
+              (string-ref b r)))))
+    (() (sys:lookahead-char (current-input-port)))))
 
 (define (get-string-n port n)
   (let ((buf (make-string n)))
@@ -953,6 +825,7 @@
     ((proc transcoder)
      (let-values (((port extractor) (open-bytevector-output-port transcoder)))
        (proc port)
+       (flush-output-port port)
        (let ((ret (extractor)))
          (close-port port)
          ret)))))
@@ -1037,7 +910,7 @@
              (when (fx=? w* (bytevector-length b))
                (flush-output-port p)))))
         (else
-         (error 'put-u8 "Not an output port" p u8))))
+         (assertion-violation 'put-u8 "Expected an output port" p u8))))
 
 (define put-bytevector
   (case-lambda
@@ -1095,148 +968,27 @@
 
 ;;; Textual output
 
-(define (%put-utf8 p c)
-  (define length-code #vu8(#x00 #x00 #xC0 #xE0 #xF0))
-  (let ((i (char->integer c)))
-    (define-syntax put              ;force inlining
-      (lambda (x)
-        (syntax-case x ()
-          ((put len)
-           #'(when (fx>=? len 1)
-               (put-u8 p (fxior (fxarithmetic-shift-right i (fx* 6 (fx- len 1)))
-                                (bytevector-u8-ref length-code len)))
-               (when (fx>=? len 2)
-                 (put-u8 p (fxand (fxior (fxarithmetic-shift-right i (fx* 6 (fx- len 2)))
-                                         #x80)
-                                  #xBF))
-                 (when (fx>=? len 3)
-                   (put-u8 p (fxand (fxior (fxarithmetic-shift-right i (fx* 6 (fx- len 3)))
-                                           #x80)
-                                    #xBF))
-                   (when (fx>=? len 4)
-                     (put-u8 p (fxand (fxior i #x80) #xBF))))))))))
-    (cond ((fx<? i #x80) (put-u8 p i))
-          ((fx<? i #x800) (put 2))
-          ((fx<? i #x10000) (put 3))
-          (else (put 4)))))
-
 (define (put-char p c)
-  ;; XXX: This should likely be reworked to do the UTF-8 encoding
-  ;; later, so that it can be inlined.
-  (define tc (port-transcoder p))
-  (assert (and (output-port? p) (textual-port? p)))
   (unless (char? c)
     (assertion-violation 'put-char "Expected a character" p c))
-  (port-ensure-direction! p 'output)
-  (cond (tc
-         (case (transcoder-codec tc)
-           ((utf-8-codec)
-            (cond ((eqv? c #\linefeed)
-                   (case (port-eol-style p)
-                     ((none lf)
-                      (%put-utf8 p #\linefeed))
-                     ((crlf)
-                      (%put-utf8 p #\return)
-                      (%put-utf8 p #\linefeed))
-                     ((cr)
-                      (%put-utf8 p #\return))
-                     ((nel)
-                      (%put-utf8 p #\x0085))
-                     ((crnel)
-                      (%put-utf8 p #\return)
-                      (%put-utf8 p #\x0085))
-                     ((ls)
-                      (%put-utf8 p #\x2028))
-                     (else (if #f #f)))
-                   (when (eq? (port-buffer-mode p) 'line)
-                     (flush-output-port p)))
-                  (else
-                   (%put-utf8 p c))))
-           ((latin-1-codec)
-            (cond ((eqv? c #\linefeed)
-                   (case (port-eol-style p)
-                     ((none lf)
-                      (put-u8 p (char->integer #\linefeed)))
-                     ((crlf)
-                      (put-u8 p (char->integer #\return))
-                      (put-u8 p (char->integer #\linefeed)))
-                     ((cr)
-                      (put-u8 p (char->integer #\return)))
-                     ((nel)
-                      (put-u8 p (char->integer #\x0085)))
-                     ((crnel)
-                      (put-u8 p (char->integer #\return))
-                      (put-u8 p (char->integer #\x0085)))
-                     ((ls)
-                      (put-u8 p (char->integer #\?)))
-                     (else (if #f #f)))
-                   (when (eq? (port-buffer-mode p) 'line)
-                     (flush-output-port p)))
-                  (else
-                   (let ((b (char->integer c)))
-                     (cond ((fx<=? b #xff)
-                            (put-u8 p b))
-                           ((eq? (transcoder-error-handling-mode tc) 'raise)
-                            (raise
-                              (condition
-                               (make-who-condition 'put-char)
-                               (make-i/o-encoding-error p c)
-                               (make-message-condition "Outside of latin-1")
-                               (make-irritants-condition (list p c)))))
-                           ((eq? (transcoder-error-handling-mode tc) 'ignore)
-                            (values))
-                           (else
-                            (put-u8 p (char->integer #\?))))))))
-           ((utf-16-codec)
-            (unless (car (port-tc-state p))
-              ;; Output a BOM (UTF-16BE)
-              (put-u8 p #xfe)
-              (put-u8 p #xff)
-              (set-car! (port-tc-state p) 'big))
-            (let ((cp (char->integer c)))
-              (cond
-                ((fx<? cp #x10000)
-                 (case (car (port-tc-state p))
-                   ((big)
-                    (put-u8 p (fxbit-field cp 8 16))
-                    (put-u8 p (fxbit-field cp 0 8)))
-                   (else      ;XXX: input/output ports can be UTF-16LE
-                    (put-u8 p (fxbit-field cp 0 8))
-                    (put-u8 p (fxbit-field cp 8 16)))))
-                (else
-                 (let ((cp^ (fx- cp #x10000)))
-                   (let ((high (fx+ #xD800 (fxarithmetic-shift-right cp^ 10)))
-                         (low (fx+ #xDC00 (fxbit-field cp^ 0 10))))
-                     (case (car (port-tc-state p))
-                       ((big)
-                        (put-u8 p (fxbit-field high 8 16))
-                        (put-u8 p (fxbit-field high 0 8))
-                        (put-u8 p (fxbit-field low 8 16))
-                        (put-u8 p (fxbit-field low 0 8)))
-                       (else
-                        (put-u8 p (fxbit-field high 0 8))
-                        (put-u8 p (fxbit-field high 8 16))
-                        (put-u8 p (fxbit-field low 0 8))
-                        (put-u8 p (fxbit-field low 8 16)))))))))
-            (when (and (eqv? c #\linefeed) (eq? (port-buffer-mode p) 'line))
-              (flush-output-port p)))
-           (else
-            (error 'put-char "Unimplemented output codec"
-                   (transcoder-codec tc)))))
-        ((string? (port-buffer p))
-         (let ((b (port-buffer p))
-               (w (port-buffer-w p)))
-           ;; There is always room for at least one char.
-           (string-set! b w c)
-           (let ((w* (fx+ w 1)))
-             (trace "put-char " c " b=" b " r=" (port-buffer-r p) " w=" w " w*=" w*)
-             (port-buffer-w-set! p w*)
-             (when (or (fx=? w* (string-length b))
-                       (and (eqv? c #\linefeed)
-                            (eqv? (port-buffer-mode p) 'line)))
-               (flush-output-port p)))))
-        (else
-         (assertion-violation 'put-char "The port is closed" p c))))
+  (cond
+    ((output-port? p)
+     (port-ensure-direction! p 'output)
+     (let ((b (port-buffer p))
+           (w (port-buffer-w p)))
+       ;; There is always room for at least one char.
+       (unless (string? b)
+         (assertion-violation 'put-char "The port is closed" p c))
+       (string-set! b w c)
+       (let ((w* (fx+ w 1)))
+         (trace "put-char " c " b=" b " r=" (port-buffer-r p) " w=" w " w*=" w*)
+         (port-buffer-w-set! p w*)
+         (when (or (fx=? w* (string-length b))
+                   (and (eqv? c #\linefeed)
+                        (eqv? (port-buffer-mode p) 'line)))
+           (flush-output-port p)))))
+    (else
+     (assertion-violation 'put-char "Expected an output port" p c))))
 
 (define put-string
   (case-lambda
@@ -1245,7 +997,6 @@
     ((p bv start)
      (put-string p bv start (fx- (string-length bv) start)))
     ((p bv start count)
-     ;; TODO: optimize
      (let ((end (fx+ start count)))
        (assert (fx<=? 0 start end (string-length bv)))
        (do ((i start (fx+ i 1)))
@@ -1263,15 +1014,10 @@
   (unless (eq? (port-direction port) direction)
     (case (port-direction port)
       ((output)
-       (assert (output-port? port))
        (flush-output-port port))
       ((input)
-       (assert (input-port? port))
-       ;; Invalidate the input buffer
        (port-buffer-r-set! port 0)
-       (port-buffer-w-set! port 0)
-       (port-buffer-char-set! port #f)
-       (set-cdr! (port-tc-state port) #f)))
+       (port-buffer-w-set! port 0)))
     (port-direction-set! port direction)))
 
 ;;; Simple I/O
@@ -1587,6 +1333,12 @@
              (display "input-port " p))
          (display "output-port " p))
      (write (port-id v) p)
+     (display " buffer-mode: " p)
+     (display (port-buffer-mode v) p)
+     (cond ((port-file-descriptor v) =>
+            (lambda (fd)
+              (display " fd: " p)
+              (display fd p))))
      (when (not (port-buffer v))
        (display " (closed)" p))
      (display #\> p))
@@ -1795,7 +1547,7 @@
 (define (standard-error-port)
   (let ((p (make-custom-binary-output-port "*stderr*" *stderr-write* #f #f #f)))
     (port-file-descriptor-set! p 2)
-    ($port-buffer-mode-set! p (buffer-mode none))
+    ($port-buffer-mode-set! p (buffer-mode line))
     p))
 
 (define *curin*)

@@ -71,6 +71,7 @@
         "loko/runtime/time"
         "pfds/heaps"
         "loko/runtime/fibers"
+        "loko/runtime/io-tc"
         "loko/runtime/io"
         "loko/runtime/sorting"
         ,@(if (memq 'eval options)
