@@ -204,6 +204,9 @@ install: all
 	$(INSTALL) -m 0755 -d $(DESTDIR)$(GDB_AUTOLOAD_PATH)
 	$(INSTALL) -m 0644 arch/amd64/loko-gdb.py \
 	    $(DESTDIR)$(GDB_AUTOLOAD_PATH)/loko-amd64-$(VERSION)-gdb.py
+# Manual page
+	$(INSTALL) -m 0755 -d                   $(DESTDIR)$(PREFIX)/share/man/man1
+	$(INSTALL) -m 0644 Documentation/loko.1 $(DESTDIR)$(PREFIX)/share/man/man1
 
 install-info: Documentation/manual/loko.info
 	mkdir -p $(DESTDIR)$(PREFIX)/share/info

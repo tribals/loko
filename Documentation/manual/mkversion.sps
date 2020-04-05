@@ -1,6 +1,6 @@
 #!/usr/bin/env scheme-script
 ;; -*- coding: utf-8; mode: scheme -*-
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 ;; SPDX-License-Identifier: MIT
 
 (import
@@ -12,6 +12,8 @@
     (read p)
     (match (read p)
       [('akku-package (_ version) . _)
+       (when (file-exists? "version.texi")
+         (delete-file "version.texi"))
        (call-with-output-file "version.texi"
          (lambda (out)
            (display "@set VERSION " out)
