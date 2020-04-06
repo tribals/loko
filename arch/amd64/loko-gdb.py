@@ -63,6 +63,7 @@ shift_fixnum = 3
 shift_char = 8
 shift_boolean = 8
 shift_singular = 8
+shift_void = 16
 
 value_false = tag_boolean
 
@@ -90,6 +91,11 @@ class LokoFixnumPrinter(LokoPrinter):
 class LokoCharPrinter(LokoPrinter):
     def to_string(self):
         return "#\\%c" % (self.val >> shift_char)
+
+
+class LokoVoidPrinter(LokoPrinter):
+    def to_string(self):
+        return "#<void #x%x>" % (self.val >> shift_void)
 
 
 class LokoPairPrinter(LokoPrinter):
@@ -329,6 +335,10 @@ def loko_lookup_function(val):
                 return LokoSingularPrinter('#t')
         if tag8 == tag_char:
             return LokoCharPrinter(val)
+
+        tag16 = int(val) & 0xffff
+        if tag16 == tag_void:
+            return LokoVoidPrinter(val)
 
         return LokoPrinter(val)
 
