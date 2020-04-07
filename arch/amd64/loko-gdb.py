@@ -45,6 +45,7 @@ tag_box_header = 0b0100000000001111
 btag_bignum = 0x01000000
 btag_ratnum = 0x02000000
 btag_symbol = 0x03000000
+btag_port = 0x04000000
 
 mask_char  = 0xff
 mask_flonum = 0xff
@@ -176,6 +177,14 @@ class LokoSymbolPrinter(LokoBoxPrinter):
         name = deref(self.val, 1)
         namebv = bytes(int(ch) for _, ch in LokoBytevectorPrinter(name).children())
         return namebv.decode('utf-8')
+
+
+class LokoPortPrinter(LokoBoxPrinter):
+    def to_string(self):
+        return '#<port>'
+
+    def display_hint(self):
+        return 'port'
 
 
 class LokoRecordPrinter(LokoBoxPrinter):
@@ -311,6 +320,8 @@ def loko_lookup_function(val):
                         return LokoGensymPrinter(val, boxheader)
                     else:
                         return LokoSymbolPrinter(val, boxheader)
+                elif int(boxheader) & mask_boxhdr_type == btag_port:
+                    return LokoPortPrinter(val, boxheader)
 
             return LokoBoxPrinter(val, boxheader)
 

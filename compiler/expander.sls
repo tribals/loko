@@ -1186,7 +1186,7 @@
     ($make-box-header         $p)
     ($box-header?             $p)
     ($box-header-length       $p)
-    ($box-header-type         $p)         ;FIXME: this is unabstracted
+    ($box-header-type-eq?     $p)
     ($box-header-refs?        $p)
     ($box-header-value        $p)
     ($procedure-entry         $p)

@@ -152,6 +152,7 @@
     ((bignum) #x01)
     ((ratnum) #x02)
     ((symbol) #x03)
+    ((port) #x04)
     (else
      (error 'btag "Unknown type for box header type on amd64" type))))
 

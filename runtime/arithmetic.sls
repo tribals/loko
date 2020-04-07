@@ -104,9 +104,7 @@
 
 (define (ratnum? obj)
   (and ($box? obj)
-       (let ((t ($box-type obj)))
-         (and ($box-header? t)
-              (eqv? 2 ($box-header-type t))))))
+       ($box-header-type-eq? ($box-type obj) 'ratnum)))
 (define (ratnum-n x) (assert (ratnum? x)) ($box-ref x 0))
 (define (ratnum-d x) (assert (ratnum? x)) ($box-ref x 1))
 
@@ -2710,9 +2708,7 @@
   (define ø (make-int 0 1))
   (define (int? obj)
     (and ($box? obj)
-         (let ((t ($box-type obj)))
-           (and ($box-header? t)
-                (eqv? 1 ($box-header-type t))))))
+         ($box-header-type-eq? ($box-type obj) 'bignum)))
   (define (int-used x) ($box-ref x 0))
   (define (int-used-set! x v) ($box-set! x 0 v))
   (define (int-sign x) ($box-ref x 1))
