@@ -839,16 +839,17 @@
       (assertion-violation 'get-string-n!
                            "Expected a string that is at least start+count long"
                            port buf start n))
-    (let lp ((i start) (read 0) (c (get-char port)))
-      (cond ((fx=? i end)
-             read)
-            ((eof-object? c)
-             (if (eqv? read 0)
-                 (eof-object)
-                 read))
-            (else
-             (string-set! buf i c)
-             (lp (fx+ i 1) (fx+ read 1) (get-char port)))))))
+    (let lp ((i start) (read 0))
+      (if (fx=? i end)
+          read
+          (let ((c (get-char port)))
+            (cond ((eof-object? c)
+                   (if (eqv? read 0)
+                       (eof-object)
+                       read))
+                  (else
+                   (string-set! buf i c)
+                   (lp (fx+ i 1) (fx+ read 1)))))))))
 
 (define (get-string-all p)
   ;; TODO: optimize

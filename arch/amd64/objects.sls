@@ -21,7 +21,7 @@
 
 (library (loko arch amd64 objects)
   (export
-    tag mask shift btag
+    tag mask shift btag box-header-type-eq-mask
     immediate
     encode-object
     amd64-fixnum-width
@@ -176,6 +176,22 @@
   (let ((a (fxalign (fx+ bytes 8) 8)))
     (bitwise-ior (tag 'seek-mark)
                  (fxarithmetic-shift-left a (shift 'seek-mark)))))
+
+;; Returns m and t suitable for (x&m)==t, optionally including a test
+;; for the embedded value.
+(define (box-header-type-eq-mask type value-mask value-test)
+  (values (fxior (fxarithmetic-shift-left (mask 'box-header:type)
+                                          (shift 'box-header:type))
+                 (fxarithmetic-shift-left (fxand (mask 'box-header:value)
+                                                 value-mask)
+                                          (shift 'box-header:value))
+                 (mask 'box-header))
+          (fxior (fxarithmetic-shift-left (btag type)
+                                          (shift 'box-header:type))
+                 (fxarithmetic-shift-left (fxand (mask 'box-header:value)
+                                                 value-test)
+                                          (shift 'box-header:value))
+                 (tag 'box-header))))
 
 ;;; Object serialization.
 
