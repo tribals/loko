@@ -295,10 +295,10 @@
    ;; 4     /  0=none, 1=line, 2=block
    (mutable flags)
    (mutable buffer)
-   ;; FIXME: this should be idx, cnt and be valid for both
-   ;; reading and writing.
-   (mutable buffer-r)
-   (mutable buffer-w)
+   (mutable buffer-rpos)
+   (mutable buffer-rend)
+   (mutable buffer-wpos)
+   (mutable buffer-wend)
 
    ;; Hooks
    (mutable sink)
@@ -310,23 +310,35 @@
 
    id
    (mutable file-descriptor)            ;fd or #f
-   (mutable direction)                  ;last buffer direction
    transcoder
+   (mutable nl)                         ;#\newline or #f
    (mutable cvar))
   (protocol
    (lambda (p)
      (lambda (buffer flags
                      sink source getpos setpos closer extractor
-                     id direction transcoder)
+                     id transcoder)
        (assert (string? id))
        (assert (or sink source))
-       (let ((buffer-r 0)
-             (buffer-w 0)
+       (let ((buffer-rpos 0)
+             (buffer-rend 0)
+             (buffer-wpos 0)
+             (buffer-wend
+              (cond ((not sink)
+                     0)
+                    ((eqv? (fxand flags BUFFER-MODE-MASK) BUFFER-MODE-NONE)
+                     0)
+                    ((bytevector? buffer)
+                     (bytevector-length buffer))
+                    (else (string-length buffer))))
              (file-descriptor #f)
-             (cvar #f))
-         (p flags buffer buffer-r buffer-w
+             (cvar #f)
+             (nl (if (eqv? (fxand flags BUFFER-MODE-MASK) BUFFER-MODE-LINE)
+                     #\newline
+                     #f)))
+         (p flags buffer buffer-rpos buffer-rend buffer-wpos buffer-wend
             sink source getpos setpos closer extractor
-            id file-descriptor direction transcoder cvar))))))
+            id file-descriptor transcoder nl cvar))))))
 
 (define (port-buffer-mode p)
   (unless (port? p)
@@ -346,35 +358,39 @@
                                   (else BUFFER-MODE-BLOCK))
                                 (fxand (fxnot BUFFER-MODE-MASK)
                                        (port-flags port))))
-  (when (eq? mode 'none)
-    ;; Make the buffer only hold one value. This way there's no need
-    ;; to check if the buffer mode is none every time the port is
-    ;; used.
-    (if (string? (port-buffer port))
-        (port-buffer-set! port (make-string 1))
-        (port-buffer-set! port (make-bytevector 1)))))
+  (case mode
+    ((line)
+     (port-nl-set! port #\newline))
+    ((none)
+     ;; Make the buffer only hold one value. This way there's no need
+     ;; to check if the buffer mode is none every time the port is
+     ;; used.
+     (port-buffer-wend-set! port 0)
+     (if (string? (port-buffer port))
+         (port-buffer-set! port (make-string 1))
+         (port-buffer-set! port (make-bytevector 1))))))
 
 (define (make-custom-binary-input-port id read! getpos setpos close)
   (make-port (make-bytevector 4096) (fxior PORT-DIR-INPUT BUFFER-MODE-BLOCK)
              #f read! getpos setpos close #f
-             id 'input #f))
+             id #f))
 
 (define (make-custom-textual-input-port id read! getpos setpos close)
   (make-port (make-string 512) (fxior PORT-TYPE-TEXTUAL PORT-DIR-INPUT
                                       BUFFER-MODE-BLOCK)
              #f read! getpos setpos close #f
-             id 'input #f))
+             id #f))
 
 (define (make-custom-binary-output-port id write! getpos setpos close)
   (make-port (make-bytevector 4096) (fxior PORT-DIR-OUTPUT BUFFER-MODE-BLOCK)
              write! #f getpos setpos close #f
-             id 'output #f))
+             id #f))
 
 (define (make-custom-textual-output-port id write! getpos setpos close)
   (make-port (make-string 512) (fxior PORT-TYPE-TEXTUAL PORT-DIR-OUTPUT
                                       BUFFER-MODE-BLOCK)
              write! #f getpos setpos close #f
-             id 'output #f))
+             id #f))
 
 ;; input/output ports are unbuffered because the port would otherwise
 ;; need to be repositioned when going between reading and writing.
@@ -384,14 +400,14 @@
   (make-port (make-bytevector 1) (fxior PORT-DIR-INPUT PORT-DIR-OUTPUT
                                         BUFFER-MODE-NONE)
              write! read! getpos setpos close #f
-             id 'output #f))
+             id #f))
 
 (define (make-custom-textual-input/output-port id read! write! getpos setpos close)
   (make-port (make-string 1) (fxior PORT-TYPE-TEXTUAL
                                     PORT-DIR-INPUT PORT-DIR-OUTPUT
                                     BUFFER-MODE-NONE)
              write! read! getpos setpos close #f
-             id 'output #f))
+             id #f))
 
 ;; Make a new port object that mirrors exactly the original port. The
 ;; original port is closed. Used by transcoded-port: "transcoded-port
@@ -411,10 +427,10 @@
                          (port-extractor p)
 
                          (port-id p)
-                         (port-direction p)
                          tc)))
-    (port-buffer-r-set! ret (port-buffer-r p))
-    (port-buffer-w-set! ret (port-buffer-w p))
+    (port-buffer-rpos-set! ret (port-buffer-rpos p))
+    (port-buffer-rend-set! ret (port-buffer-rend p))
+    (port-buffer-wpos-set! ret (port-buffer-wpos p))
     (port-file-descriptor-set! ret (port-file-descriptor p))
     (port-cvar-set! ret (port-cvar p))
     ;; Release the memory of the old port
@@ -426,8 +442,9 @@
     (port-extractor-set! p #f)
     (port-file-descriptor-set! p #f)
     (port-buffer-set! p #f)
-    (port-buffer-r-set! p 0)
-    (port-buffer-w-set! p 0)
+    (port-buffer-rpos-set! p 0)
+    (port-buffer-rend-set! p 0)
+    (port-buffer-wpos-set! p 0)
     (port-cvar-set! p #f)
     ret))
 
@@ -489,15 +506,15 @@
 (define (port-position p)
   (if (port-has-port-position? p)
       (let ((underlying-pos ((port-get-positioner p))))
-        (cond ((eq? 'input (port-direction p))
+        (cond ((not (eqv? 0 (port-buffer-rend p)))
                ;; In input mode the underlying object is at the
                ;; position immediately after the last byte/char in our
                ;; buffer.
-               (- underlying-pos (fx- (port-buffer-w p) (port-buffer-r p))))
+               (- underlying-pos (fx- (port-buffer-rend p) (port-buffer-rpos p))))
               (else
                ;; In output mode the underlying object is positioned
                ;; at the immediate beginning of our buffer.
-               (+ underlying-pos (port-buffer-w p)))))
+               (+ underlying-pos (port-buffer-wpos p)))))
       (assertion-violation 'port-position
                            "This port does not support port-position" p)))
 
@@ -506,15 +523,18 @@
 
 (define (set-port-position! p pos)
   (assert (fx>=? pos 0))
-  (when (output-port? p)
-    (flush-output-port p))
-  (cond ((port-has-set-port-position!? p)
-         ((port-set-positioner p) pos)
-         (port-buffer-r-set! p 0)
-         (port-buffer-w-set! p 0))
-        (else
-         (assertion-violation 'set-port-position!
-                              "This port does not support set-port-position!" p))))
+  (cond
+    ((port-set-positioner p) =>
+     (lambda (setpos)
+       (when (output-port? p)
+         (flush-output-port p))
+       (setpos pos)
+       (port-buffer-rpos-set! p 0)
+       (port-buffer-rend-set! p 0)
+       (port-buffer-wpos-set! p 0)))
+    (else
+     (assertion-violation 'set-port-position!
+                          "This port does not support set-port-position!" p))))
 
 (define (close-port p)
   ;; TODO: it would be swell if ports with no references to them
@@ -535,8 +555,9 @@
     (port-set-positioner-set! p #f)
     (port-closer-set! p #f)
     (port-buffer-set! p #f)
-    (port-buffer-r-set! p 0)
-    (port-buffer-w-set! p 0))
+    (port-buffer-rpos-set! p 0)
+    (port-buffer-rend-set! p 0)
+    (port-buffer-wpos-set! p 0))
   (values))
 
 (define (call-with-port port proc)
@@ -601,41 +622,43 @@
 
 ;;; Binary input
 
-(define (fill-buffer-u8 p who)
+(define (port-fill-buffer p who)
   ;; Called iff the port input buffer is empty. Ensures that there is
-  ;; at least one byte in the buffer and then returns it.
+  ;; at least one item in the buffer and then returns it.
   (assert (input-port? p))
   (let ((b (port-buffer p)))
-    (unless (bytevector? b)
+    (unless (or (string? b) (bytevector? b))
       (assertion-violation who "The input port is closed" p))
+    (unless (eqv? 0 (port-buffer-wend p))
+      (flush-output-port p)
+      (port-buffer-wend-set! p 0))
     ;; FIXME: two fibers might get to here. Block all others until
     ;; the source returns.
     (let* ((source (port-source p))
-           (req (bytevector-length b))
-           (bytes (source b 0 req)))
-      (assert (fx<=? 0 bytes req))
-      (cond ((eqv? bytes 0)
+           (req (if (bytevector? b) (bytevector-length b) (string-length b)))
+           (items (source b 0 req)))
+      (assert (fx<=? 0 items req))
+      (cond ((eqv? items 0)
              (eof-object))
             (else
-             (port-buffer-r-set! p (if (eq? who 'get-u8) 1 0))
-             (port-buffer-w-set! p bytes)
-             (bytevector-u8-ref b 0))))))
+             ($port-buffer-rpos-set! p (if (memq who '(get-u8 get-char))
+                                           1 0))
+             ($port-buffer-rend-set! p items)
+             (if (bytevector? b)
+                 (bytevector-u8-ref b 0)
+                 (string-ref b 0)))))))
 
 (define get-u8
   (case-lambda
     ((p)
      (unless (binary-input-port? p)
        (assertion-violation 'get-u8 "Expected an open input port" p))
-     (unless (eq? (port-direction p) 'input)
-       (port-ensure-direction! p 'input))
-     (let ((b ($port-buffer p))
-           (r ($port-buffer-r p))
-           (w ($port-buffer-w p)))
-       (cond ((eq? r w)
-              (fill-buffer-u8 p 'get-u8))
+     (let ((r ($port-buffer-rpos p)))
+       (cond ((eq? r ($port-buffer-rend p))
+              (port-fill-buffer p 'get-u8))
              (else
-              ($port-buffer-r-set! p (fx+ r 1))
-              (bytevector-u8-ref b r)))))
+              ($port-buffer-rpos-set! p (fx+ r 1))
+              (bytevector-u8-ref ($port-buffer p) r)))))
     (() (sys:get-u8 (current-input-port)))))
 
 (define lookahead-u8
@@ -643,14 +666,11 @@
     ((p)
      (unless (binary-input-port? p)
        (assertion-violation 'lookahead-u8 "Expected an open input port" p))
-     (port-ensure-direction! p 'input)
-     (let ((b ($port-buffer p))
-           (r ($port-buffer-r p))
-           (w ($port-buffer-w p)))
-       (cond ((eq? r w)
-              (fill-buffer-u8 p 'lookahead-u8))
+     (let ((r ($port-buffer-rpos p)))
+       (cond ((eq? r ($port-buffer-rend p))
+              (port-fill-buffer p 'lookahead-u8))
              (else
-              (bytevector-u8-ref b r)))))
+              (bytevector-u8-ref ($port-buffer p) r)))))
     (() (sys:lookahead-u8 (current-input-port)))))
 
 (define (bytevector-shrink! src n)
@@ -665,23 +685,24 @@
   (unless (fx>=? n 0)
     (assertion-violation 'get-bytevector-n
                          "Expected a non-negative count" p n))
-  (assert (input-port? p))
-  (port-ensure-direction! p 'input)
+  (unless (binary-input-port? p)
+    (assertion-violation 'get-bytevector
+                         "Expected a binary input port" p))
   (let ((buf (port-buffer p))
-        (r (port-buffer-r p))
-        (w (port-buffer-w p)))
+        (rpos (port-buffer-rpos p))
+        (rend (port-buffer-rend p)))
     (cond
       ((eqv? n 0) #vu8())
-      ((and (eqv? r 0) (fx=? w n))      ;steal the whole buffer
+      ((and (eqv? rpos 0) (fx=? rend n))      ;steal the whole buffer
        (port-buffer-set! p (make-bytevector (bytevector-length buf)))
-       (port-buffer-r-set! p w)
+       (port-buffer-rpos-set! p rend)
        buf)
       (else
-       (let ((i (fxmin n (fx- w r)))
+       (let ((i (fxmin n (fx- rend rpos)))
              (dst (make-bytevector n)))
          ;; Take as much as possible from the port buffer
-         (bytevector-copy! buf r dst 0 i)
-         (port-buffer-r-set! p (fx+ r i))
+         (bytevector-copy! buf rpos dst 0 i)
+         (port-buffer-rpos-set! p (fx+ rpos i))
          ;; Use the source directly until eof or the buffer is filled
          (let ((source (port-source p)))
            (let lp ((i i) (remaining (fx- n i)))
@@ -700,21 +721,23 @@
     (assertion-violation 'get-bytevector-n!
                          "Expected an exact, non-negative start and count"
                          p dst start n))
-  (port-ensure-direction! p 'input)
+  (unless (binary-input-port? p)
+    (assertion-violation 'get-bytevector-n!
+                         "Expected a binary input port" p))
   (let ((buf (port-buffer p))
-        (r (port-buffer-r p))
-        (w (port-buffer-w p)))
+        (rpos (port-buffer-rpos p))
+        (rend (port-buffer-rend p)))
     (cond
       ((eqv? n 0) 0)
-      ((and (eqv? r 0) (fx=? w n))      ;steal the whole buffer
+      ((and (eqv? rpos 0) (fx=? rend n))      ;steal the whole buffer
        (port-buffer-set! p (make-bytevector (bytevector-length buf)))
-       (port-buffer-r-set! p w)
+       (port-buffer-rpos-set! p rend)
        buf)
       (else
-       (let ((i (fxmin n (fx- w r))))
+       (let ((i (fxmin n (fx- rend rpos))))
          ;; Take as much as possible from the port buffer
-         (bytevector-copy! buf r dst start i)
-         (port-buffer-r-set! p (fx+ r i))
+         (bytevector-copy! buf rpos dst start i)
+         (port-buffer-rpos-set! p (fx+ rpos i))
          ;; Use the source directly until eof or the buffer is filled
          (let ((source (port-source p)))
            (let lp ((i (fx+ start i)) (remaining (fx- n i)))
@@ -728,25 +751,25 @@
                        (lp (fx+ i bytes) (fx- remaining bytes))))))))))))
 
 (define (get-bytevector-some p)
-  (unless (input-port-open? p)
-    (assertion-violation 'get-bytevector-some "Expected an open port" p))
-  (port-ensure-direction! p 'input)
-  (when (fx=? (port-buffer-r p) (port-buffer-w p))
-    (fill-buffer-u8 p 'get-bytevector-some))
-  (let ((r (port-buffer-r p))
-        (w (port-buffer-w p))
+  (unless (binary-input-port? p)
+    (assertion-violation 'get-bytevector-some
+                         "Expected a binary input port" p))
+  (when (fx=? (port-buffer-rpos p) (port-buffer-rend p))
+    (port-fill-buffer p 'get-bytevector-some))
+  (let ((rpos (port-buffer-rpos p))
+        (rend (port-buffer-rend p))
         (buf (port-buffer p)))
-    (cond ((fx=? r w)
+    (cond ((fx=? rpos rend)
            (eof-object))
-          ((eqv? r 0)
+          ((eqv? rpos 0)
            (port-buffer-set! p (make-bytevector (bytevector-length buf)))
-           (port-buffer-r-set! p w)
-           (bytevector-shrink! buf w))
+           (port-buffer-rpos-set! p rend)
+           (bytevector-shrink! buf rend))
           (else
-           (let* ((n (fx- w r))
+           (let* ((n (fx- rend rpos))
                   (bv (make-bytevector n)))
-             (bytevector-copy! buf r bv 0 n)
-             (port-buffer-r-set! p w)
+             (bytevector-copy! buf rpos bv 0 n)
+             (port-buffer-rpos-set! p rend)
              bv)))))
 
 (define (get-bytevector-all ip)
@@ -763,40 +786,17 @@
 
 ;;; Textual input
 
-(define (fill-buffer-char p who)
-  ;; Called iff the port input buffer is empty. Ensures that there is
-  ;; at least one byte in the buffer and then returns it.
-  (assert (input-port? p))
-  (let ((b (port-buffer p)))
-    (unless (string? b)
-      (assertion-violation who "Expected an open port" p))
-    ;; FIXME: two fibers might get to here. Block all others until
-    ;; the source returns.
-    (let* ((source (port-source p))
-           (req (string-length b))
-           (bytes (source b 0 req)))
-      (assert (fx<=? 0 bytes req))
-      (cond ((eqv? bytes 0)
-             (eof-object))
-            (else
-             (port-buffer-r-set! p (if (eq? who 'get-char) 1 0))
-             (port-buffer-w-set! p bytes)
-             (string-ref b 0))))))
-
 (define get-char
   (case-lambda
     ((p)
      (unless (textual-input-port? p)
        (assertion-violation 'get-char "Expected a textual input port" p))
-     (port-ensure-direction! p 'input)
-     (let ((b ($port-buffer p))
-           (r ($port-buffer-r p))
-           (w ($port-buffer-w p)))
-       (cond ((fx=? r w)
-              (fill-buffer-char p 'get-char))
+     (let ((rpos ($port-buffer-rpos p)))
+       (cond ((fx=? rpos ($port-buffer-rend p))
+              (port-fill-buffer p 'get-char))
              (else
-              ($port-buffer-r-set! p (fx+ r 1))
-              (string-ref b r)))))
+              ($port-buffer-rpos-set! p (fx+ rpos 1))
+              (string-ref ($port-buffer p) rpos)))))
     (() (sys:get-char (current-input-port)))))
 
 (define lookahead-char
@@ -804,14 +804,11 @@
     ((p)
      (unless (textual-input-port? p)
        (assertion-violation 'lookahead-char "Expected a textual input port" p))
-     (port-ensure-direction! p 'input)
-     (let ((b ($port-buffer p))
-           (r ($port-buffer-r p))
-           (w ($port-buffer-w p)))
-       (cond ((fx=? r w)
-              (fill-buffer-char p 'lookahead-char))
+     (let ((rpos ($port-buffer-rpos p)))
+       (cond ((fx=? rpos ($port-buffer-rend p))
+              (port-fill-buffer p 'lookahead-char))
              (else
-              (string-ref b r)))))
+              (string-ref ($port-buffer p) rpos)))))
     (() (sys:lookahead-char (current-input-port)))))
 
 (define (get-string-n port n)
@@ -836,6 +833,7 @@
     (assertion-violation 'get-string-n!
                          "Expected an exact, non-negative start and count"
                          port buf start n))
+  ;; TODO: optimize the same as get-bytevector-n!
   (let ((end (fx+ start n)))
     (unless (fx>=? (string-length buf) end)
       (assertion-violation 'get-string-n!
@@ -853,6 +851,7 @@
              (lp (fx+ i 1) (fx+ read 1) (get-char port)))))))
 
 (define (get-string-all p)
+  ;; TODO: optimize
   (if (port-eof? p)
       (eof-object)
       (call-with-string-output-port
@@ -864,6 +863,7 @@
                 (lp))))))))
 
 (define (get-line p)
+  ;; TODO: optimize
   (if (port-eof? p)
       (eof-object)
       (call-with-string-output-port
@@ -883,18 +883,19 @@
         (buffer (port-buffer p)))
     (unless (procedure? sink)
       (error 'flush-output-port "Expected an open output port" p))
-    (let lp ((r (port-buffer-r p))
-             (k (fx- (port-buffer-w p)
-                     (port-buffer-r p))))
+    (let lp ((i 0)
+             (k (port-buffer-wpos p)))
       (when (fxpositive? k)
-        (let ((bytes (sink buffer r k)))
-          (assert (fx>? bytes 0))
-          (let ((r* (fx+ r bytes))
-                (k* (fx- k bytes)))
-            (port-buffer-r-set! p r*)
-            (lp r* k*))))))
-  (port-buffer-r-set! p 0)
-  (port-buffer-w-set! p 0))
+        (let ((items (sink buffer i k)))
+          (unless (fx<=? 0 items k)
+            (error 'put-bytevector "Bad write! return value" p items))
+          (let ((i* (fx+ i items))
+                (k* (fx- k items)))
+            (port-buffer-wpos-set! p i*)
+            (lp i* k*))))))
+  (port-buffer-rpos-set! p 0)
+  (port-buffer-rend-set! p 0)
+  (port-buffer-wpos-set! p 0))
 
 (define (output-port-buffer-mode p)
   (assert (output-port? p))
@@ -913,7 +914,6 @@
            (bytevector-copy! buf 0 new 0 (bytevector-length buf))
            (set! buf new))))
      (define (bytevector-extractor)
-       ;; TODO: the buffer could actually be shrunk by the GC
        (trace "extract flushes: " buf " " pos)
        (flush-output-port port)
        (trace "extract flushed: " buf " " pos)
@@ -922,11 +922,7 @@
          (set! buf #vu8())
          (set! pos 0)
          (trace "extracting " position " bytes from " buffer)
-         (if (fx=? (bytevector-length buffer) position)
-             buffer
-             (let ((ret (make-bytevector position)))
-               (bytevector-copy! buffer 0 ret 0 position)
-               ret))))
+         (bytevector-shrink! buffer position)))
      (define (write! bv start count)
        (trace "-write! bv=" bv " start=" start " count=" count " buf=" buf)
        (grow! (fx+ pos count))
@@ -1030,22 +1026,30 @@
 
 ;;; Binary output
 
+(define (port-output-overflow-u8 p u8 who)
+    (unless (output-port-open? p)
+      (assertion-violation who "Expected an open port" p u8))
+    (flush-output-port p)
+    (bytevector-u8-set! (port-buffer p) 0 u8)
+    (port-buffer-wpos-set! p 1)
+    (case (port-buffer-mode p)
+      ((none)
+       (flush-output-port p)))
+    (unless (eq? (port-buffer-mode p) 'none)
+      (let ((buf (port-buffer p)))
+        (port-buffer-wend-set! p (if (string? buf)
+                                     (string-length buf)
+                                     (bytevector-length buf))))))
+
 (define (put-u8 p u8)
-  (cond ((binary-output-port? p)
-         (port-ensure-direction! p 'output)
-         (let ((b (port-buffer p))
-               (w (port-buffer-w p)))
-           ;; There is always room for at least one byte.
-           (unless (bytevector? b)
-             (assertion-violation 'put-u8 "Expected an open port" p))
-           (bytevector-u8-set! b w u8)
-           (let ((w* (fx+ w 1)))
-             (trace "put-u8 " u8 " b=" b " r=" r " w=" w " w*=" w*)
-             (port-buffer-w-set! p w*)
-             (when (fx=? w* (bytevector-length b))
-               (flush-output-port p)))))
-        (else
-         (assertion-violation 'put-u8 "Expected a binary output port" p u8))))
+  (unless (binary-output-port? p)
+    (assertion-violation 'put-u8 "Expected a binary output port" p u8))
+  (let ((wpos (port-buffer-wpos p)))
+    (cond ((fx=? wpos (port-buffer-wend p))
+           (port-output-overflow-u8 p u8 'put-u8))
+          (else
+           (bytevector-u8-set! (port-buffer p) wpos u8)
+           (port-buffer-wpos-set! p (fx+ wpos 1))))))
 
 (define put-bytevector
   (case-lambda
@@ -1054,76 +1058,70 @@
     ((p bv start)
      (put-bytevector p bv start (fx- (bytevector-length bv) start)))
     ((p bv start count)
-     (port-ensure-direction! p 'output)
+     (unless (binary-output-port? p)
+       (error 'put-bytevector "Expected a binary output port" p bv start count))
      (let ((end (fx+ start count))
-           (buf (port-buffer p))
-           (mode (port-buffer-mode p)))
-       (trace "put-bytevector " p " bv=" bv " start=" start " count=" count
-              " end=" end " mode=" mode)
+           (buf (port-buffer p)))
        (assert (fx<=? 0 start end (bytevector-length bv)))
-       ;; XXX: a better strategy here, when the bytevector would fit
-       ;; in the buffer but currently doesn't, would be to put as
-       ;; much of the bytevector as possible into the buffer, flush,
-       ;; and then put in the rest.
-       (cond ((and (output-port? p)
-                   (or (eq? mode 'none)
-                       (and (eq? mode 'block)
-                            (fx>? count (bytevector-length buf)))))
-              ;; Bypass the buffering if the bytevector if larger
-              ;; than the port's buffer. Send it to the sink.
-              (trace "put-bytevector strategy: bypass")
-              (flush-output-port p)
-              (let ((sink (port-sink p)))
-                (let lp ((r start)
-                         (k count))
-                  (when (fxpositive? k)
-                    (let ((bytes (sink bv r k)))
-                      (assert (fx>? bytes 0))
-                      (let ((r* (fx+ r bytes))
-                            (k* (fx- k bytes)))
-                        (lp r* k*)))))))
-             ((and (output-port? p)
-                   (eq? mode 'block)
-                   (fx<? count (fx- (bytevector-length buf)
-                                    (port-buffer-w p))))
-              (trace "put-bytevector strategy: copy!")
-              (bytevector-copy! bv start
-                                buf (port-buffer-w p)
-                                count)
-              (let ((w* (fx+ (port-buffer-w p) count)))
-                (port-buffer-w-set! p w*)
-                (when (fx=? w* (bytevector-length buf))
-                  (flush-output-port p))))
-             (else
-              ;; This is really because of the $debug-put-u8 thing.
-              (trace "put-bytevector strategy: one-by-one")
-              (do ((i start (fx+ i 1)))
-                  ((fx=? i end))
-                (put-u8 p (bytevector-u8-ref bv i)))))))))
+       (let ((wend (port-buffer-wend p))
+             (wpos (port-buffer-wpos p)))
+         (when (fx=? wpos wend)
+           (flush-output-port p))
+         (trace "put-bytevector " p " bv=" bv " start=" start " count=" count
+                " end=" end " mode=" mode)
+         (cond
+           ((fx<? count wend)
+            ;; The data will fit in the buffer, possibly after
+            ;; flashing. Reduces calls to the sink.
+            (unless (fx<? count (fx- wend wpos))
+              (flush-output-port p))
+            (let ((wpos (port-buffer-wpos p)))
+              (bytevector-copy! bv start buf wpos count)
+              (port-buffer-wpos-set! p (fx+ wpos count))))
+           (else
+            ;; The data to write is larger than the buffer, so flush
+            ;; the buffer and use the sink directly. This also reduces
+            ;; calls to the sink, assuming the sink can handle
+            ;; relatively large buffers.
+            (flush-output-port p)
+            (let ((sink (port-sink p)))
+              (let lp ((i start)
+                       (k count))
+                (when (fxpositive? k)
+                  (let ((bytes (sink bv i k)))
+                    (unless (fx<=? 0 bytes k)
+                      (error 'put-bytevector "Bad write! return value" p bytes))
+                    (let ((i* (fx+ i bytes))
+                          (k* (fx- k bytes)))
+                      (lp i* k*)))))))))))))
 
 ;;; Textual output
+
+(define (port-output-overflow-char p c who)
+  (unless (output-port-open? p)
+    (assertion-violation who "Expected an open port" p c))
+  (when (and (not (eqv? 0 (port-buffer-wpos p)))
+             (fx=? (port-buffer-wpos p) (port-buffer-wend p)))
+    (flush-output-port p))
+  (let ((wpos (port-buffer-wpos p)))
+    (string-set! (port-buffer p) wpos c)
+    (port-buffer-wpos-set! p (fx+ wpos 1)))
+  (when (or (eq? c (port-nl p))
+            (fx>=? (port-buffer-wpos p) (port-buffer-wend p)))
+    (flush-output-port p)))
 
 (define (put-char p c)
   (unless (char? c)
     (assertion-violation 'put-char "Expected a character" p c))
-  (cond
-    ((output-port? p)
-     (port-ensure-direction! p 'output)
-     (let ((b (port-buffer p))
-           (w (port-buffer-w p)))
-       ;; There is always room for at least one char.
-       (unless (string? b)
-         (assertion-violation 'put-char "The port is closed" p c))
-       (string-set! b w c)
-       (let ((w* (fx+ w 1)))
-         (trace "put-char " c " b=" b " r=" (port-buffer-r p) " w=" w " w*=" w*)
-         (port-buffer-w-set! p w*)
-         (when (or (fx=? w* (string-length b))
-                   (and (eqv? c #\linefeed)
-                        (eqv? (port-buffer-mode p) 'line)))
-           (flush-output-port p)))))
-    (else
-     (assertion-violation 'put-char "Expected an output port" p c))))
+  (unless (textual-output-port? p)
+    (assertion-violation 'put-char "Expected a textual output port" p c))
+  (let ((wpos (port-buffer-wpos p)))
+    (cond ((or (fx=? wpos (port-buffer-wend p))
+               (eq? c (port-nl p)))
+           (port-output-overflow-char p c 'put-char))
+          (else
+           (string-set! (port-buffer p) wpos c)
+           (port-buffer-wpos-set! p (fx+ wpos 1))))))
 
 (define put-string
   (case-lambda
@@ -1144,16 +1142,6 @@
 ;;; Input/output ports
 
 ;; open-file-input/output-port is defined elsewhere.
-
-(define (port-ensure-direction! port direction)
-  (unless (eq? (port-direction port) direction)
-    (case (port-direction port)
-      ((output)
-       (flush-output-port port))
-      ((input)
-       (port-buffer-r-set! port 0)
-       (port-buffer-w-set! port 0)))
-    (port-direction-set! port direction)))
 
 ;;; Simple I/O
 
