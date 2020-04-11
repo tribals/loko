@@ -97,8 +97,6 @@
                       (pass (test-then x))
                       (pass (test-else x))))
           ((funcall? x)
-           ;; TODO: check if the operator and operands are like in a
-           ;; let form. also check for call-with-values, maybe?
            (let ((op (funcall-operator x))
                  (operands (funcall-operand* x)))
              (cond ((and (proc? op) (match-formals op operands))
@@ -111,6 +109,13 @@
                                   (map pass operands)
                                   (funcall-label x)
                                   (funcall-source x))))))
+          ((mv-call? x)
+           (make-mv-call (pass (mv-call-producer x))
+                         (pass (mv-call-consumer x))
+                         (mv-call-source x)))
+          ((mv-values? x)
+           (make-mv-values (map pass (mv-values-expr* x))
+                           (mv-values-source x)))
           ((const? x) x)
           ((ref? x) x)
           ((primref? x) x)

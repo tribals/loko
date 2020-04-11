@@ -1805,14 +1805,14 @@
 
 ;; Centered division.
 (define (div0-and-mod0 a b)
-  (let-values (((d m) (div-and-mod a b)))
-    (if (negative? b)
-        (if (< m (/ (- b) 2))
+  (let-values (((d m) (sys:div-and-mod a b)))
+    (if (sys:negative? b)
+        (if (sys:< m (sys:/ (sys:- b) 2))
             (values d m)
-            (values (- d 1) (+ m b)))
-        (if (< m (/ b 2))
+            (values (sys:- d 1) (sys:+ m b)))
+        (if (sys:< m (sys:/ b 2))
             (values d m)
-            (values (+ d 1) (- m b))))))
+            (values (sys:+ d 1) (sys:- m b))))))
 
 (define (div0 a b)
   (let-values (((d _) (div0-and-mod0 a b)))

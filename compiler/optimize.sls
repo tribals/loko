@@ -2383,7 +2383,6 @@
                     (gap-for-each fixup-sp! (bblk-line* cblk)))
                   bblk*))
 
-
 ;;; Stack location liveness annotation for the GC
 
   ;; The liveness annotator translates the liveness information into

@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -31,6 +31,11 @@
 (define (lib-stacks:text)
   (define %heap-rem 'r13)
   (define %alloc 'r14)
+  (define %value-count 'r10d)
+  (define %ret-reg* '(rdi rsi rdx rcx r8 r9))
+
+  (define :mv '#(restore-stack mv))
+  (define :mv-done '#(restore-stack mv done))
   (define (pvec i) `(,(+ 8 (* 8 i) (- (tag 'vector)))))
 
   `((%align 8)
@@ -89,9 +94,8 @@
     ;;;
     (%align 8)
     (%label restore-stack switch-stack)
-    ;; rdx is a stack box (see above) that contains the stack to be
-    ;; restored. rax is a value to return, so don't touch it. TODO:
-    ;; this should be multiple values.
+    ;; * rdx is a stack box with the stack to be restored
+    ;; * rax is the return value (unpacked by call/cc)
 
     ;; Find the top of the stack
     (mov rdi (mem+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)))
@@ -104,6 +108,8 @@
     (lea rsi (mem+ rdx 8 8 ,(- (tag 'box))))
     (mov rsp rdi)
     (rep.movs (mem64+ rdi) (mem64+ rsi))
+
+    (clc)
     (ret)                             ;rax is set by $restore-stack
 
     ;;;

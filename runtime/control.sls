@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -44,7 +44,7 @@
             with-exception-handler raise raise-continuable
             assertion-violation error)
     (only (loko) parameterize make-parameter)
-    (prefix (only (rnrs) procedure? apply) sys:)
+    (prefix (only (rnrs) procedure? apply call-with-values values) sys:)
     (loko system $primitives)
     (loko system $host)
     (only (loko runtime context)
@@ -76,23 +76,34 @@
                          ;; by consargs.
                          (car rest))))))))
 
-;; Terrible temporary hack. Note that this should work:
+(define (call-with-values x y)
+  (sys:call-with-values x y))
+
+;; This should also work:
 ;; (define (values . things)
 ;;    (call/cc (lambda (cont) (apply cont things))))
-(define magic '#(mv))
+
 (define values
   (case-lambda
-    (() (if #f #f))
-    ((x) x)
-    (xs (cons magic xs))))
-(define (call-with-values producer consumer)
-  (let ((x (producer)))
-    (cond ((and (pair? x) (eq? magic (car x)))
-           (apply consumer (cdr x)))
-          (($void? x)
-           (consumer))
-          (else
-           (consumer x)))))
+    (()                            (sys:values))
+    ((a)                           a)
+    ((a b)                         (sys:values a b))
+    ((a b c)                       (sys:values a b c))
+    ((a b c d)                     (sys:values a b c d))
+    ((a b c d e)                   (sys:values a b c d e))
+    ((a b c d e f)                 (sys:values a b c d e f))
+    ((a b c d e f g)               (sys:values a b c d e f g))
+    ((a b c d e f g h)             (sys:values a b c d e f g h))
+    ((a b c d e f g h i)           (sys:values a b c d e f g h i))
+    ((a b c d e f g h i j)         (sys:values a b c d e f g h i j))
+    ((a b c d e f g h i j k)       (sys:values a b c d e f g h i j k))
+    ((a b c d e f g h i j k l)     (sys:values a b c d e f g h i j k l))
+    ((a b c d e f g h i j k l m)   (sys:values a b c d e f g h i j k l m))
+    ((a b c d e f g h i j k l m n) (sys:values a b c d e f g h i j k l m n))
+    (xs
+     '($list->values xs)
+     (display "TODO: values" (current-error-port))
+     (let lp () (lp)))))
 
 ;;; Continuations, dynamic-wind, exceptions.
 
@@ -107,11 +118,10 @@
 
 (define (call/cc proc)
   (let ((k ($copy-stack)))
-    ;; The interesting thing about $copy-stack is that it will
-    ;; return multiple times. The first time it returns a copy of
-    ;; the stack. The following times it returns the values passed
-    ;; to the continuation.
-    (cond ((and ($box? k) (eq? ($box-type k) 'stack))
+    ;; The $copy-stack call returns multiple times.
+    ;; The first time it returns a copy of the stack.
+    ;; The following times it returns values via $restore-stack.
+    (cond (($box? k) (eq? ($box-type k) 'stack)
            ;; Based on code from SLIB's dynwind.scm.
            ;;
            ;; Copyright (c) 1992, 1993 Aubrey Jaffer
@@ -145,20 +155,15 @@
                                 (from)
                                 (do-winds to (fx- delta 1)))))))
                     (continuation
-                     (case-lambda
-                       ((v)
-                        (do-winds old-winders
-                                  (fx- (length *winders*)
-                                       (length old-winders)))
-                        ($restore-stack k v))
-                       (v*
-                        (do-winds old-winders
-                                  (fx- (length *winders*)
-                                       (length old-winders)))
-                        ($restore-stack k (cons magic v*))))))
+                     (lambda v*
+                       (do-winds old-winders
+                                 (fx- (length *winders*)
+                                      (length old-winders)))
+                       ;; TODO: Avoid consing here
+                       ($restore-stack k v*))))
              (proc continuation)))
           (else
-           k))))
+           (apply values k)))))
 
 (define call/1cc call/cc)
 

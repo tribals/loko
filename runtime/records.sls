@@ -105,7 +105,7 @@ record-constructor-descriptors:
                 (case (car (vector-ref fields fi))
                   ;; Uses a bitmask to indicate mutability.
                   ((immutable) mut)
-                  ((mutable) (bitwise-ior mut (expt 2 idx)))
+                  ((mutable) (bitwise-ior mut (bitwise-arithmetic-shift-left 1 idx)))
                   (else
                    (assertion-violation who "Incorrect field specification"
                                         fields)))))

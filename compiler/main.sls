@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -28,6 +28,7 @@
     (loko compiler let)
     (loko compiler letrec)
     (loko compiler cp0)
+    (loko compiler values)
     (loko compiler mutation)
     (loko compiler freevar)
     (loko compiler loops)
@@ -83,18 +84,19 @@
   (define (progress step)
     ;; (display (list step) (current-error-port))
     #f)
-  (let* ((_ (progress 'recordize))
-         (c (pass-recordize name code))
+  (let* ((c (pass-recordize name code))
          (_ (progress 'let))
          (c (pass-let c))
          (_ (progress 'letrec))
          (c (pass-letrec c))
          (_ (progress 'cp0))
          (c (pass-cp0 c))
-         (_ (progress 'let))
-         (c (pass-let c))
          (_ (progress 'mutation))
          (c (pass-mutation c))
+         (_ (progress 'values))
+         (c (pass-values c))
+         (_ (progress 'let))
+         (c (pass-let c))
          (_ (progress 'freevar))
          (c (pass-freevar c))
          (_ (progress 'loops))
@@ -102,6 +104,5 @@
          (_ (progress 'infer))
          (c (pass-infer c))
          (_ (progress 'closure))
-         ;; (_ (pretty-print (record->sexpr c)))
          (c (pass-closure name c)))
     c)))

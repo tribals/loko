@@ -323,7 +323,8 @@
                            (js . jns) (jns . js)
                            (jz . jnz) (jnz . jz)
                            (jo . jno) (jno . jo)
-                           (jb . jnb) (jnb . jb)))
+                           (jb . jnb) (jnb . jb)
+                           (jc . jnc) (jnc . jc)))
                => cdr)
               (else
                (display "WARNING: could not reverse branch condition ")
@@ -726,7 +727,7 @@
      ;; are multiple return values? perhaps the code generator must
      ;; note that somehow. The callee-save registers, rbx and rbp,
      ;; are assumed to be used by the caller.
-     (values 'return 0 (register-set 'rax 'rbx 'rbp)))
+     (values 'return 0 (register-set 'rax 'rbx 'rbp 'rflags)))
     ((cli sti clc stc)
      (values '? rFLAGS 0))
     ((int1 int3 ud2)
@@ -745,12 +746,28 @@
                 '(rax rdi rsi rdx r10 r8 r9)
                 '(rdi rsi rdx rcx r8 r9)))
           (do ((reg* %arg-reg* (cdr reg*))
-               (uses (if (memq call-type '(apply-tail tail))
-                         (register-set 'rax 'rbx 'rbp)
-                         0)
+               (uses (case call-type
+                       ((apply-tail tail)
+                        (register-set 'rax 'rbx 'rbp))
+                       ((mv-tail)
+                        (apply register-set 'rax 'rbx 'rbp
+                               %arg-reg*))
+                       ((mv)         ;might be any number of arguments
+                        (apply register-set 'rax %arg-reg*))
+                       (else 0))
                      (bitwise-ior uses (register-set (car reg*))))
                (numargs numargs (fx- numargs 1)))
               ((or (null? reg*) (eqv? numargs 0))
+               (values 'directive 0 uses))))]
+       [('%comment 'mv-values numvals . _)
+        (let ()
+          (define %ret-reg* '(rdi rsi rdx rcx r8 r9))
+          (define %value-count 'r10)
+          (do ((reg* %ret-reg* (cdr reg*))
+               (uses (register-set %value-count)
+                     (bitwise-ior uses (register-set (car reg*))))
+               (numvals numvals (fx- numvals 1)))
+              ((or (null? reg*) (eqv? numvals 0))
                (values 'directive 0 uses))))]
        #;
        [('%comment 'LIVENESS sets* uses*)
