@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -207,6 +207,12 @@
               (else
                (lp (cdr/f t) (cddr/f h) (cdr l) (cons (car l) r)))))))
 
+(define (%fast-reverse x)
+  (let lp ((x x) (r '()))
+    (if (null? x)
+        r
+        (lp (cdr x) (cons (car x) r)))))
+
 (define (list-tail list k)
   (define who 'list-tail)
   (when (or (not (fixnum? k)) (fxnegative? k))
@@ -219,7 +225,6 @@
 
 (define (list-ref list k)
   (define who 'list-ref)
-  ;; Cycles probably do not matter here.
   (when (or (not (fixnum? k)) (fxnegative? k))
     (assertion-violation who "Expected a non-negative fixnum" k))
   (let lp ((l list) (i k))
@@ -227,51 +232,97 @@
         (if (eqv? i 0) (car l) (lp (cdr l) (fx+ i -1)))
         (assertion-violation who "Expected a list of length at least k+1" list k))))
 
-;; FIXME: error checking.
 (define map
   (case-lambda
-    ((f l)
-     (let lp ((l l))
-       (if (null? l)
-           '()
-           (sys:cons (f (car l)) (lp (sys:cdr l))))))
-    ((f a b)
-     (let lp ((a a)
-              (b b))
-       (if (null? a)
-           '()
-           (sys:cons (f (sys:car a) (sys:car b))
-                     (lp (sys:cdr a) (sys:cdr b))))))
-    ((f l . ls)
-     (let lp ((l l)
-              (ls ls))
-       (if (null? l)
-           '()
-           (sys:cons (apply f (car l) (%fast-map sys:car ls '()))
-                     (lp (cdr l) (%fast-map sys:cdr ls '()))))))))
+    ((f x)
+     (if (null? x)
+         '()
+         (let lp ((t (cdr/f x)) (h (cddr/f x)) (l x) (r '()))
+           (cond
+             ((eq? t h)
+              (assertion-violation 'map "Expected a proper list" f x))
+             (else
+              (let ((r (sys:cons (f (sys:car l)) r)))
+                (if (null? t)
+                    (%fast-reverse r)
+                    (lp (cdr/f t) (cddr/f h) (sys:cdr l) r))))))))
+    ((f x y)
+     (cond ((null? x)
+            (unless (null? y)
+              (assertion-violation 'map "Expected lists of the same length" f x y))
+            '())
+           (else
+            (let lp ((t (cdr/f x)) (h (cddr/f x)) (la x) (lb y) (r '()))
+              (cond
+                ((eq? t h)
+                 (assertion-violation 'map "Expected a proper list" f x))
+                (else
+                 (unless (pair? lb)
+                   (assertion-violation "Expected lists of the same length" f x y))
+                 (let ((r (sys:cons (f (car la) (car lb)) r)))
+                   (cond ((null? t)
+                          (unless (and (pair? lb) (null? (cdr lb)))
+                            (assertion-violation "Expected lists of the same length" f x y))
+                          (%fast-reverse r))
+                         (else
+                          (lp (cdr/f t) (cddr/f h) (cdr la) (cdr lb) r))))))))))
+    ((f x . x*)
+     (cond ((null? x)
+            (unless (%fast-for-all null? x*)
+              (apply assertion-violation 'map "Expected lists of the same length" f x x*))
+            '())
+           (else
+            (let lp ((t (cdr/f x)) (h (cddr/f x)) (l x) (l* x*) (r '()))
+              (cond
+                ((eq? t h)
+                 (assertion-violation 'map "Expected a proper list" f x))
+                (else
+                 (unless (%fast-for-all pair? l*)
+                   (apply assertion-violation "Expected lists of the same length" f x x*))
+                 (let ((r (sys:cons (apply f (sys:car l) (%fast-map sys:car l* '())) r)))
+                   (cond ((null? t)
+                          (unless (%fast-for-all (lambda (x) (and (pair? x) (null? (cdr x)))) l*)
+                            (apply assertion-violation "Expected lists of the same length" f x x*))
+                          (%fast-reverse r))
+                         (else
+                          (lp (cdr/f t) (cddr/f h) (sys:cdr l)
+                              (%fast-map sys:cdr l* '()) r))))))))))))
 
-;; TODO: fix this. more cases and checks. in particular, cycle-finding
 (define for-each
   (case-lambda
-    ((f l)
-     (unless (null? l)
-       (let lp ((l l))
-         (cond ((null? (cdr l))
-                (f (car l)))
+    ((f x)
+     (unless (null? x)
+       (let lp ((t (cdr/f x)) (h (cddr/f x)) (l x))
+         (cond ((eq? t h)
+                (assertion-violation 'for-each "Expected a proper list" x))
+               ((null? (cdr l)) (f (car l)))
                (else
                 (f (car l))
-                (lp (cdr l)))))))
+                (lp (cdr/f t) (cddr/f h) (cdr l)))))))
+    ((f x y)
+     (if (null? x)
+         (unless (null? y)
+           (assertion-violation 'for-each "Expected lists of the same length" f x y))
+         (let lp ((t (cdr/f x)) (h (cddr/f x)) (la x) (lb y))
+           (cond ((eq? t h)
+                  (assertion-violation 'for-each "Expected a proper list" x y))
+                 ((null? (cdr la))
+                  (f (car la) (car lb)))
+                 (else
+                  (f (car la) (car lb))
+                  (lp (cdr/f t) (cddr/f h) (cdr la) (cdr lb)))))))
+    ;; TODO: add checks
     ((f l1 . ls)
-     (define (go-wrong)
-       (assertion-violation 'for-each
-                            "The lists do not have the same length" l1 ls))
      (cond ((null? l1)
-            (unless (%fast-for-all null? ls) (go-wrong)))
+            (unless (%fast-for-all null? ls)
+              (assertion-violation 'for-each
+                                   "Expected lists of the same length" f l1 ls)))
            (else
             (let lp ((l1 l1) (ls ls))
               (cond ((null? (cdr l1))
                      (unless (%fast-for-all (lambda (l) (null? (cdr l))) ls)
-                       (go-wrong))
+                       (assertion-violation 'for-each
+                                            "Expected lists of the same length" f l1 ls))
                      (apply f (car l1) (%fast-map sys:car ls '())))
                     (else
                      (apply f (car l1) (%fast-map sys:car ls '()))
@@ -279,7 +330,8 @@
                        (let ((has-null (sys:exists sys:null? ls)))
                          (when (or (and (null? l1) (not has-null))
                                    (and (pair? l1) has-null))
-                           (go-wrong)))
+                           (assertion-violation 'for-each
+                                                "Expected lists of the same length" f l1 ls)))
                        (lp l1 ls))))))))))
 
 ;;; (rnrs lists)
@@ -371,7 +423,7 @@
       (values '() '())
       (let lp ((rett '()) (retf '()) (x list) (t (cdr/f list)) (h (cddr/f list)))
         (cond ((null? x)
-               (values (sys:reverse rett) (sys:reverse retf)))
+               (values (%fast-reverse rett) (%fast-reverse retf)))
               ((eq? t h)
                (assertion-violation 'partition
                                     "This is not a proper list" list))
@@ -500,7 +552,7 @@
                '()
                (let lp ((ret '()) (x list) (t (cdr/f list)) (h (cddr/f list)))
                  (cond ((null? x)
-                        (sys:reverse ret))
+                        (%fast-reverse ret))
                        ((eq? t h)
                         (assertion-violation 'name "Expected a proper list" list))
                        ((match? (car x))
