@@ -169,7 +169,7 @@
                          0 0 (expt 2 12) #f))
     ,@(elf-64-assembler (make-elf-section
                          (string-table-byte-index sections ".bss")
-                         SHT-NULL (bitwise-ior SHF-WRITE SHF-ALLOC)
+                         SHT-NOBITS (bitwise-ior SHF-WRITE SHF-ALLOC)
                          'bss
                          0 '(- bss-end bss)
                          0 0 (expt 2 12) #f))
