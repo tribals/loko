@@ -2246,7 +2246,7 @@
                      `(mov edx ,(immediate #f))
                      `(setnp ah)         ;eax=#f if NaN
                      `(cmovne eax edx))  ;eax=#f is not equal
-               'eax)
+               'rax)
               ((fl>?)
                (cg-test ctxt 'rflags.nbe))))]
          [_ (cg-primcall-proc name operand* ctxt env tail?)]))
