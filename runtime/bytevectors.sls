@@ -107,12 +107,11 @@
 
 (define make-bytevector
   (case-lambda
-    ;; XXX: the hope here is that the memory management will have
-    ;; taken care to zero out all memory before allowing it to be
-    ;; used for objects.
+    ;; XXX: assumes uninitialized memory is zeroed
     ((len) (make-bytevector len 0))
     ((len fill)
      (assert (fx>=? len 0))
+     (assert (fx<=? -128 fill 255))
      (if (eqv? len 0)
          #vu8()
          (let ((bv ($make-bytevector len)))
@@ -123,10 +122,10 @@
 (define (bytevector-length x) (sys:bytevector-length x))
 
 (define (bytevector=? bv1 bv2)
-  (or
-    (eq? bv1 bv2)
-    (let ((len (bytevector-length bv1)))
-      (and (fx=? len (bytevector-length bv2))
+  (let ((len (bytevector-length bv1)))
+    (and (fx=? len (bytevector-length bv2))
+         (or
+           (eq? bv1 bv2)
            (let ((len32 (fxand len -4)))
              (let lp ((i 0))
                (cond ((fx=? i len32)

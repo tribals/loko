@@ -51,23 +51,15 @@
     (lambda (p)
       (display v p))))
 
-(define symbol=?
-  (case-lambda
-    ((x y)
-     (unless (symbol? x)
-       (assertion-violation 'symbol=? "Expected a symbol" x))
-     (unless (symbol? y)
-       (assertion-violation 'symbol=? "Expected a symbol" y))
-     (eq? x y))
-    ((x . x*)
-     (unless (symbol? x)
-       (assertion-violation 'symbol=? "Expected a symbol" x))
-     (let lp ((x* x*))
-       (or (null? x*)
-           (if (symbol? (car x*))
-               (and (eq? x (car x*))
-                    (lp (cdr x*)))
-               (assertion-violation 'symbol=? "Expected a symbol" (car x*))))))))
+(define (symbol=? x y . x*)
+  (unless (and (symbol? x) (symbol? y))
+    (apply assertion-violation 'symbol=? "Expected symbols" x y x*))
+  (let lp ((x* x*) (ret (eq? x y)))
+    (if (null? x*)
+        ret
+        (if (symbol? (car x*))
+            (lp (cdr x*) (and ret (eq? x (car x*))))
+            (apply assertion-violation 'symbol=? "Expected a symbol" x y x*)))))
 
 ;; FNV-1 hash
 (define bytevector-hash

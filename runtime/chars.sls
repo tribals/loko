@@ -53,31 +53,18 @@
        #'(define name
            (case-lambda
              ((x y)
-              (if (and (char? x) (char? y))
-                  (same? (->obj x) (->obj y))
-                  (assertion-violation 'name
-                                       "This procedure needs characters." x y)))
+              (same? (->obj x) (->obj y)))
              ((x y z)
-              (if (and (char? x) (char? y) (char? z))
-                  (let ((x (->obj x)) (y (->obj y)) (z (->obj z)))
-                    (and (same? x y) (same? y z)))
-                  (assertion-violation 'name
-                                       "This procedure needs characters." x y z)))
-             ((x y . y*)
-              (if (and (char? x) (char? y))
-                  (and (same? (->obj x) (->obj y))
-                       (let lp ((x y) (y* y*))
-                         (or (null? y*)
-                             (let ((y (car y*)))
-                               (if (char? y)
-                                   (and (same? (->obj x) (->obj y))
-                                        (lp y (cdr y*)))
-                                   (assertion-violation 'name
-                                                        "This procedure needs characters." y))))))
-                  (apply assertion-violation 'name
-                         "This procedure needs characters." x y y*)))))))))
+              (let ((x (->obj x)) (y (->obj y)) (z (->obj z)))
+                (and (same? x y) (same? y z))))
+             ((x y^ . y*^)
+              (let lp ((x y^) (y* y*^) (ret (same? (->obj x) (->obj y^))))
+                (if (null? y*)
+                    ret
+                    (let ((y (car y*)))
+                      (lp y (cdr y*) (and (same? (->obj x) (->obj y)) ret))))))))))))
 
-(define-char-predicate char=? eq? (lambda (x) x))
+(define-char-predicate char=? eq? (lambda (x) (char->integer x) x))
 
 (define-char-predicate char<? fx<? char->integer)
 
@@ -125,7 +112,7 @@
   (let ((i (char->integer c)))
     (if (fx<=? i (char->integer #\delete))
         (or (fx<=? #x09 i #x0D)
-            (eq? c #\space))
+            (eqv? c #\space))
         (char-set-contains? char-set:r6rs-whitespace c))))
 
 (define (char-upper-case? c)

@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -66,15 +66,17 @@
              ((args ...)
               body ...)
              ((a b c)
-              (and (CMP a b) (CMP b c)))
+              (let ((x (CMP a b)) (y (CMP b c)))
+                (and x y)))
              ((a b c d)
-              (and (CMP a b) (CMP b c) (CMP c d)))
+              (let ((x (CMP a b)) (y (CMP b c)) (z (CMP c d)))
+                (and x y z)))
              ((a b c d . e)
-              (and (CMP a b c d)
-                   (let lp ((d d) (e e))
-                     (or (null? e)
-                         (and (CMP d (car e))
-                              (lp (car e) (cdr e)))))))))))))
+              (let lp ((d d) (e e) (ret (CMP a b c d)))
+                (if (null? e)
+                    ret
+                    (lp (car e) (cdr e)
+                        (and (CMP d (car e)) ret)))))))))))
 
 (define-comparator (fl=? a b) (sys:fl=? a b))
 

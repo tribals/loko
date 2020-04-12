@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -77,75 +77,71 @@
 (define string=?
   (case-lambda
     ((x1 x2)
-     (or (eq? x1 x2)
-         (and (fx=? (string-length x1) (string-length x2))
+     (and (fx=? (string-length x1) (string-length x2))
+          (or (eq? x1 x2)
               (let ((len (string-length x1)))
                 (let lp ((i 0))
                   (or (fx=? i len)
                       (and (eq? (string-ref x1 i) (string-ref x2 i))
                            (lp (fx+ i 1)))))))))
     ((x1 x2 . x*)
-     (and (string=? x1 x2)
-          (let lp ((x* x*))
-            (or (null? x*)
-                (and (string=? x1 (car x*))
-                     (lp (cdr x*)))))))))
+     (let lp ((x* x*) (ret (string=? x1 x2)))
+       (if (null? x*)
+           ret
+           (lp (cdr x*) (and (string=? x1 (car x*)) ret)))))))
 
 (define string<?
   (case-lambda
     ((x1 x2)
-     (if (eq? x1 x2)
-         #f
-         (let lp ((i 0))
-           (cond ((fx=? i (string-length x2)) #f)
-                 ((fx=? i (string-length x1)) #t)
-                 (else
-                  (let ((c1 (string-ref x1 i))
-                        (c2 (string-ref x2 i)))
-                    (cond ((char>? c1 c2) #f)
-                          ((char<? c1 c2) #t)
-                          (else (lp (fx+ i 1))))))))))
+     (let lp ((i 0))
+       (cond ((fx=? i (string-length x2)) #f)
+             ((fx=? i (string-length x1)) #t)
+             ((eq? x1 x2) #f)
+             (else
+              (let ((c1 (string-ref x1 i))
+                    (c2 (string-ref x2 i)))
+                (cond ((char>? c1 c2) #f)
+                      ((char<? c1 c2) #t)
+                      (else (lp (fx+ i 1)))))))))
     ((x1 x2 . x*)
-     (and (string<? x1 x2)
-          (let lp ((x x2) (x* x*))
-            (or (null? x*)
-                (and (string<? x (car x*))
-                     (lp (car x*) (cdr x*)))))))))
+     (let lp ((x x2) (x* x*) (ret (string<? x1 x2)))
+       (if (null? x*)
+           ret
+           (lp (car x*) (cdr x*) (and (string<? x (car x*)) ret)))))))
 
 (define string<=?
   (case-lambda
     ((x1 x2)
      (not (string>? x1 x2)))
     ((x1 x2 . x*)
-     (and (string<=? x1 x2)
-          (let lp ((x x2) (x* x*))
-            (or (null? x*)
-                (and (string<=? x (car x*))
-                     (lp (car x*) (cdr x*)))))))))
+     (let lp ((x x2) (x* x*) (ret (string<=? x1 x2)))
+       (if (null? x*)
+           ret
+           (lp (car x*) (cdr x*) (and (string<=? x (car x*)) ret)))))))
 
 (define string>?
   (case-lambda
     ((x1 x2)
      (string<? x2 x1))
     ((x1 x2 . x*)
-     (and (string>? x1 x2)
-          (let lp ((x x2) (x* x*))
-            (or (null? x*)
-                (and (string>? x (car x*))
-                     (lp (car x*) (cdr x*)))))))))
+     (let lp ((x x2) (x* x*) (ret (string>? x1 x2)))
+       (if (null? x*)
+           #f
+           (lp (car x*) (cdr x*) (and (string>? x (car x*)) ret)))))))
 
 (define string>=?
   (case-lambda
     ((x1 x2)
      (not (string<? x1 x2)))
     ((x1 x2 . x*)
-     (and (string>=? x1 x2)
-          (let lp ((x x2) (x* x*))
-            (or (null? x*)
-                (and (string>=? x (car x*))
-                     (lp (car x*) (cdr x*)))))))))
+     (let lp ((x x2) (x* x*) (ret (string>=? x1 x2)))
+       (if (null? x*)
+           ret
+           (lp (car x*) (cdr x*) (and (string>=? x (car x*)) ret)))))))
 
 (define (substring string start end)
+  (unless (string? string)
+    (assertion-violation 'substring "Expected a string" string start end))
   (let ((len (fx- end start)))
     (do ((new (make-string len))
          (i 0 (fx+ i 1)))
@@ -225,11 +221,10 @@
                   (and (char-ci=? (string-ref x1 i) (string-ref x2 i))
                        (lp (fx+ i 1))))))))
     ((x1 x2 . x*)
-     (and (string-ci=? x1 x2)
-          (let lp ((x* x*))
-            (or (null? x*)
-                (and (string-ci=? x1 (car x*))
-                     (lp (cdr x*)))))))))
+     (let lp ((x* x*) (ret (string-ci=? x1 x2)))
+       (if (null? x*)
+           ret
+           (lp (cdr x*) (and (string-ci=? x1 (car x*)) ret)))))))
 
 (define string-ci<?
   (case-lambda
@@ -246,44 +241,40 @@
                           ((char-ci<? c1 c2) #t)
                           (else (lp (fx+ i 1))))))))))
     ((x1 x2 . x*)
-     (and (string-ci<? x1 x2)
-          (let lp ((x x2) (x* x*))
-            (or (null? x*)
-                (and (string-ci<? x (car x*))
-                     (lp (car x*) (cdr x*)))))))))
+     (let lp ((x x2) (x* x*) (ret (string-ci<? x1 x2)))
+       (if (null? x*)
+           ret
+           (lp (car x*) (cdr x*) (and (string-ci<? x (car x*)) ret)))))))
 
 (define string-ci>?
   (case-lambda
     ((x1 x2)
      (string-ci<? x2 x1))
     ((x1 x2 . x*)
-     (and (string-ci>? x1 x2)
-          (let lp ((x x2) (x* x*))
-            (or (null? x*)
-                (and (string-ci>? x (car x*))
-                     (lp (car x*) (cdr x*)))))))))
+     (let lp ((x x2) (x* x*) (ret (string-ci>? x1 x2)))
+       (if (null? x*)
+           ret
+           (lp (car x*) (cdr x*) (and (string-ci>? x (car x*)) ret)))))))
 
 (define string-ci<=?
   (case-lambda
     ((x1 x2)
      (not (string-ci>? x1 x2)))
     ((x1 x2 . x*)
-     (and (string-ci<=? x1 x2)
-          (let lp ((x x2) (x* x*))
-            (or (null? x*)
-                (and (string-ci<=? x (car x*))
-                     (lp (car x*) (cdr x*)))))))))
+     (let lp ((x x2) (x* x*) (ret (string-ci<=? x1 x2)))
+       (if (null? x*)
+           ret
+           (lp (car x*) (cdr x*) (and (string-ci<=? x (car x*)) ret)))))))
 
 (define string-ci>=?
   (case-lambda
     ((x1 x2)
      (not (string-ci<? x1 x2)))
     ((x1 x2 . x*)
-     (and (string-ci>=? x1 x2)
-          (let lp ((x x2) (x* x*))
-            (or (null? x*)
-                (and (string-ci>=? x (car x*))
-                     (lp (car x*) (cdr x*)))))))))
+     (let lp ((x x2) (x* x*) (ret (string-ci>=? x1 x2)))
+       (if (null? x*)
+           ret
+           (lp (car x*) (cdr x*) (and (string-ci>=? x (car x*)) ret)))))))
 
 ;;; TODO: real implementations
 
@@ -325,13 +316,17 @@
                    (lp (fx+ i 1) #f)))))))))
 
 (define (string-normalize-nfd str)
+  (assert (string? str))
   str)
 
 (define (string-normalize-nfkd str)
+  (assert (string? str))
   str)
 
 (define (string-normalize-nfc str)
+  (assert (string? str))
   str)
 
 (define (string-normalize-nfkc str)
+  (assert (string? str))
   str))
