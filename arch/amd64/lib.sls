@@ -81,6 +81,7 @@
   (define %heap-rem 'r13)
   (define %alloc 'r14)
   (define %arg-reg* '(rdi rsi rdx rcx r8 r9))
+  (define %ret-reg* %arg-reg*)
 
   (define (pvec i) `(,(+ 8 (* 8 i) (- (tag 'vector)))))
 
@@ -116,9 +117,8 @@
     ;;;
     ;;; Allocates lists for optional arguments
     ;;;
-
     (%align 8)
-    (%label consargs scheme-init)
+    (%label consargs values)
     ,@(let ((gc (vector 'gc))
             (gc-now (vector 'gc-now))
             (gc-done (vector 'gc-done))
@@ -238,6 +238,42 @@
                 (call stop-and-copy)
                 ,@(map (lambda (reg) `(pop ,reg)) (reverse saved))))
           (jmp ,gc-done)))
+
+    ;;;
+    ;;; Unpacks a list of values to multiple return values
+    ;;;
+    (%align 8)
+    (%label values scheme-init)
+    ;; * rdi is a list of values (six or more)
+    (mov r11 rdi)
+    (mov ,(list-ref %ret-reg* 0) (mem64+ r11 ,(fx- (tag 'pair)))) ;car
+    (mov r11 (mem64+ r11 8 ,(fx- (tag 'pair)))) ;cdr
+    (mov ,(list-ref %ret-reg* 1) (mem64+ r11 ,(fx- (tag 'pair))))
+    (mov r11 (mem64+ r11 8 ,(fx- (tag 'pair))))
+    (mov ,(list-ref %ret-reg* 2) (mem64+ r11 ,(fx- (tag 'pair))))
+    (mov r11 (mem64+ r11 8 ,(fx- (tag 'pair))))
+    (mov ,(list-ref %ret-reg* 3) (mem64+ r11 ,(fx- (tag 'pair))))
+    (mov r11 (mem64+ r11 8 ,(fx- (tag 'pair))))
+    (mov ,(list-ref %ret-reg* 4) (mem64+ r11 ,(fx- (tag 'pair))))
+    (mov r11 (mem64+ r11 8 ,(fx- (tag 'pair))))
+    (mov ,(list-ref %ret-reg* 5) (mem64+ r11 ,(fx- (tag 'pair))))
+    (mov r11 (mem64+ r11 8 ,(fx- (tag 'pair))))
+    (mov r10 ,(immediate -6))
+    ,@(let ((loop (vector 'loop))
+            (done (vector 'done)))
+        ;; Place any additional values on the stack
+        `((%label ,loop)
+          (cmp r11d ,(immediate '()))
+          (je ,done)
+          (mov rax (mem64+ r11 ,(fx- (tag 'pair)))) ;car
+          (mov r11 (mem64+ r11 8 ,(fx- (tag 'pair)))) ;cdr
+          (mov (mem64+ rsp r10 ,(immediate 6) -8) rax)
+          (sub r10 ,(immediate 1))
+          (jmp ,loop)
+          (%label ,done)))
+    (mov rax ,(car %ret-reg*))
+    (stc)
+    (ret)
 
     ;;;
     ;;; Setup the process environment and start Scheme.

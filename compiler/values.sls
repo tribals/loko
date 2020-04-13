@@ -55,7 +55,8 @@
     values
     eval
     cpuid
-    force))
+    force
+    $values))
 
 (define (single-valued? x)
   (cond ((const? x) #t)

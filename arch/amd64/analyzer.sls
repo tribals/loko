@@ -531,6 +531,8 @@
                  (bitwise-ior (cond ((member (cadr inst)
                                              '(restore-stack))
                                      (register-set 'rax 'rdx))
+                                    ((member (cadr inst) '(values))
+                                     (register-set 'rdi))
                                     (else
                                      0))
                               (operand (cadr inst))))))

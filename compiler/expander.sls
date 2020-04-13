@@ -1196,6 +1196,7 @@
     ($copy-stack              $p)
     ($restore-stack           $p)
     ($switch-stack            $p)
+    ($values                  $p)
     ($void->fixnum            $p)
     ($void?                   $p)
     ($valgrind                $p)

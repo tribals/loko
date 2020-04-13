@@ -2043,6 +2043,13 @@
                `(mov rax ,v*)
                `(jmp restore-stack)))
        'rax)
+      (($values)
+       (let ((v* (reg)))
+         (emit `(mov rdi ,(cg (car operand*) 'value env #f)))
+         (cg-restore-callee-save env)
+         (cg-deallocate-frame)
+         (emit `(jmp values))           ;tail call
+         'rax))
       (($bootstrap-symbols)
        (emit `(mov rax (+ bootstrap-symbols ,(tag 'pair))))
        'rax)

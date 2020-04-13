@@ -97,13 +97,9 @@
     ((a b c d e f g h i)           (sys:values a b c d e f g h i))
     ((a b c d e f g h i j)         (sys:values a b c d e f g h i j))
     ((a b c d e f g h i j k)       (sys:values a b c d e f g h i j k))
-    ((a b c d e f g h i j k l)     (sys:values a b c d e f g h i j k l))
-    ((a b c d e f g h i j k l m)   (sys:values a b c d e f g h i j k l m))
-    ((a b c d e f g h i j k l m n) (sys:values a b c d e f g h i j k l m n))
-    (xs
-     '($list->values xs)
-     (display "TODO: values" (current-error-port))
-     (let lp () (lp)))))
+    ;; TODO: do this without consing. This conses up a list just to
+    ;; turn it back to values (but it works, so it's fine for now)
+    (x*                            ($values x*))))
 
 ;;; Continuations, dynamic-wind, exceptions.
 
