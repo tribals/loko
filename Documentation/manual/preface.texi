@@ -1,6 +1,6 @@
 @c -*-texinfo-*-
 @c Loko Scheme Developer's Manual.
-@c Copyright © 2019 Göran Weinholt
+@c Copyright © 2019, 2020 Göran Weinholt
 @c See loko.texi for the license.
 
 @node Preface
@@ -94,6 +94,10 @@ The fibers library is loosely based on @emph{Parallel Concurrent ML}
 by John Reppy, Claudio V.@: Russo and Yingqi Xiao. The API is based on
 Guile fibers by Andy Wingo and the implementation is closely related
 to his blog post @emph{a new concurrent ml}.
+
+The implementation of multiple values is based on @emph{An Efficient
+Implementation of Multiple Return Values in Scheme} by J.@: Michael
+Ashley and R.@: Kent Dybvig. Advice contained wherein not heeded.
 
 Thanks also to Abdulaziz Ghuloum for @emph{An Incremental Approach to
 Compiler Construction}, which helped me consolidate the Scheme
