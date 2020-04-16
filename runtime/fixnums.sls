@@ -77,7 +77,10 @@
           (let ((x (CMP a b)) (y (CMP b c)) (z (CMP c d)))
             (and x y z)))
          ((a b c d . e)
-          (let lp ((d d) (e e) (ret (CMP a b c d)))
+          (let lp ((d d)
+                   (e e)
+                   (ret (let ((x (CMP a b)) (y (CMP b c)) (z (CMP c d)))
+                          (and x y z))))
             (if (null? e)
                 ret
                 (lp (car e) (cdr e)
@@ -211,7 +214,7 @@
     (values d0 d1)))
 
 (define (fx*/carry fx1 fx2 fx3)
-  (let* ((s (+ (* fx1 fx2) fx3 ))
+  (let* ((s (+ (* fx1 fx2) fx3))
          (s0 (mod0 s (expt 2 (fixnum-width))))
          (s1 (div0 s (expt 2 (fixnum-width)))))
     (values s0 s1)))
