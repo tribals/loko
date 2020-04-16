@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -159,6 +159,25 @@
     ;; switch to a bigger heap.
     (mov rdi ,(immediate 'memory))
     (jmp (mem64+ *panic))
+
+    (%align 8)
+    (%label bad-mv-let)
+    ;; This is called from inside a procedure immediately after
+    ;; learning that the wrong number of arguments was returned into
+    ;; an mv-let.
+
+    ;; ((error-invoker) category closure rip irritants)
+    (mov rax ,(immediate 'mv-let))
+    (mov ,(list-ref %arg-reg* 0) rax) ;category
+    (mov ,(list-ref %arg-reg* 1) r15) ;closure
+    (mov rax (mem64+ rsp))
+    (sal rax ,(shift 'fixnum))
+    (mov ,(list-ref %arg-reg* 2) rax) ;RIP
+    (mov ,(list-ref %arg-reg* 3) ,(immediate #f))
+    (mov r10 (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)))
+    (mov r15 (mem64+ r10 8 ,(- (tag 'vector)))) ;error invoker
+    (mov eax ,(immediate -4))                   ;argcount
+    (jmp (mem64+ r15 ,(fx- (tag 'procedure))))
 
     (%align 8)
     (%label formals-mismatch)

@@ -34,7 +34,8 @@
     register-error-invoker
     print-condition
     assertion-error
-    current-winders)
+    current-winders
+    $values)
   (import
     (except (rnrs)
             procedure?
@@ -45,7 +46,8 @@
             assertion-violation error)
     (only (loko) parameterize make-parameter)
     (prefix (only (rnrs) procedure? apply call-with-values values) sys:)
-    (loko system $primitives)
+    (except (loko system $primitives) $values)
+    (prefix (only (loko system $primitives) $values) sys:)
     (loko system $host)
     (only (loko runtime context)
           CPU-VECTOR:PROCESS-VECTOR
@@ -99,7 +101,10 @@
     ((a b c d e f g h i j k)       (sys:values a b c d e f g h i j k))
     ;; TODO: do this without consing. This conses up a list just to
     ;; turn it back to values (but it works, so it's fine for now)
-    (x*                            ($values x*))))
+    (x*                            (sys:$values x*))))
+
+(define ($values x*)
+  (sys:$values x*))
 
 ;;; Continuations, dynamic-wind, exceptions.
 

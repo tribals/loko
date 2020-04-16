@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -50,7 +50,7 @@
     labels? make-labels labels-top-level-name labels-proc* labels-body
     closure? make-closure closure-code closure-free*
     mv-call? make-mv-call mv-call-producer mv-call-consumer mv-call-source
-    ;; mv-let? make-mv-let mv-let-expr mv-let-cases
+    mv-let? make-mv-let mv-let-expr mv-let-lhs* mv-let-body mv-let-source
     mv-values? make-mv-values mv-values-expr* mv-values-source
     tagbody? make-tagbody tagbody-label tagbody-body tagbody-source
     goto? make-goto goto-label goto-source
@@ -100,7 +100,7 @@
 
 ;; Introduced by pass-values (see mrvs.pdf):
 (define-record mv-call (producer consumer source))
-;;(define-record mv-let (expr cases source))
+(define-record mv-let (expr lhs* body source))
 (define-record mv-values (expr* source))
 
 ;; Introduced by pass-loops:
@@ -405,6 +405,10 @@
            `(mv-call ,(pass (mv-call-producer x)) ,(pass (mv-call-consumer x))))
           ((mv-values? x)
            `(mv-values ,@(map pass (mv-values-expr* x))))
+          ((mv-let? x)
+           `(let*-values ([,(map strip-gensyms (map variable-name (mv-let-lhs* x)))
+                           ,(pass (mv-let-expr x))])
+              ,(pass (mv-let-body x))))
           (else
            (error who "Unknown type" x))))
   (pass x)))

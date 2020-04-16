@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -66,6 +66,9 @@
             ((mv-call? x)
              (append (find (mv-call-producer x))
                      (find (mv-call-consumer x))))
+            ((mv-let? x)
+             (append (find (mv-let-expr x))
+                     (find (mv-let-body x))))
             ((mv-values? x)
              (append-map find (mv-values-expr* x)))
             ((const? x) '())
@@ -73,8 +76,6 @@
             (else
              (error who "Unknown type" x))))
     (find x))
-  ;; XXX: perhaps this pass could just as well mutate existing
-  ;; procs?
   (define (pass x env)
     ;; (write x) (display " - ") (write env)
     ;; (newline)
@@ -124,6 +125,12 @@
            (make-mv-call (pass (mv-call-producer x) env)
                          (pass (mv-call-consumer x) env)
                          (mv-call-source x)))
+          ((mv-let? x)
+           (make-mv-let (pass (mv-let-expr x) env)
+                        (mv-let-lhs* x)
+                        (pass (mv-let-body x)
+                              (append (mv-let-lhs* x) env))
+                        (mv-let-source x)))
           ((mv-values? x)
            (make-mv-values (map (lambda (x) (pass x env)) (mv-values-expr* x))
                            (mv-values-source x)))

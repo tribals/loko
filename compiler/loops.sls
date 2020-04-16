@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -103,6 +103,9 @@
           ((mv-call? x)
            (or (misused? (mv-call-producer x) #f name formal*)
                (misused? (mv-call-consumer x) #f name formal*)))
+          ((mv-let? x)
+           (or (misused? (mv-let-expr x) #f name formal*)
+               (misused? (mv-let-body x) #f name formal*)))
           ((mv-values? x)
            (exists (lambda (x) (misused? x #f name formal*))
                    (mv-values-expr* x)))
@@ -152,6 +155,9 @@
           ((mv-call? x)
            (or (captured? (mv-call-producer x) in-lambda? name)
                (captured? (mv-call-consumer x) in-lambda? name)))
+          ((mv-let? x)
+           (or (captured? (mv-let-expr x) in-lambda? name)
+               (captured? (mv-let-body x) in-lambda? name)))
           ((mv-values? x)
            (exists (lambda (x) (captured? x in-lambda? name))
                    (mv-values-expr* x)))
@@ -258,6 +264,11 @@
            (make-mv-call (rewrite (mv-call-producer x))
                          (rewrite (mv-call-consumer x))
                          (mv-call-source x)))
+          ((mv-let? x)
+           (make-mv-let (rewrite (mv-let-expr x))
+                        (mv-let-lhs* x)
+                        (rewrite (mv-let-body x))
+                        (mv-let-source x)))
           ((mv-values? x)
            (make-mv-values (map rewrite (mv-values-expr* x))
                            (mv-values-source x)))
@@ -289,13 +300,8 @@
              ;; fix. Also do misuse? on the body.
              (cond ((optimizeable-loop? lhs* rhs* body) =>
                     (lambda (c)
-                      ;; (display "GENTLEMEN, WE HAVE THE TECHNOLOGY\n")
-                      (let ((x (optimize-loop (car lhs*) (car rhs*)
-                                              c (map pass (funcall-operand* body)))))
-                        ;; (display "here it is:\n")
-                        ;; (write (record->sexpr x))
-                        ;; (newline)
-                        x)))
+                      (optimize-loop (car lhs*) (car rhs*)
+                                     c (map pass (funcall-operand* body)))))
                    (else
                     ;; TODO: issue an optimization warning?
                     (make-fix lhs* rhs* (pass body))))))
@@ -354,6 +360,11 @@
            (make-mv-call (pass (mv-call-producer x))
                          (pass (mv-call-consumer x))
                          (mv-call-source x)))
+          ((mv-let? x)
+           (make-mv-let (pass (mv-let-expr x))
+                        (mv-let-lhs* x)
+                        (pass (mv-let-body x))
+                        (mv-let-source x)))
           ((mv-values? x)
            (make-mv-values (map pass (mv-values-expr* x))
                            (mv-values-source x)))

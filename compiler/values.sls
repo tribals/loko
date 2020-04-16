@@ -5,8 +5,6 @@
 
 ;; Multiple values handling
 
-;; TODO: mv-let
-
 (library (loko compiler values)
   (export
     pass-values)
@@ -93,8 +91,8 @@
             (if (null? (caseinfo-formals info))
                 (mk-mv-call (proccase-body proccase) consumer source)
                 producer))))
-    ;; (mv-call e s consumer) =>
-    ;;   (consumer e s)
+    ;; (mv-call e_s consumer) =>
+    ;;   (consumer e_s)
     ((single-valued? producer)
      (make-funcall consumer (list producer) #f source))
     ;; (mv-call (mv-values e ...) consumer) =>
@@ -111,6 +109,13 @@
     ((fix? producer)
      (let ((body (mk-mv-call (fix-body producer) consumer source)))
        (and body (make-fix (fix-lhs* producer) (fix-rhs* producer) body))))
+    ;; (mv-call expr (lambda (id ...) body)) =>
+    ;;    (mv-let expr (id ...) body)
+    ((and (funcall? producer) (proc? consumer) (fx=? 1 (length (proc-cases consumer)))
+          (caseinfo-proper? (proccase-info (car (proc-cases consumer)))))
+     (let ((c (car (proc-cases consumer))))
+       (make-mv-let producer (caseinfo-formals (proccase-info c)) (proccase-body c)
+                    (proc-source consumer))))
     (else
      (if (funcall? producer)
          (make-mv-call producer consumer source)

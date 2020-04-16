@@ -2561,7 +2561,7 @@
         (let ((skip (vector 'mv-call 'multiple)))
           (emit `(jc ,skip)
                 `(mov ,%value-count ,(immediate -1))
-                `(mov ,(car %arg-reg*) rax)
+                `(mov ,(car %arg-reg*) ,reg-prod)
                 `(%label ,skip)))
         (cond
           ((not tail?)
@@ -2607,6 +2607,27 @@
                (emit `(jmp ,label))
                (emit `(jmp (mem64+ ,%closure ,(fx- (tag 'procedure))))))
            'rax)))))
+
+  (define (cg-mv-let x ctxt env tail?)
+    (assert (funcall? (mv-let-expr x))) ;affects the offset of the return values
+    (let ((reg-expr (cg (mv-let-expr x) 'value env #f)))
+      ;; The expression will now have produced some values. Same
+      ;; return convention as in mv-call.
+      (let ((err (vector 'badret)))
+        (emit `(jnc bad-mv-let)
+              `(cmp ,%value-count ,(immediate (fx- (length (mv-let-lhs* x)))))
+              `(jne bad-mv-let))
+        (let lp ((lhs* (mv-let-lhs* x)) (reg* %ret-reg*) (n 0) (env env))
+          (cond ((pair? lhs*)
+                 (with-loc ((env loc) (env (car lhs*)))
+                   (cond ((pair? reg*)
+                          (emit `(mov ,loc ,(car reg*)))
+                          (lp (cdr lhs*) (cdr reg*) n env))
+                         (else
+                          (emit `(mov ,loc (mem64+ rsp -16 ,n)))
+                          (lp (cdr lhs*) reg* (fx+ n -8) env)))))
+                (else
+                 (cg (mv-let-body x) ctxt env tail?)))))))
 
   (define (cg-mv-values x ctxt env)
     ;; This implement a multiple-value return, never returns just a
@@ -2878,7 +2899,7 @@
                     (emit `(mov ,loc ,(cg (car rhs*) 'value old-env #f)))
                     (lp (cdr lhs*) (cdr rhs*) env)))
                  (else
-                  (cg (bind-body x) 'value env tail?))))))
+                  (cg (bind-body x) ctxt env tail?))))))
       ((infer? x)
        (cg (infer-expr x) ctxt env tail?))
       ((const? x)
@@ -2968,10 +2989,20 @@
       ;; Introduced by pass-values:
       ((mv-call? x)
        (cg-mv-call x ctxt env tail?))
+      ((mv-let? x)
+       (cg-mv-let x ctxt env tail?))
       ((mv-values? x)
-       (unless tail?
-         (error who "Internal error: mv-values in non-tail position" x))
-       (cg-mv-values x ctxt env))
+       (cond
+         (tail?
+          (cg-mv-values x ctxt env))
+         ((null? (mv-values-expr* x))
+          (cg-void ctxt))
+         (else
+          (let lp ((x* (cdr (mv-values-expr* x))))
+            (unless (null? x*)
+              (cg (car x*) 'effect env #f)
+              (lp (cdr x*))))
+          (cg (car (mv-values-expr* x)) ctxt env tail?))))
 
       (else
        (error who "Internal error: unknown code type" x))))

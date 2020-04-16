@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -75,6 +75,11 @@
            (make-mv-call (pass (mv-call-producer x))
                          (pass (mv-call-consumer x))
                          (mv-call-source x)))
+          ((mv-let? x)
+           (make-mv-let (pass (mv-let-expr x))
+                        (mv-let-lhs* x)
+                        (pass (mv-let-body x))
+                        (mv-let-source x)))
           ((mv-values? x)
            (make-mv-values (map pass (mv-values-expr* x))
                            (mv-values-source x)))

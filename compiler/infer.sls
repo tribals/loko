@@ -194,6 +194,12 @@
            (make-mv-call (pass (mv-call-producer x) env)
                          (pass (mv-call-consumer x) env)
                          (mv-call-source x)))
+          ((mv-let? x)
+           ;; XXX: missed opportunity
+           (make-mv-let (pass (mv-let-expr x) env)
+                        (mv-let-lhs* x)
+                        (pass (mv-let-body x) env)
+                        (mv-let-source x)))
           ((mv-values? x)
            (make-mv-values (map (lambda (x) (pass x env))
                                 (mv-values-expr* x))
