@@ -33,46 +33,32 @@
           const-value const-ref set-const-ref!)
     (only (loko compiler compat) gensym? gensym->unique-string gensym-prefix))
 
-(define-syntax define-inlined
-  (lambda (x)
-    (syntax-case x ()
-      ((_ (name f* ...) . body)
-       (with-syntax (((fun) (generate-temporaries #'(name))))
-         #'(begin
-             (define (fun f* ...)
-               . body)
-             (define-syntax name
-               (lambda (x)
-                 (syntax-case x ()
-                   ((_ arg* (... ...))
-                    (if (exists (lambda (c)
-                                  (or (pair? c) (identifier? c)))
-                                #'(arg* (... ...)))
-                        #f #t)
-                    #'((lambda (f* ...) . body) arg* (... ...)))
-                   ((_ arg* (... ...))
-                    #'(fun arg* (... ...))))))))))))
+(define-syntax define-const
+  (syntax-rules ()
+    ((_ (name) . body)
+     (define-syntax name
+       (identifier-syntax (lambda () . body))))))
 
-(define-inlined (amd64-fixnum-width)
+(define-const (amd64-fixnum-width)
   (- 64 (shift 'fixnum)))
 
-(define-inlined (amd64-least-fixnum)
+(define-const (amd64-least-fixnum)
   (- (bitwise-arithmetic-shift 1 (- (amd64-fixnum-width) 1))))
 
-(define-inlined (amd64-greatest-fixnum)
+(define-const (amd64-greatest-fixnum)
   (- (bitwise-arithmetic-shift 1 (- (amd64-fixnum-width) 1)) 1))
 
 ;; bignum
-(define-inlined (amd64-int-width) 30)
-(define-inlined (amd64-int^-width)
+(define-const (amd64-int-width) 30)
+(define-const (amd64-int^-width)
   ;; must not be larger than (- (fixnum-width) 1)
   (fx+ (fx* (amd64-int-width) 2) 1))
-(define-inlined (amd64-int-mask)
+(define-const (amd64-int-mask)
   (define (amd64-int-radix)
     (fxarithmetic-shift-left 1 (amd64-int-width)))
   (fx- (amd64-int-radix) 1))
 
-(define-inlined (tag type)
+(define (tag type)
   (case type
     ((fixnum)         #b000)          ;special under bitwise-ior
     ((box)            #b001)
@@ -105,7 +91,7 @@
     (else
      (error 'shift "Unknown type for tag on amd64" type))))
 
-(define-inlined (mask type)
+(define (mask type)
   (case type
     ((fixnum box pair procedure string vector bytevector)
      #b111)
@@ -129,7 +115,7 @@
     (else
      (error 'mask "Unknown type for tag mask on amd64" type))))
 
-(define-inlined (shift type)
+(define (shift type)
   (case type
     ((fixnum) 3)
     ((immsym) 4)
@@ -147,7 +133,7 @@
      (error 'shift
             "Unknown type for immediate tag shift amount on amd64" type))))
 
-(define-inlined (btag type)
+(define (btag type)
   (case type
     ((bignum) #x01)
     ((ratnum) #x02)

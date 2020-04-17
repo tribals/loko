@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -352,27 +352,6 @@
                       [else #f])]
                    [else #f])))]
          [else #f]))
-      #;
-      ((call-with-values)
-       (match operand*
-         [((? proc? producer) (? proc? consumer))
-          ;; (call-with-values
-          ;;  (lambda () (values '0 '1))
-          ;;  (lambda (a b) (cons a b)))
-          ;; => ((lambda (a b) (cons a b)) '0 '1)
-          (and (= (length (proc-cases producer)) 1)
-               (let* ((case0 (car (proc-cases producer)))
-                      (body0 (proccase-body case0))
-                      (info0 (proccase-info case0)))
-                 (and (null? (caseinfo-formals info0))
-                      (caseinfo-proper? info0)
-                      (funcall? body0)
-                      (primref? (funcall-operator body0))
-                      (eq? 'values (primref-name (funcall-operator body0)))
-                      (cp0 (make-funcall consumer (funcall-operand* body0)
-                                         #f source)
-                           ctxt env ec sc))))]
-         [else #f]))
       ;; TODO: bytevector-[su]int-{ref,set!} can sometimes be
       ;; rewritten to better procedures.
       ;; TODO: fxior, remove 0 arguments
@@ -513,7 +492,6 @@
 ;; => #f were known. (vector-length (make-vector x ...)) => x.
 
 (define (fold-prim p ctxt sc)
-  ;; TODO: warnings.
   (define (print . x) (for-each display x) (newline))
   (let ((operand* (app-operand* ctxt)))
     (cond ((or (and (effect-free? p)

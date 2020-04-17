@@ -40,7 +40,7 @@ loko: .akku/env
 	mv -f loko.out loko
 
 selfcompile: .akku/env loko
-	LOKO_SOURCE=.akku/lib .akku/env ./loko -feval --compile loko.sps --output loko.out
+	LOKO_SOURCE=.akku/lib .akku/env ./loko -feval -fcp0-effort-limit=1000 --compile loko.sps --output loko.out
 	if [ -f loko ]; then mv -f loko loko.old; fi
 	mv -f loko.out loko
 
