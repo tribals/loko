@@ -1314,15 +1314,19 @@
        (let ((r (reg)))
          (emit `(mov ,r ,(immediate (amd64-fixnum-width))))
          r))
-      ((fxzero? fxnegative? fxpositive?)
+      ((fxzero? fxnegative? fxpositive? fxodd? fxeven?)
        (let ((value (reg)) (t (reg)))
          (emit `(mov ,value ,(cg (car operand*) 'value env #f)))
          (cg-check-fixnum? value (car operand*))
-         (emit `(test ,value ,value))
+         (emit `(test ,value ,(case name
+                                ((fxodd? fxeven?) (immediate 1))
+                                (else value))))
          (cg-test ctxt
                   (case name
                     ((fxzero?) 'rflags.z)
                     ((fxnegative?) 'rflags.s)
+                    ((fxodd?) 'rflags.nz)
+                    ((fxeven?) 'rflags.z)
                     (else 'rflags.nle)))))
       ((fx+)
        (unless (and (pair? operand*)
