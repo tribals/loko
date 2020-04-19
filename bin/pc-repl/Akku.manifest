@@ -1,0 +1,12 @@
+#!r6rs ; -*- mode: scheme; coding: utf-8 -*-
+(import (akku format manifest))
+
+(akku-package ("pc-repl" "0.0.0-alpha.0")
+  (synopsis "I did not edit Akku.manifest")
+  (authors "Guy Q. Schemer")
+  (license "NOASSERTION")
+  (depends ("fs-partitions" "^1.0.0-beta.0")
+           ("zabavno" "^0.2.0")
+           ("text-mode" "^1.0.0")
+           ("fs-fatfs" "^0.0.0-alpha.0"))
+)
