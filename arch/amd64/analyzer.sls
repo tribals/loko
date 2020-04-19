@@ -1308,10 +1308,30 @@
                      `(%comment peephole ,a)
                      `(cmp ,(reg8l r2) ,v))))
 
+         ;;   (mov r10d -16)                           ;sets: (r10) uses: () deads: ()
+         ;;   (stc)                                    ;sets: (rfl) uses: () deads: ()
+         ;;   (jnc bad-mv-let)                         ;sets: () uses: (rfl) deads: ()
+         ;; ; Block 22 / 49
+         ;;   (cmp r10d -16)                           ;sets: (rfl) uses: (r10) deads: ()
+         ;;   (jne bad-mv-let)                         ;sets: () uses: (rfl) deads: ()
+         ([('stc)
+           ('jnc _label)
+           . _]
+          (list #b11
+                a
+                `(%comment peephole ,b)))
+
+         ;; Not generally applicable, but operations on RSP never overflow under Loko
+         ;; 2AAA53: 4883C438                       (add rsp #x38)
+         ;; 2AAA57: F8                             (clc)
+         ([('add 'rsp n)
+           ('clc)
+           . _]
+          (list #b11
+                a
+                `(%comment peephole ,b)))
+
          (else #f))))))
-
-
-
 
 ;;   (assembler-case (a b c d)
 ;;     ;; Loading a 32-bit immediate.

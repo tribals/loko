@@ -138,13 +138,12 @@
              (values (fx- n) 0)))
         (else
          ;; TODO: a single idiv is enough
-         (let ((q ($fxquotient n d)))
-           (let ((r ($fxremainder n d)))
-             (if (fx>=? r 0)
-                 (values q r)
-                 (if (fxnegative? d)
-                     (values (fx+ q 1) (fx- r d))
-                     (values (fx- q 1) (fx+ r d)))))))))
+         (let-values ([(q r) ($fxquo+rem n d)])
+           (if (fx>=? r 0)
+               (values q r)
+               (if (fxnegative? d)
+                   (values (fx+ q 1) (fx- r d))
+                   (values (fx- q 1) (fx+ r d))))))))
 
 (define (fxdiv n d)
   (assert (and (fixnum? n) (fixnum? d)))
@@ -156,17 +155,16 @@
                                          n d)
              (fx- n)))
         (else
-         (let ((q ($fxquotient n d)))
-           (let ((r ($fxremainder n d)))
-             (if (fx>=? r 0)
-                 q
-                 (if (fxnegative? d)
-                     (fx+ q 1)
-                     (fx- q 1))))))))
+         (let-values ([(q r) ($fxquo+rem n d)])
+           (if (fx>=? r 0)
+               q
+               (if (fxnegative? d)
+                   (fx+ q 1)
+                   (fx- q 1)))))))
 
 (define (fxmod n d)
   (assert (and (fixnum? n) (fixnum? d)))
-  (let ((r ($fxremainder n d)))
+  (let-values ([(_ r) ($fxquo+rem n d)])
     (cond ((fx<? d 0)
            (if (fx<? r 0)
                (fx- r d)

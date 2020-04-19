@@ -172,13 +172,12 @@
 
 ;; Check that the CPU is supported.
 (define (check-cpu)
-  (let-values (((a b c d) (cpuid 1)))
+  (let-values (((_a _b _c d) (cpuid 1)))
     ;; Check for Local APIC and RDMSR/WRMSR
     (unless (and (fxbit-set? d 9)
                  (fxbit-set? d 5))
       (error 'check-cpu
-             "This kernel does not run on systems without a Local APIC and MSR"
-             a b c d))))
+             "This kernel does not run on systems without a Local APIC and MSR" d))))
 
 ;;; Early serial driver
 
@@ -1061,8 +1060,8 @@
   (define cr3 (get-cr3))
   (define (get-pml4t)
     (fxand cr3 (fxnot (- (expt 2 12) 2))))
-  (define supports-1G-pages
-    (let-values (((a b c d) (cpuid #x80000001)))
+  (define (supports-1G-pages?)
+    (let-values (((a_ b_ c_ d) (cpuid #x80000001)))
       (fxbit-set? d 26)))
   ;; Flags available in all levels of the page table hierarchy
   (define page-P   0)                 ;present

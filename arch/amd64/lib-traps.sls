@@ -153,7 +153,7 @@
 
     ;;; Called explicitly
     (%align 8)
-    (%label heap-overflow formals-mismatch)
+    (%label heap-overflow bad-mv-let)
     ;; This is called when the current program will not fit in
     ;; the stop and copy heap. FIXME: This should actually
     ;; switch to a bigger heap.
@@ -161,7 +161,7 @@
     (jmp (mem64+ *panic))
 
     (%align 8)
-    (%label bad-mv-let)
+    (%label bad-mv-let formals-mismatch)
     ;; This is called from inside a procedure immediately after
     ;; learning that the wrong number of arguments was returned into
     ;; an mv-let.

@@ -1472,27 +1472,24 @@
          (emit `(mov rdx ,(immediate #f))
                `(cmovo rax rdx))
          'rax))
-      (($fxquotient)                  ;UNSAFE
+      (($fxquo+rem)
        ;; XXX: can trigger #DE
-       (with-loc ((env loc) (env #f))
-         (emit `(mov rax ,(cg (cadr operand*) 'value env #f)))
-         (emit `(mov ,loc rax))
-         (emit `(mov rax ,(cg (car operand*) 'value env #f)))
-         (emit `(mov rdi ,loc))
+       (let* ((n (reg)) (d (reg))
+              (tmp1 (reg)) (tmp2 (reg)))
+         (emit `(mov ,d ,(cg (cadr operand*) 'value env #f)))
+         (emit `(mov ,n ,(cg (car operand*) 'value env #f)))
+         (emit `(mov rax ,n)
+               `(mov rdi ,d))
          (emit `(cqo))                ;sign-extend RAX into RDX
          (emit `(idiv #;rdx:rax rdi)) ;RAX, RDX <- RDX:RAX / RDI
-         (emit `(sal rax ,(shift 'fixnum)))
+         (emit `(sal rax ,(shift 'fixnum))
+               `(mov ,tmp1 rax)
+               `(mov ,tmp2 rdx)
+               `(mov ,(car %ret-reg*) ,tmp1)
+               `(mov ,(cadr %ret-reg*) ,tmp2)
+               `(mov ,%value-count ,(immediate -2))
+               `(stc))
          'rax))
-      (($fxremainder)                 ;UNSAFE
-       ;; XXX: can trigger #DE
-       (with-loc ((env loc) (env #f))
-         (emit `(mov rax ,(cg (cadr operand*) 'value env #f)))
-         (emit `(mov ,loc rax))
-         (emit `(mov rax ,(cg (car operand*) 'value env #f)))
-         (emit `(mov rdi ,loc))
-         (emit `(cqo))                ;sign-extend RAX into RDX
-         (emit `(idiv #;rdx:rax rdi)) ;RAX, RDX <- RDX:RAX / RDI
-         'rdx))
       ((fxdiv)
        (cond
          ((and (= (length operand*) 2)
@@ -1536,7 +1533,20 @@
             m))
          (else
           (cg-primcall-proc name operand* ctxt env tail?))))
-      ;; TODO: mvlet and fxdiv-and-mod.
+      ((fxdiv-and-mod)
+       (cond
+         ((and (= (length operand*) 2)
+               (constant-fixnum? (cadr operand*))
+               ;; Forbidden: (least-fixnum), -1, 0, 1
+               (fx<=? 2 (abs (constant-value (cadr operand*)))
+                      (amd64-greatest-fixnum)))
+          ;; fxdiv with a known good divisor.
+          (let-values (((d m) (cg-fxdiv-and-mod operand* ctxt env tail?)))
+            (emit `(mov ,(car %ret-reg*) ,d)
+                  `(mov ,(cadr %ret-reg*) ,m))
+            (cg-mv-return 2 ctxt env tail?)))
+         (else
+          (cg-primcall-proc name operand* ctxt env tail?))))
 
       ((fxarithmetic-shift-right)
        (cond
@@ -2160,26 +2170,28 @@
        (with-new-frame ((env))
          (emit '(call $tmp-sti)))
        (cg-void ctxt))
-      (($cpuid!)
-       ;; ($cpuid! eax ecx mutable-vector)
-       (let ((op1 (reg)) (op2 (reg)) (op3 (reg)))
+      ((cpuid)
+       ;; (cpuid eax [ecx])
+       (let* ((op1 (reg)) (op2 (reg))
+              (ra (reg)) (rb (reg)) (rc (reg)) (rd (reg)))
          (emit `(mov ,op1 ,(cg (car operand*) 'value env #f)))
-         (emit `(mov ,op2 ,(cg (cadr operand*) 'value env #f)))
-         (emit `(mov rdi ,(cg (caddr operand*) 'value env #f))
-               `(mov rax ,op1)
+         (emit `(mov ,op2 ,(if (null? (cdr operand*))
+                               0
+                               (cg (cadr operand*) 'value env #f))))
+         (emit `(mov rax ,op1)
                `(sar rax ,(shift 'fixnum))
                `(mov rcx ,op2)
                `(sar rcx ,(shift 'fixnum))
                `(cpuid)
-               `(sal rax ,(shift 'fixnum))
-               `(sal rbx ,(shift 'fixnum))
-               `(sal rcx ,(shift 'fixnum))
-               `(sal rdx ,(shift 'fixnum))
-               `(mov (mem64+ rdi 8 ,(fx- (tag 'vector))) rax)
-               `(mov (mem64+ rdi 8 8 ,(fx- (tag 'vector))) rbx)
-               `(mov (mem64+ rdi 8 8 8 ,(fx- (tag 'vector))) rcx)
-               `(mov (mem64+ rdi 8 8 8 8 ,(fx- (tag 'vector))) rdx)))
-       (cg-void ctxt))
+               `(lea ,ra (mem+ (* rax 8)))
+               `(lea ,rb (mem+ (* rbx 8)))
+               `(lea ,rc (mem+ (* rcx 8)))
+               `(lea ,rd (mem+ (* rdx 8)))
+               `(mov ,(list-ref %ret-reg* 0) ,ra)
+               `(mov ,(list-ref %ret-reg* 1) ,rb)
+               `(mov ,(list-ref %ret-reg* 2) ,rc)
+               `(mov ,(list-ref %ret-reg* 3) ,rd))
+         (cg-mv-return 4 ctxt env tail?)))
       ((rdtsc)
        ;; TODO: double-check that this is true: Equivalent to (mod
        ;; (full-rdtsc) (greatest-fixnum)). TODO: see what happens at
@@ -2387,6 +2399,31 @@
 
   (define (cg-deallocate-frame)
     (emit `(%comment deallocate-frame)))
+
+  (define (cg-mv-return num-values ctxt env tail?)
+    (cond
+      ((eqv? num-values 0)
+       (emit `(mov ,%value-count ,(immediate 0)))
+       (when tail?
+         (emit `(%comment mv-values 0)))
+       (emit `(mov rax ,(cg-void ctxt))))
+      (else
+       (emit `(mov ,%value-count ,(immediate (fx- num-values))))
+       (emit `(%comment reserve-frame-space
+                        ,(fxmax 0 (fx- num-values (length %ret-reg*)))))
+       (when tail?
+         (emit `(%comment mv-values ,num-values))) ;liveness
+       (emit `(mov rax ,(car %ret-reg*)))))
+    ;; Either return to the caller (when in tail position) or to later
+    ;; in the same function and same frame
+    (cond (tail?
+           (cg-restore-callee-save env)
+           (cg-deallocate-frame)
+           (emit '(stc)
+                 '(ret)))
+          (else
+           (emit '(stc))))
+    'rax)
 
   (define (cg-consargs formals env)
     ;; Conses rest arguments.
@@ -2633,7 +2670,7 @@
                 (else
                  (cg (mv-let-body x) ctxt env tail?)))))))
 
-  (define (cg-mv-values x ctxt env)
+  (define (cg-mv-values x ctxt env tail?)
     ;; This implement a multiple-value return, never returns just a
     ;; single value and is always in a tail context. The job is to
     ;; evaluate the expressions and move the values into registers
@@ -2642,15 +2679,7 @@
            (values-length (length expr*)))
       (cond
         ((null? expr*)
-         (emit `(mov ,%value-count ,(immediate 0)))
-         (emit `(%comment mv-values ,(length expr*)))
-         (let ((ret (cg-void ctxt)))
-           (emit `(mov rax ,ret))
-           (cg-restore-callee-save env)
-           (cg-deallocate-frame)
-           (emit `(stc)
-                 '(ret))
-           (cg-void ctxt)))
+         (cg-mv-return 0 ctxt env tail?))
         (else
          (let ((reg* (map (lambda (_) (reg)) expr*)))
            (do ((reg* reg* (cdr reg*))
@@ -2669,20 +2698,7 @@
                     ((null? reg*))
                   (emit `(mov (mem64+ rsp ,i LOCALS) ,(car reg*)))))
              (emit `(mov ,(car ret*) ,(car reg*))))
-           ;; Value count
-           (emit `(mov ,%value-count ,(immediate (fx- (length expr*)))))
-           (emit `(%comment reserve-frame-space
-                            ,(fxmax 0 (fx- values-length (length %ret-reg*)))))
-           (emit `(%comment mv-values ,(length expr*))) ;liveness
-           (emit `(mov rax ,(car reg*)))
-           (cg-restore-callee-save env)
-           (cg-deallocate-frame)
-           (emit `(stc)
-                 '(ret))
-           ;; Don't care about returning the wrong number of values to
-           ;; single-value contexts. The first value is used. The
-           ;; normal return code for labels will generate the return.
-           (car reg*))))))
+           (cg-mv-return (length expr*) ctxt env tail?))))))
 
   (define (cg-labels x label env tail?)
     (unless (labels? x)
@@ -2998,7 +3014,7 @@
       ((mv-values? x)
        (cond
          (tail?
-          (cg-mv-values x ctxt env))
+          (cg-mv-values x ctxt env tail?))
          ((null? (mv-values-expr* x))
           (cg-void ctxt))
          (else

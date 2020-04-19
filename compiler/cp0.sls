@@ -323,10 +323,9 @@
                  (F 'fx* a (C (expt 2 b^))))))
          (else #f)))
       ((fxdiv-and-mod)
-       ;; TODO: this is just until there's an mvlet that the code
-       ;; generator can use.
+       ;; XXX: This is just to do constant folding with multiple values
        (match operand*
-         ((n (? const? d))
+         (((? const? n) (? const? d))
           (let ((d^ (const-value d)))
             (and (target-fixnum? d^)
                  (let* ((a (fresh-residual-variable (symbol->variable 'a)))

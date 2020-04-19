@@ -36,6 +36,7 @@
     partition
     div-and-mod
     div0-and-mod0
+    $fxquo+rem
     fxdiv-and-mod
     fxdiv0-and-mod0
     fx*/carry

@@ -179,7 +179,7 @@
                       x^))
                  ;; Loko stuff.
                  ((syscall bytevector-address
-                           $fxquotient $fxremainder $fxlength
+                           $fxlength
                            $fxfirst-bit-set $immsym->fixnum
                            $void->fixnum)
                   (infer x^ 'fixnum))

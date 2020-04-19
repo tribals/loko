@@ -227,8 +227,7 @@
                     10)))
         (if (null? d)
             (put-char p (integer->char (fx+ n (char->integer #\0))))
-            (let ((q ($fxquotient n (car d)))
-                  (r ($fxremainder n (car d))))
+            (let-values ([(q r) ($fxquo+rem n (car d))])
               (cond ((and lz? (fxzero? q))
                      (lp r lz? (cdr d)))
                     (else
@@ -848,9 +847,10 @@
         ret)))
   (if (fxnegative? n)
       (cond ((eqv? n (least-fixnum))
-             ;; (assert (= (fixnum-width) 61))
-             ;; (string-copy "-1152921504606846976")
+             (assert (= (fixnum-width) 61))
+             (string-copy "-1152921504606846976")
              ;; Uses bignums.
+             #;
              (let-values (((d m) (div-and-mod (- (least-fixnum)) 10)))
                (string-append (positive d 1) (positive m 0))))
             (else

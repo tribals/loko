@@ -1136,7 +1136,6 @@
     (yield-current-task       fibers)
     (exit-current-task        fibers)
 
-    ($cpuid!                  $x86)    ;FIXME: should use multiple values instead
     (cpuid                    $x86)
     (rdtsc                    $x86)
 
@@ -1171,8 +1170,7 @@
     ($fx+/false               $p)
     ($fx-/false               $p)
     ($fx*/false               $p)
-    ($fxquotient              $p)
-    ($fxremainder             $p)
+    ($fxquo+rem               $p)
     ($fxasl/false             $p)
     ($fxasr/false             $p)
     ($fxlength                $p)
