@@ -729,9 +729,12 @@
      ;; are multiple return values? perhaps the code generator must
      ;; note that somehow. The callee-save registers, rbx and rbp,
      ;; are assumed to be used by the caller.
-     (values 'return 0 (register-set 'rax 'rbx 'rbp 'rflags)))
-    ((cli sti clc stc)
+     (values 'return 0 (fxior rFLAGS (register-set 'rax 'rbx 'rbp))))
+    ((cli sti)
      (values '? rFLAGS 0))
+    ((clc stc)
+     ;; XXX: Not technically correct; rFLAGS is also in uses
+     (values 'arithmetic rFLAGS 0))
     ((int1 int3 ud2)
      ;; Uses r15 so that the error handler can find where the error
      ;; came from.
@@ -1037,7 +1040,7 @@
             (eq? (cadr a) (cadr b))
             (dead? (cadr a) (line-deads bl)))
        (list #b11
-             `(%comment peephole ,a)
+             #f
              `(test ,(cadr a) ,(caddr a))))
 
       ;; Loading a constant followed by immediate use
@@ -1058,7 +1061,7 @@
                 ;; when it's placed on the second instruction.
                 (signed-int32? (caddr a))))
        (list #b11
-             `(%comment peephole ,a)
+             #f
              `(,(car b) ,(cadr b) ,(caddr a))))
 
       ;; FIXME: too narrow
@@ -1108,7 +1111,7 @@
               ;; To stop it messing up (mov rax (mem64+ rax 6))
               (zero? (bitwise-and sets uses))))
        (list #b11
-             `(%comment peephole ,a) ; the load might not be removed otherwise
+             #f              ; the load might not be removed otherwise
              `(,(car b) ,(cadr b) ,(caddr a))))
 
       ;; 20200C: 488B4C2428                     (mov rcx (mem64+ rsp #x28))
@@ -1126,7 +1129,7 @@
               ;; To stop it messing up (mov rax (mem64+ rax 6))
               (zero? (bitwise-and sets uses))))
        (list #b11
-             `(%comment peephole ,a)
+             #f
              `(,(car b) ,(caddr a) ,(caddr b))))
 
 
@@ -1161,7 +1164,7 @@
           ;; TODO: rfl should not be live out of b
           (and (= (register-index mvreg) (register-index shreg))
                (list #b11
-                     `(%comment peephole ,a)
+                     #f
                      `(mov ,mvreg ,(bitwise-arithmetic-shift-right const amount)))))
 
          ;; 20F2A9: 33C0                           (xor eax eax)
@@ -1173,7 +1176,7 @@
           (and (= (register-index xreg) (register-index shreg))
                (list #b11
                      a
-                     `(%comment peephole ,b))))
+                     #f)))
 
          ;; 20F2B5: B80B000000                     (mov eax #xB)
          ;; 20F2BA: EE                             (out dx al)
@@ -1231,7 +1234,7 @@
            . _]
           (and (dead? dst1 (line-deads bl))
                (list #b11
-                     `(%comment peephole ,a)
+                     #f
                      `(mov ,dst2 ,mref))))
 
          ;; 202C87: 83E008                         (and eax #x8)
@@ -1244,7 +1247,7 @@
            . _]
           (and (dead? reg (line-deads bl))
                (list #b11
-                     `(%comment peephole ,a)
+                     #f
                      `(test ,r32 ,const))))
 
          ;; 224D47: 33C9                           (xor ecx ecx)
@@ -1257,7 +1260,7 @@
            . _]
           (and (dead? reg (line-deads bl))
                (list #b11
-                     `(%comment peephole ,a)
+                     #f
                      `(cmp ,reg 0))))
 
          ;; 2027FF: 4883E008                       (and rax #x8)
@@ -1283,7 +1286,7 @@
           ;; TODO: rfl should not be live out of b
           (and (= (register-index r1) (register-index r2))
                (list #b11
-                     `(%comment peephole ,a)
+                     #f
                      `(mov ,r2 ,(bitwise-and value mask)))))
 
          ;; 2258D8: BD20000000                     (mov ebp #x20)
@@ -1302,24 +1305,46 @@
          ([('and (? register32+? r1) #xFF)
            ('cmp (? register32+? r2) (? unsigned-int8? v))
            . _]
-          (and (= (register-index r1) (register-index r2))
+          (and (fx=? (register-index r1) (register-index r2))
                (dead? r2 (line-deads bl))
                (list #b11
-                     `(%comment peephole ,a)
+                     #f
                      `(cmp ,(reg8l r2) ,v))))
 
-         ;;   (mov r10d -16)                           ;sets: (r10) uses: () deads: ()
-         ;;   (stc)                                    ;sets: (rfl) uses: () deads: ()
-         ;;   (jnc bad-mv-let)                         ;sets: () uses: (rfl) deads: ()
-         ;; ; Block 22 / 49
-         ;;   (cmp r10d -16)                           ;sets: (rfl) uses: (r10) deads: ()
-         ;;   (jne bad-mv-let)                         ;sets: () uses: (rfl) deads: ()
+         ;; (stc)                                    ;sets: (rfl) uses: () deads: ()
+         ;; (mov (reg 10) 4294967288)                ;sets: (P10) uses: () deads: ()
+         ;; (cmovnc r10 (reg 10))                    ;sets: (r10) uses: (P10 rfl r10) deads: ()
+         ;; (cmovnc rdi rax)                         ;sets: (rdi) uses: (rfl rdi rax) deads: ()
+         ;; (cmp r10d -32)                           ;sets: (rfl) uses: (r10) deads: ()
+         ;; (jne bad-mv-let)                         ;sets: () uses: (rfl) deads: ()
          ([('stc)
-           ('jnc _label)
+           ('mov (? register32+? r1) n)
+           ('cmovnc 'r10 (? register32+? r2))
            . _]
-          (list #b11
-                a
-                `(%comment peephole ,b)))
+          (and (fx=? (register-index r1) (register-index r2))
+               (dead? r1 (line-deads cl))
+               (list #b111 a #f #f)))
+
+         ;; (mov r10d -32)                           ;sets: (r10) uses: () deads: ()
+         ;; (cmp r10d -32)                           ;sets: (rfl) uses: (r10) deads: (r10)
+         ;; (jne bad-mv-let)                         ;sets: () uses: (rfl) deads: (rfl)
+
+         ;; (mov eax 256)                            ;sets: (rax) uses: () deads: ()
+         ;; (cmp rax 512)                            ;sets: (rfl) uses: (rax) deads: (rax)
+         ;; (jne #(if-alt 14578))                    ;sets: () uses: (rfl) deads: (rfl)
+         ([('mov (? register32+? r1) (? fixnum? n1))
+           ('cmp (? register32+? r2) (? fixnum? n2))
+           ('jne target)
+           . _]
+          (and (fx=? (register-index r1) (register-index r2))
+               (let ((c (if (eqv? n1 n2)
+                            #f
+                            `(jmp ,target)))
+                     (b (if (and (dead? r1 (line-deads bl))
+                                 (not (eqv? 0 (bitwise-and rFLAGS (line-deads cl)))))
+                            #f
+                            b)))
+                 (list #b111 a b c))))
 
          ;; Not generally applicable, but operations on RSP never overflow under Loko
          ;; 2AAA53: 4883C438                       (add rsp #x38)
@@ -1327,9 +1352,7 @@
          ([('add 'rsp n)
            ('clc)
            . _]
-          (list #b11
-                a
-                `(%comment peephole ,b)))
+          (list #b11 a #f))
 
          (else #f))))))
 

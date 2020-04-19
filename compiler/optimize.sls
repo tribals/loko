@@ -111,10 +111,13 @@
 (define (gap-ref gap c)
   (vector-ref (gap-buffer gap) c))
 
-(define (gap-for-each proc gap)
-  (do ((c (gap-top gap) (gap-next gap c)))
-      ((gap-end? gap c))
-    (proc (gap-ref gap c))))
+(define-syntax gap-for-each
+  (syntax-rules ()
+    ((_ proc gap)
+     (let ((g gap) (p proc))
+       (do ((c (gap-top g) (gap-next g c)))
+           ((gap-end? g c))
+         (p (gap-ref g c)))))))
 
 (define (gap-filter! match? gap)
   (set-gap-position! gap 0)
@@ -1631,14 +1634,17 @@
   ;; XXX: should this run until fixpoint here, or should the loop be
   ;; in main?
   (define (peephole-optimization! bblk* opt++)
+    (define *branch-changes* #f)
     (define peephole-optimizer
       (host-convention 'peephole-optimizer))
     (define dummy (make-line #f #f 0 0 0 0))
     (define (replace! line inst)
+      (when (or (jump? line) (branch? line)) (set! *branch-changes* #t))
       (if inst
           (set-line-inst! line inst)
           (set-line-inst! line `(%comment peephole ,(line-inst line))))
-      (setup-line! line))
+      (setup-line! line)
+      (when (or (jump? line) (branch? line)) (set! *branch-changes* #t)))
     (define (peephole! cblk)
       (define line* (bblk-line* cblk))
       (define (next i)
@@ -1659,8 +1665,7 @@
           (unless (eq? a dummy)
             (let-values (((e i+1) (next i)))
               ;; (print (list i a b c d e i+1))
-              (cond ((peephole-optimizer line-inst line-deads a b c d)
-                     =>
+              (cond ((peephole-optimizer line-inst line-deads a b c d) =>
                      (lambda (inst*)
                        ;; The first argument in the list is a
                        ;; bitmask where each set bit indicates that
@@ -1698,10 +1703,10 @@
                     (else
                      ;; No match. Just slide the window.
                      (loop i+1 b c d e))))))))
-    ;; TODO: setup the flow again if any branch instructions were
-    ;; changed
     (when debug (print ";; Peephole optimizer"))
-    (gap-for-each peephole! bblk*))
+    (gap-for-each peephole! bblk*)
+    (when *branch-changes*
+      (setup-flow! bblk*)))
 
 ;;; Global register allocation
 
@@ -2577,9 +2582,9 @@
                    (line* (bblk-line* cblk)))
                ;; The gap buffers were supposed to be better than
                ;; this...
-               (assert (null? alternative*))
                (when debug
                  (print "block " (bblk-number cblk) " gets a new jump"))
+               (assert (null? alternative*))
                (setup-line! new)
                (set-gap-buffer! line*
                                 (list->vector
@@ -2587,6 +2592,8 @@
                                          (list new))))))
             ((jump? last)
              ;; Same reasoning as above.
+             (when debug
+               (print "block " (bblk-number cblk) " gets a rewritten jump"))
              (assert (null? alternative*))
              (set-line-inst! last (normal-branch (line-inst last)
                                                  (label->target (bblk-label target)))))
