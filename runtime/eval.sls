@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -42,6 +42,7 @@
     (loko compiler letrec)
     (loko compiler cp0)
     (loko compiler mutation)
+    (loko compiler values)
     (loko compiler freevar)
     (loko compiler loops)
     (loko compiler closure)
@@ -143,7 +144,8 @@
            (x (pass-letrec x))
            (x (pass-cp0 x))
            (x (pass-let x))
-           (x (pass-mutation x)))
+           (x (pass-mutation x))
+           (x (pass-values x)))
       (record->sexpr x))))
 
 ;; Replaces primitive references with procedures. Replaces variables
