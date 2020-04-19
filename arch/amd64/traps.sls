@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -23,6 +23,7 @@
   (export)
   (import
     (rnrs)
+    (rnrs mutable-pairs)
     (loko match)
     (only (loko system unsafe) get-mem-u8)
     (only (loko runtime control) register-error-invoker)
@@ -30,7 +31,7 @@
     (loko arch amd64 disassembler)
     (loko system $primitives))
 
-(define (recover-explicit-condition live-data code-window)
+(define (recover-explicit-condition rip live-data code-window)
   ;; Look at a few of the AMD64 instructions at the restart point of
   ;; an explicit trap. The code generator uses with-restart-handler
   ;; to get the program here via UD2. Nothing else uses UD2. No
@@ -40,48 +41,52 @@
   (define (EQ? x) (memq x '(jz jnz)))
   (define (assvio msg)
     (condition (make-assertion-violation)
-               (make-message-condition msg)))
+               (make-message-condition msg)
+               (make-program-counter-condition rip)))
   (define (impvio msg)
     (condition (make-implementation-restriction-violation)
-               (make-message-condition msg)))
+               (make-message-condition msg)
+               (make-program-counter-condition rip)))
   (define (irr c . irritants)
     (condition c (make-irritants-condition irritants)))
   ;; TODO: recover irritants
-  (match code-window
-    ;; Various overflows
-    ([('neg . _) ((? OVERFLOW?) . _) . _]
-     (irr (impvio "The result of (fx- (least-fixnum)) is not a fixnum")
-          (least-fixnum)))
-    ([('add . _) ((? OVERFLOW?) . _) . _]
-     (impvio "Overflow in fx+"))
-    ([('sub . _) ((? OVERFLOW?) . _) . _]
-     (impvio "Overflow in fx-"))
-    ([('imul . _) ((? OVERFLOW?) . _) . _]
-     (impvio "Overflow in fx*"))
-    ([('shl . _) ((? OVERFLOW?) . _) . _]
-     (impvio "Overflow in fxarithmetic-shift-left or (fx* 2 ...)"))
-    ;; Type checks
-    ([_ ... ('test _ #b111) ((? EQ?) . _)]
-     (assvio "Type error: expected a fixnum"))
-    ([_ ... ('cmp _ #b11111) ((? EQ?) . _)]
-     (assvio "Type error: expected a character"))
-    ([_ ... ('cmp _ #x4f) ((? EQ?) . _)]
-     (assvio "Type error: expected a flonum"))
-    ;; Index checks
-    ([('cmp reg ('mem64+ _ -6)) ((? BOUND?) . _) . _]
-     ;; TODO: here reg should be inspected, because it might not
-     ;; even be a fixnum.
-     (assvio "The given vector index is out of range (or not a fixnum)"))
-    ([('cmp reg ('mem64+ _ -4)) ((? BOUND?) . _) . _]
-     (assvio "The given string index is out of range"))
-    ;; Unicode scalar value.
-    ;; #x3ff8 = immediate (- #xDFFF #xD800)
-    ([('cmp reg #x3ff8) ((? BOUND?) . _) . _]
-     (assvio "The given integer is in the Unicode High Surrogate Area"))
-    ;; #x87FFF8 = immediate #x10FFFF
-    ([('cmp reg #x87FFF8) ((? BOUND?) . _) . _]
-     (assvio "The given integer is not a Unicode scalar value"))
-    (_ #f)))
+  (let lp ((code-window code-window))
+    (match code-window
+      ;; Various overflows
+      ([('neg . _) ((? OVERFLOW?) . _) . _]
+       (irr (impvio "The result of (fx- (least-fixnum)) is not a fixnum")
+            (least-fixnum)))
+      ([('add . _) ((? OVERFLOW?) . _) . _]
+       (impvio "Overflow in fx+"))
+      ([('sub . _) ((? OVERFLOW?) . _) . _]
+       (impvio "Overflow in fx-"))
+      ([('imul . _) ((? OVERFLOW?) . _) . _]
+       (impvio "Overflow in fx*"))
+      ([('shl . _) ((? OVERFLOW?) . _) . _]
+       (impvio "Overflow in fxarithmetic-shift-left or (fx* 2 ...)"))
+      ;; Type checks
+      ([('test _ #b111) ((? EQ?) . _)]
+       (assvio "Type error: expected a fixnum"))
+      ([('cmp _ #b11111) ((? EQ?) . _)]
+       (assvio "Type error: expected a character"))
+      ([('cmp _ #x4f) ((? EQ?) . _)]
+       (assvio "Type error: expected a flonum"))
+      ;; Index checks
+      ([('cmp reg ('mem64+ _ -6)) ((? BOUND?) . _) . _]
+       ;; TODO: here reg should be inspected, because it might not
+       ;; even be a fixnum.
+       (assvio "The given vector index is out of range (or not a fixnum)"))
+      ([('cmp reg ('mem64+ _ -4)) ((? BOUND?) . _) . _]
+       (assvio "The given string index is out of range"))
+      ;; Unicode scalar value.
+      ;; #x3ff8 = immediate (- #xDFFF #xD800)
+      ([('cmp reg #x3ff8) ((? BOUND?) . _) . _]
+       (assvio "The given integer is in the Unicode High Surrogate Area"))
+      ;; #x87FFF8 = immediate #x10FFFF
+      ([('cmp reg #x87FFF8) ((? BOUND?) . _) . _]
+       (assvio "The given integer is not a Unicode scalar value"))
+      ([_ . rest] (lp rest))
+      ([] #f))))
 
 (define (recover-memory-condition live-data inst rip category closure)
   ;; The given instruction has caused #AC/#GP/#SS. Try to find out
@@ -196,23 +201,39 @@
       (('idiv . _) "Division by zero")
       (_ #f)))
   (define (translate-explicit-trap)
+    (define (info-label x) ($box-ref x 4))
+    (define (info-end-label x) ($box-ref x 5))
     ;; An explicitly inserted trap instruction has been found
-    ;; (currently UD2, maybe INT1 or INT3 in the future).
-    (match (get-instruction)
-      (('jmp ('+ 'rip disp))
-       (set! disasm-rip (fx+ disasm-rip disp))
-       (let ((window (get-instructions-up-to-branch)))
-         (return (or (recover-explicit-condition #f window)
-                     (condition (make-error)
-                                (make-message-condition "An unrecognized error was trapped")
-                                (make-irritants-condition window)
-                                (make-program-counter-condition rip))))))
-      (inst
-       ;; If there is no jump back there's something wrong. TODO: the
-       ;; jump back isn't strictly needed, because the location of
-       ;; the branch can be found by disassembling the whole
-       ;; function.
-       (generic (make-error) "It has all gone terribly wrong" inst))))
+    ;; (currently UD2, maybe INT1 or INT3 in the future). Look up the
+    ;; address of the current closure and find the branch to the trap
+    ;; instruction.
+    (cond
+      ((procedure? closure)
+       (let ((info ($procedure-info closure)))
+         (set! disasm-rip (info-label info))
+         (unless (fx<=? disasm-rip rip (info-end-label info))
+           (generic (make-error) "Wrong closure register value" closure))
+         (let lp ((window '()) (len 0))
+           (when (fx>? len 6)
+             (set-cdr! (list-tail window 5) '()))
+           (when (fx>? disasm-rip (info-end-label info))
+             (generic (make-error) "It's off the rails" closure))
+           (let ((instr (get-instruction)))
+             (match instr
+               ((_Jcc ('+ 'rip disp))
+                (cond ((fx=? (fx+ disasm-rip disp) rip)
+                       (return (or (recover-explicit-condition rip #f (reverse (cons instr window)))
+                                   (condition
+                                    (make-error)
+                                    (make-message-condition "An unrecognized error was trapped")
+                                    (make-irritants-condition window)
+                                    (make-program-counter-condition rip)))))
+                      (else
+                       (lp '() 0))))    ;reset the window at other branches
+               (_ (lp (cons instr window) (fx+ len 1))))))))
+      (else
+       ;; If there is no closure there's something's very wrong.
+       (generic (make-error) "It has all gone terribly wrong" closure))))
   (define (find-condition)
     (case category
       ;; Software-triggered.

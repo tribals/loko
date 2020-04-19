@@ -307,10 +307,8 @@
       (syntax-case x (index overflow fixnum? char? flonum?)
         ((with-restart-handler (type restart raise proceed)
            body ...)
-         #'(let ((restart (vector 'restart))
-                 (raise (vector 'raise))
+         #'(let ((raise (vector 'raise))
                  (proceed (vector 'proceed)))
-             (emit `(%label ,restart))
              ;; The body expression must return at most one value
              ;; and it should emit a branch to one of the labels.
              (let ((ret (let ()
@@ -320,14 +318,6 @@
                      ;; It would be better to use int3, but that
                      ;; generates SIGTRAP, which confuses gdb.
                      '(ud2)
-                     ;; TODO: when the program encounters UD2, r15
-                     ;; should be pointing to the closure for the
-                     ;; running procedure. So the error handler can
-                     ;; get the entry point from its info, and then
-                     ;; it can find the branch that jumped to this
-                     ;; UD2. This relies on the optimizer not
-                     ;; merging the different UD2 blocks.
-                     `(jmp ,restart)
                      `(%label ,proceed))
                ret)))
         ((with-restart-handler (type proceed)

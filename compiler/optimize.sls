@@ -757,8 +757,7 @@
                            ;; Indirect or other procedure. TODO:
                            ;; recover jump tables?
                            (set-bblk-succ*! cblk '()))))
-                   ((or (return? last) #;(trap? last)
-                        )
+                   ((or (return? last) (trap? last))
                     ;; No successor.
                     (set-bblk-succ*! cblk '()))
                    (else
