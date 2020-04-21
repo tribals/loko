@@ -2648,7 +2648,6 @@
         (emit `(mov ,tmp ,(bitwise-bit-field (immediate -1) 0 32))
               `(cmovnc ,%value-count/64 ,tmp)  ;single value
               `(cmovnc ,(car %ret-reg*) ,reg-expr)
-              ;;`(jnc bad-mv-let)
               `(cmp ,%value-count ,(immediate (fx- (length (mv-let-lhs* x)))))
               `(jne bad-mv-let))
         (let lp ((lhs* (mv-let-lhs* x)) (reg* %ret-reg*) (n 0) (env env))

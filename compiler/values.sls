@@ -110,19 +110,13 @@
     ((fix? producer)
      (let ((body (mk-mv-call (fix-body producer) consumer source)))
        (and body (make-fix (fix-lhs* producer) (fix-rhs* producer) body))))
-    ;; (mv-call expr (lambda (id) body)) =>
-    ;;    (let ((id expr)) body)
     ;; (mv-call expr (lambda (id ...) body)) =>
     ;;    (mv-let expr (id ...) body)
     ((and (funcall? producer) (proc? consumer) (eqv? 1 (length (proc-cases consumer)))
           (caseinfo-proper? (proccase-info (car (proc-cases consumer)))))
      (let ((c (car (proc-cases consumer))))
-       (if (eqv? 1 (length (caseinfo-formals (proccase-info c))))
-           (make-bind (caseinfo-formals (proccase-info c))
-                      (list producer)
-                      (proccase-body c))
-           (make-mv-let producer (caseinfo-formals (proccase-info c)) (proccase-body c)
-                        (proc-source consumer)))))
+       (make-mv-let producer (caseinfo-formals (proccase-info c))
+                    (proccase-body c) (proc-source consumer))))
     (else
      (if (funcall? producer)
          (make-mv-call producer consumer source)
