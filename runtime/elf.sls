@@ -32,6 +32,7 @@
   (define command-line)
   (define environment-variables)
   (define auxiliary-vector)
+  (define AT_EXECPATH 15)               ;FreeBSD
   (define AT_EXECFN 31)                 ;Linux
   (define AT_SUN_EXECNAME 2014)         ;NetBSD
   (define field-argc 0)
@@ -85,7 +86,7 @@
               ;; supply any arguments.
               (cond
                 ((and (eqv? argc 0)
-                      (or (assv AT_EXECFN auxv) (assv AT_SUN_EXECNAME auxv)))
+                      (or (assv AT_EXECFN auxv) (assv AT_SUN_EXECNAME auxv) (assv AT_EXECPATH auxv)))
                  => (lambda (execfn)
                       (set! command-line
                             (list (utf8->string (copy-utf8z (cdr execfn))))))))))))
