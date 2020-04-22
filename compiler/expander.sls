@@ -1339,14 +1339,23 @@
 (define (make-init-code)
   (values '() '() '() '()))
 
-(define (load x proc)
-  (with-input-from-file x
-    (lambda ()
-      (let f ()
-        (let ((x (read-annotated (current-input-port) x)))
-          (unless (eof-object? x)
-            (proc x)
-            (f)))))))
+(define (strip-akku-prefix x)
+  (define prefix ".akku/lib/")
+  (define plen (string-length prefix))
+  (if (and (>= (string-length x) plen)
+           (string=? prefix (substring x 0 plen)))
+      (substring x plen (string-length x))
+      x))
+
+(define (load fn proc)
+  (let ((fn^ (strip-akku-prefix fn)))
+    (with-input-from-file fn
+      (lambda ()
+        (let f ()
+          (let ((x (read-annotated (current-input-port) fn^)))
+            (unless (eof-object? x)
+              (proc x)
+              (f))))))))
 
 (define (read-code fn)
   (define (skip-shebang p)
@@ -1357,14 +1366,15 @@
                    (string=? shebang "#! ")))
           (begin (get-line p) #f)
           (set-port-position! p pos0))))
-  (call-with-input-file fn
-    (lambda (p)
-      (skip-shebang p)
-      (let lp ((codes '()))
-        (let ((datum (read-annotated p fn)))
-          (if (eof-object? datum)
-              (reverse codes)
-              (lp (cons datum codes))))))))
+  (let ((fn^ (strip-akku-prefix fn)))
+    (call-with-input-file fn
+      (lambda (p)
+        (skip-shebang p)
+        (let lp ((codes '()))
+          (let ((datum (read-annotated p fn^)))
+            (if (eof-object? datum)
+                (reverse codes)
+                (lp (cons datum codes)))))))))
 
 ;;; remove all re-exported identifiers (those with labels in
 ;;; subst but not binding in env).
