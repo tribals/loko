@@ -957,6 +957,13 @@
   (define (register=? x y)
     (let ((xi (register-index x)))
       (and xi (eqv? xi (register-index y)))))
+  (define (register8? x)
+    (cond ((assq x register-list) =>
+           (lambda (reg)
+             (case (cadr reg)
+               ((8 rex8) #t)
+               (else #f))))
+          (else #f)))
   (define (register32+? x)
     (cond ((assq x register-list) =>
            (lambda (reg)
@@ -1353,6 +1360,16 @@
            ('clc)
            . _]
           (list #b11 a #f))
+
+         ;; 205A4A: 488BF7                         (mov rsi rdi)
+         ;; 205A4D: 4080FE1F                       (cmp sil #x1F)
+         ([('mov (? register? r0) (? register? r2))
+           ('cmp (? register8? r1) n)
+           . _]
+          (and (fx=? (register-index r0) (register-index r1))
+               (not (memq r1 '(ah bh ch dh)))
+               (list #b11 a
+                     `(cmp ,(reg8l r2) ,n))))
 
          (else #f))))))
 
