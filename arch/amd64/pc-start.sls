@@ -65,11 +65,11 @@
 ;; a multiboot image, and before entering scheme-start, set up the
 ;; basic environment. Runs without a stack.
 (define (text-start)
-  (define error-bootloader (vector 'multiboot 'bad-bootloader))
-  (define error-cpu (vector 'multiboot 'bad-cpu))
-  (define stop (vector 'multiboot 'stop))
-  (define stop-end (vector 'multiboot 'stop-end))
-  (define reload-cs32 (vector 'multiboot 'reload-cs32))
+  (define error-bootloader '#(pc bad-bootloader))
+  (define error-cpu '#(pc bad-cpu))
+  (define stop '#(pc stop))
+  (define stop-end '#(pc stop-end))
+  (define reload-cs32 '#(pc reload-cs32))
   `((%mode 32)
     (%label multiboot:start multiboot:start64)
     ;; eax: multiboot magic, ebx: multiboot information structure
@@ -181,8 +181,8 @@
 
 (define (text)
   ;; Early debugging output. Input in edi.
-  (define return (vector 'return))
-  (define wait-thr (vector 'wait-thr))
+  (define return '#(debug-put-u8 return))
+  (define wait-thr '#(debug-put-u8 wait-thr))
   `((%mode 64)
     (%align 8)
     (%label multiboot:debug-put-u8)

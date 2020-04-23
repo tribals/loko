@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -117,7 +117,7 @@
   2     PF       ;Parity Flag
   0     CF)      ;Carry Flag
 
-(define (RFLAGS-IOPL x) (fxarithmetic-shift-left (fxand x #b11) 12))
+(define-inlined (RFLAGS-IOPL x) (fxarithmetic-shift-left (fxand x #b11) 12))
 
 ;; Model-Specific Registers (MSRs). They are used with the rdmsr or
 ;; wrmsr instructions. Load the number into ecx and the data into

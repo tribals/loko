@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -40,7 +40,7 @@
 ;; r15 - current closure
 
 (define (lib-gc-stop-and-copy)
-  (define gc-stack (vector 'gc-stack))
+  (define gc-stack '#(gc stack))
   `((%align 8)
     (%label stop-and-copy relocate)
 
@@ -145,8 +145,8 @@
     (ret)))
 
 (define (lib-gc-relocate)
-  (define relocate-copy (vector 'relocate-copy))
-  (define relocate-ret (vector 'relocate-ret))
+  (define relocate-copy '#(gc relocate copy))
+  (define relocate-ret '#(gc relocate ret))
   `((%align 8)
     (%label relocate gc-loop)
     ;; rax is an object which will be relocated and returned
@@ -186,10 +186,10 @@
     (ret)))
 
 (define (lib-gc-gc-loop)
-  (define seek (vector 'seek))
-  (define exit (vector 'exit))
-  (define fake (vector 'fake))
-  (define panic (vector 'panic))
+  (define seek '#(gc loop seek))
+  (define exit '#(gc loop exit))
+  (define fake '#(gc loop fake))
+  (define panic '#(gc loop panic))
   (assert (eqv? (bitwise-bit-field (mask 'seek-mark) 0 60) #xffff))
   (assert (eqv? (mask 'box-header) #xffff))
   `((%align 16)
@@ -234,11 +234,11 @@
 ;; the object in rax.
 
 (define (lib-gc-object-sizer)
-  (define boxhdr (vector 'boxhdr))
-  (define bignum (vector 'bignum))
-  (define record (vector 'record))
-  (define fixup (vector 'fixup))
-  (define k (vector 'k))
+  (define boxhdr '#(gc sizer boxhdr))
+  (define bignum '#(gc sizer bignum))
+  (define record '#(gc sizer record))
+  (define fixup '#(gc sizer fixup))
+  (define k '#(gc sizer k))
   `((%align 8)
     (%label box-sizer pair-sizer)
     ;; Boxes are either built-in types (the first field is an

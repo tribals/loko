@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -35,6 +35,7 @@
   ;; goal is simple: enter protected mode and jump to multiboot:start.
   ;; The code has to be located on a page-aligned address in the first
   ;; 1MB of RAM.
+  (define ash bitwise-arithmetic-shift-left)
   `((%origin ,ap-start)
     (%mode 16)
     (mov al #xb3) (out #x80 al)         ;port80h debugging
@@ -69,7 +70,7 @@
     (%label gdt)
     (%u64 0
           ;; #x8, cs
-          (bitwise-ior #xffff          ;limit
+          ,(bitwise-ior #xffff          ;limit
                         (ash #xf (+ 32 16))
                         ;; Type: code, execute-only, accessed
                         (ash #b1001 (+ 32 8))
@@ -82,7 +83,7 @@
                         ;; G=4K-4GB
                         (ash 1 (+ 32 23)))
           ;; #x10, ds, es, fs, gs, ss
-          (bitwise-ior #xffff          ;limit
+          ,(bitwise-ior #xffff          ;limit
                         (ash #xf (+ 32 16))
                         ;; Type: data, read/write, accessed
                         (ash #b0011 (+ 32 8))

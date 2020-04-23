@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -117,12 +117,12 @@
 ;; The support for SYSCALL/SYSRET forces a certain layout here. The
 ;; selectors for CPL=3 must be in this order: SS, CS. For CPL=0 the
 ;; order is CS, SS. Do this and the processor will be pleased.
-(define code-PL0                #x8)
-(define data-PL0                #x10)
-(define data-PL3                (+ #x18 3))
-(define code-PL3                (+ #x20 3))
-(define code-PL0-non-conforming #x28)
-(define task                    #x30)
+(define-syntax code-PL0                (identifier-syntax #x8))
+(define-syntax data-PL0                (identifier-syntax #x10))
+(define-syntax data-PL3                (identifier-syntax  (+ #x18 3)))
+(define-syntax code-PL3                (identifier-syntax  (+ #x20 3)))
+(define-syntax code-PL0-non-conforming (identifier-syntax #x28))
+(define-syntax task                    (identifier-syntax #x30))
 
 (define (make-lbl cpu)
   (define (lbl suffix)
@@ -175,8 +175,8 @@
           ,(segdesc/64 3 seg-code-conforming) ; #x20, cs for CPL=3
           ,(segdesc/64 0 seg-code))           ; #x28, cs for ints
     ;; #x30, tr: 64-bit TSS descriptor
-    (%u128 (bitwise-ior (ash #b1 47)    ; P=Segment Present
-                        (ash #b1001 40) ;Type=64-bit TSS
+    (%u128 (bitwise-ior ,(ash #b1 47)    ; P=Segment Present
+                        ,(ash #b1001 40) ;Type=64-bit TSS
                         ;; Base Address (pointer to the TSS)
                         (ash (bitwise-bit-field ,(lbl 'tss) 0 24) 16)
                         (ash (bitwise-bit-field ,(lbl 'tss) 24 64) (+ 32 24))
@@ -237,15 +237,15 @@
 
     ;; One set of processor state per CPU
     ,@(let lp ((i 0))
-        (if (= i max-cpus)
+        (if (fx=? i max-cpus)
             '()
-            (append (processor-state i) (lp (+ i 1)))))
+            (append (processor-state i) (lp (fx+ i 1)))))
 
     ;; A table of GDT pointers for use with lgdt. It must be possible
     ;; to get the right pointer by using CPU-VECTOR:CPU-NUMBER * 16.
     (%label gdtr-table)
     ,@(let lp ((i 0))
-        (if (= i max-cpus)
+        (if (fx=? i max-cpus)
             '()
-            (append (gdt-pointer i) (lp (+ i 1)))))
+            (append (gdt-pointer i) (lp (fx+ i 1)))))
     (%align 8 0))))

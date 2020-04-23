@@ -34,8 +34,6 @@
   (define %value-count 'r10d)
   (define %ret-reg* '(rdi rsi rdx rcx r8 r9))
 
-  (define :mv '#(restore-stack mv))
-  (define :mv-done '#(restore-stack mv done))
   (define (pvec i) `(,(+ 8 (* 8 i) (- (tag 'vector)))))
 
   `((%align 8)
@@ -63,7 +61,7 @@
     (lea rdx (mem+ 8 8 rcx 15))
     (and rdx -16)
     (sub ,%heap-rem rdx)
-    ,@(let ((skip-gc (vector 'copy-stack-skip-gc)))
+    ,@(let ((skip-gc '#(copy-stack-skip-gc)))
         `((jns ,skip-gc)
           (shl rcx 3)
           (mov rdi (mem64+ r8 ,@(pvec PROCESS-VECTOR:STACK-TOP))) ;don't clean again
@@ -134,13 +132,13 @@
     ;;;
     (%align 8)
     (%label cleanup-stack)
-    ,@(let ((next-return (vector 'next-return))
-            (size-read (vector 'size-read))
-            (size-read2 (vector 'size-read2))
-            (next-slot (vector 'next-slot))
-            (do-not-kill (vector 'do-not-kill))
-            (no-more-masks (vector 'no-more-masks))
-            (exit (vector 'exit)))
+    ,@(let ((next-return '#(cleanup next-return))
+            (size-read '#(cleanup size-read))
+            (size-read2 '#(cleanup size-read2))
+            (next-slot '#(cleanup next-slot))
+            (do-not-kill '#(cleanup do-not-kill))
+            (no-more-masks '#(cleanup no-more-masks))
+            (exit '#(cleanup exit)))
         (define (lodsb dst)
           ;; Could be replaced by lods if dst == eax, but lods is
           ;; microcoded and slow. TODO: The NOPs are (currently)

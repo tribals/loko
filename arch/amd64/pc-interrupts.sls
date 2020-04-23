@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -28,7 +28,7 @@
 (library (loko arch amd64 pc-interrupts)
   (export text data)
   (import
-    (rnrs)
+    (rename (rnrs) (bitwise-arithmetic-shift ash))
     (loko arch amd64 registers)
     (loko arch amd64 objects)
     (loko runtime context)
@@ -55,11 +55,11 @@
   ;; instruction for CPL=3.
   `(bitwise-ior (bitwise-bit-field ,offset 0 16)
                 (ash (bitwise-bit-field ,offset 16 64) ,(+ 32 16))
-                (ash ,selector 16)    ;cs
-                (ash ,ist 32)         ;Interrupt Stack Table
-                (ash ,type ,(+ 32 8))
-                (ash ,dpl ,(+ 32 13)) ;Descriptor Privilege Level
-                (ash 1 ,(+ 32 15))))  ;Segment Present
+                ,(ash selector 16)      ;cs
+                ,(ash ist 32)           ;Interrupt Stack Table
+                ,(ash type (+ 32 8))
+                ,(ash dpl (+ 32 13))    ;Descriptor Privilege Level
+                ,(ash 1 (+ 32 15))))    ;Segment Present
 
 (define idt-entries
   (let ((idt (make-vector 256 0)))
@@ -110,16 +110,16 @@
                   (push ,(immediate n))
                   (jmp int-generic)))))
       (let lp ((i 0) (handlers '()))
-        (cond ((= i (vector-length idt))
+        (cond ((fx=? i (vector-length idt))
                (cons idt (reverse handlers)))
               ((and (eqv? (vector-ref idt i) 0)
-                    (>= i 32))
+                    (fx>=? i 32))
                (let ((name (string->symbol
                             (string-append "int-" (number->string i 16)))))
                  (vector-set! idt i (sysdesc 0 interrupt-gate name cs 6))
-                 (lp (+ i 1) (append (reverse (int-generic-n i name)) handlers))))
+                 (lp (fx+ i 1) (append (reverse (int-generic-n i name)) handlers))))
               (else
-               (lp (+ i 1) handlers)))))))
+               (lp (fx+ i 1) handlers)))))))
 
 (define (text)
   (define (pvec i) `(,(+ 8 (* 8 i) (- (tag 'vector)))))
@@ -248,7 +248,7 @@
     ,@(cdr idt-entries)
     (%align 16)
     (%label int-generic)
-    ,@(let ((iret (vector 'iret)))
+    ,@(let ((iret '#(pc iret)))
         `((pop (mem64+ fs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-VECTOR))) ;save vector number
           (cmp (mem64+ fs ,(* 8 CPU-VECTOR:SCHEDULER-SP)) 0)
           (je ,iret)                    ;scheduler running, don't preempt

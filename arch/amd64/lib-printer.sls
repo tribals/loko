@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -41,16 +41,16 @@
   (define (mem-vector-length base)
     `(mem64+ ,base ,(- (tag 'vector))))
   (define start 'debug-writer)
-  (define positive (vector 'printer 'positive))
-  (define boolean (vector 'printer 'boolean))
-  (define char (vector 'printer 'char))
-  (define fixnum (vector 'printer 'fixnum))
-  (define immsym (vector 'printer 'immsym))
-  (define pair (vector 'printer 'pair))
-  (define vector* (vector 'printer 'vector))
-  (define nopar (vector 'printer 'nopar))
-  (define null (vector 'printer 'null))
-  (define end (vector 'printer 'end))
+  (define positive '#(printer positive))
+  (define boolean '#(printer boolean))
+  (define char '#(printer char))
+  (define fixnum '#(printer fixnum))
+  (define immsym '#(printer immsym))
+  (define pair '#(printer pair))
+  (define vector* '#(printer vector))
+  (define nopar '#(printer nopar))
+  (define null '#(printer null))
+  (define end '#(printer end))
   `((%label debug-display debug-write)
     (xor r11d r11d)
     (jmp ,start)
@@ -83,10 +83,14 @@
     (cmp dil ,(tag 'boolean)) (je ,boolean)
     (cmp rdi ,(tag 'null)) (je ,null)
 
-    ,@(apply append (map (lambda (c)
-                           `((mov edi ,(char->integer c))
-                             (call (mem64+ *debug-put-u8))))
-                         (string->list "#<unknown>")))
+    (mov edi ,(char->integer #\#))
+    (call (mem64+ *debug-put-u8))
+    (mov edi ,(char->integer #\<))
+    (call (mem64+ *debug-put-u8))
+    (mov edi ,(char->integer #\?))
+    (call (mem64+ *debug-put-u8))
+    (mov edi ,(char->integer #\>))
+    (call (mem64+ *debug-put-u8))
     (jmp ,end)
 
     ;;; Boolean
@@ -103,7 +107,7 @@
 
     ;;; Chars (utf-8 is not done)
     (%label ,char)
-    ,@(let ((l (vector 'char 'l)))
+    ,@(let ((l '#(printer char loop)))
         `((test r11d r11d)
           (jz ,l)
           (mov edi ,(char->integer #\#))
@@ -131,9 +135,9 @@
     (mov rax rdi)                       ;rax = positive number
     (xor r10d r10d)
     (mov rcx 1000000000000000000)
-    ,@(let ((loop (vector 'printer 'fixnum 'loop))
-            (skip (vector 'printer 'fixnum 'skip))
-            (end (vector 'printer 'fixnum 'end)))
+    ,@(let ((loop '#(printer fixnum loop))
+            (skip '#(printer fixnum skip))
+            (end  '#(printer fixnum end)))
         `((%label ,loop)
           (xor edx edx)
           (div rcx)                     ;rdx = (rdx:rax)/rcx, rax = (rdx:rax)%rcx
@@ -163,7 +167,7 @@
 
     ;;; Immediate symbols
     (%label ,immsym)
-    ,@(let ((loop (vector 'printer 'immsym-loop)))
+    ,@(let ((loop '#(printer immsym loop)))
         `((mov rax (mem64+ rsp))
           (shr rax ,(shift 'immsym))  ;rax:immsym
           (mov (mem64+ rsp) rax)      ;save untagged symbol
@@ -191,9 +195,9 @@
 
     ;;; Pairs
     (%label ,pair)
-    ,@(let ((loop (vector 'print 'loop))
-            (pair (vector 'print 'pair))
-            (pend (vector 'print 'end)))
+    ,@(let ((loop '#(printer pair loop))
+            (pair '#(printer pair pair))
+            (pend '#(printer pair end)))
         `((mov edi ,(char->integer #\())
           (call (mem64+ *debug-put-u8))
           (%label ,loop)
@@ -230,7 +234,8 @@
           (jmp ,end)))
 
     ;;; Vectors
-    ,@(let ((loop (vector 'printer 'loop)) (vector-end (vector 'printer 'vector)))
+    ,@(let ((loop       '#(printer vector loop))
+            (vector-end '#(printer vector end)))
         `((%label ,vector*)
           (mov edi ,(char->integer #\#))
           (call (mem64+ *debug-put-u8))
@@ -263,15 +268,11 @@
     (pop rdi)
     (ret)))
 
-(define alphs (vector 'printer 'alphabet-start))
-(define alphe (vector 'printer 'alphabet-end))
-(define unknown-label (vector 'printer 'unknown))
-(define unknown-string "#<unknown>")
+(define alphs '#(printer alphabet-start))
+(define alphe '#(printer alphabet-end))
 
 (define (lib-printer:data)
   `((%label ,alphs)
     (%utf8z "abcdefghijklmnopqrstuvwxyz-/<=>")
     (%label ,alphe)
-    (%utf8z "acdefghklmnopqrstvxy!*+-/08<=>?")
-    (%label ,unknown-label)
-    (%utf8z ,unknown-string))))
+    (%utf8z "acdefghklmnopqrstvxy!*+-/08<=>?"))))

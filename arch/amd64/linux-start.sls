@@ -59,7 +59,7 @@
 ;;; .text
 
 (define (text)
-  (define (pvec i) `(,(+ 8 (* 8 i) (- (tag 'vector)))))
+  (define (pvec i) `(,(+ 8 (fx* 8 i) (- (tag 'vector)))))
   `(
     ;;;
     ;;; Linux-specific initialization
@@ -149,8 +149,8 @@
     ;;;
     (%align 8)
     (%label linux:preempt)
-    ,@(let ((preempt (vector 'preempt))
-            (exit (vector 'exit)))
+    ,@(let ((preempt '#(linux preempt))
+            (exit '#(linux preempt exit)))
         `((mov rbp (mem64+ fs ,(* 8 CPU-VECTOR:SCHEDULER-SP)))
           (test rbp rbp)
           (jz ,exit)                  ;is the scheduler already running?

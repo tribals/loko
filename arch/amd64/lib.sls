@@ -119,16 +119,14 @@
     ;;;
     (%align 8)
     (%label consargs values)
-    ,@(let ((gc (vector 'gc))
-            (gc-now (vector 'gc-now))
-            (gc-done (vector 'gc-done))
-            (cons-regs (vector 'consargs 'regs))
-            (loop (vector 'consargs 'loop))
-            (exit (vector 'consargs 'exit))
-            (reg-label* (map (lambda (reg) (vector 'consargs reg))
-                             %arg-reg*))
-            (clear-label* (map (lambda (reg) (vector 'consargs-gc reg))
-                               %arg-reg*)))
+    ,@(let ((gc '#(consargs gc))
+            (gc-now '#(consargs gc-now))
+            (gc-done '#(consargs gc-done))
+            (cons-regs '#(consargs regs))
+            (loop '#(consargs loop))
+            (exit '#(consargs exit))
+            (reg-label* (map (lambda (reg) `#(consargs ,reg)) %arg-reg*))
+            (clear-label* (map (lambda (reg) `#(consargs-gc ,reg)) %arg-reg*)))
         ;; This is the code that implements rest argument lists.
         ;; Input:     rax      Number of arguments passed (negative)
         ;;            r10      Number of fixed arguments (positive) that
@@ -231,7 +229,7 @@
           ;; This is because everything in the caller's frame
           ;; currently is live.
           (%label ,gc-now)
-          ,@(let ((saved (append '(rax r10 r11) %arg-reg*)))
+          ,@(let ((saved `(rax r10 r11 ,@%arg-reg*)))
               `(,@(map (lambda (reg) `(push ,reg)) saved)
                 (lea rdi (mem+ rsp 8 8 ,(* 8 (length saved)))) ;adjusted in stop-and-copy
                 (sub rdi rax)
@@ -259,8 +257,8 @@
     (mov ,(list-ref %ret-reg* 5) (mem64+ r11 ,(fx- (tag 'pair))))
     (mov r11 (mem64+ r11 8 ,(fx- (tag 'pair))))
     (mov r10 ,(immediate -6))
-    ,@(let ((loop (vector 'loop))
-            (done (vector 'done)))
+    ,@(let ((loop '#(values loop))
+            (done '#(values done)))
         ;; Place any additional values on the stack
         `((%label ,loop)
           (cmp r11d ,(immediate '()))
@@ -283,9 +281,9 @@
     ;; Jumped to by linux:start or multiboot:start. At this point
     ;; heap and stack area 0 are mapped into VM. Switch to area #0.
 
-    ,@(let ((stop (vector 'stop))
-            (cont (vector 'cont)))
-        ;; FIXME: Only CPU 0 has a stack and heap...
+    ,@(let ((stop '#(scheme-init stop))
+            (cont '#(scheme-init cont)))
+        ;; TODO: Only CPU 0 has a stack and heap...
         `((mov r10 (mem64+ fs ,(* 8 CPU-VECTOR:CPU-NUMBER)))
           (test r10 r10)
           (jz ,cont)

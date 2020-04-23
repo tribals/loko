@@ -37,7 +37,7 @@
     `((mov rax ,(immediate category))
       (jmp invoke-trap)))
   (define %arg-reg* '(rdi rsi rdx rcx r8 r9))
-  (define unwind-done (vector 'unwind-done))
+  (define unwind-done '#(trap done))
 
   ;; Invoked by fault handlers
   `((%align 8)
@@ -73,8 +73,8 @@
     ;; job is to find the entry where low≤rdx≤high. Must not
     ;; clobber rdx. TODO: it would be excellent if this was
     ;; not needed.
-    ,@(let ((next-entry (vector 'next-entry))
-            (check-entry (vector 'check-entry)))
+    ,@(let ((next-entry '#(trap next))
+            (check-entry '#(trap check)))
         `((mov rsi bootstrap-unwind-table)
           (mov rcx (mem64+ rsi))
           (add rsi 8)
