@@ -457,7 +457,7 @@
               greatest-fixnum least-fixnum
               char? bytevector-length bytevector? pair?
               vector-length vector? bytevector-u8-ref native-endianness
-              car cdr cadr vector-ref string-ref
+              car cdr cadr vector-ref string-ref list-ref
               fxlength fxdiv fxmod div mod ceiling floor
               length)))
 

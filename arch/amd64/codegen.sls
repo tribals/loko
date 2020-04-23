@@ -19,6 +19,11 @@
 
 ;;; AMD64 code generator
 
+;; XXX: Registers mustn't contain invalid bit patterns (e.g. unshifted
+;; fixnums) and be live while calling anything that can invoke the GC.
+;; Generally this means that primitives completely evaluate their
+;; arguments before doing anything to the values.
+
 (library (loko arch amd64 codegen)
   (export
     codegen)
@@ -242,12 +247,7 @@
                                              (mod sum 147))))
                                       bytevector=?))
   (define gensym-idx-locations (make-eq-hashtable))
-  ;; Pseudo-registers. XXX: there is a definite problem with this.
-  ;; the code must be very careful to not put just about any value
-  ;; in a pseudo-register, because any pseudo-register can be
-  ;; spilled or assigned to a callee-save register and then the GC
-  ;; will see it. If the register contains nonsense then the GC may
-  ;; error out.
+  ;; Pseudo-registers.
   (define *pcounter* -1)
   (define (reg)
     (set! *pcounter* (fx+ *pcounter* 1))
@@ -277,10 +277,9 @@
       (syntax-case x ()
         ((with-loc ((env loc) (old-env var))
            . body)
-         ;; (syntax->datum #'var)
-         ;; TODO: this is no longer necessary if var is false
+         (syntax->datum #'var)
          #'(let ((r (reg)))
-             (let ((env (if var (extend-env var r old-env) old-env))
+             (let ((env (extend-env var r old-env))
                    (loc r))
                . body))))))
 
@@ -291,10 +290,10 @@
         ;; it is used to tell pass-optimize where to insert liveness
         ;; information. It must be safe to spill registers across the
         ;; body.
-        ((with-new-frame ((env))
-           (emit (q (call target))))
+        ((_ () expr* ... (emit (q (call target))))
          #'(begin
              ;;(emit #;'(%comment save-live-registers))
+             expr* ...
              (emit (q (call target)))
              ;; The optimizer will do liveness analysis and replace
              ;; this comment with a note to the GC. If there is no
@@ -389,22 +388,16 @@
       ((rflags.nbe) 'rflags.be)
       (else #f)))
 
-  ;; Emit code. XXX: No more than a single (cg ...) should appear as
-  ;; an argument to emit.
+  ;; Emit code
   (define (emit . x*)
-    (define (emit1 x)
-      (when debug
-        (display "  ")
-        (write x)
-        (newline))
-      (match x
-        (('call 'stop-and-copy)
-         (set! code `((%comment unlikely)
-                      (call stop-and-copy)
-                      ,@code)))
-        (_
-         (set! code (cons x code)))))
-    (for-each emit1 x*))
+    (let lp ((x* x*))
+      (unless (null? x*)
+        (when debug
+          (display "  ")
+          (write (car x*))
+          (newline))
+        (set! code (cons (car x*) code))
+        (lp (cdr x*)))))
 
   (define (emit-data x)
     (when debug
@@ -968,11 +961,11 @@
           (else
            (cg-primcall-proc name operand* ctxt env tail?))))
 
-  (define (cg-type-predicate operand* type ctxt env)
+  (define (cg-type-predicate operand* type-mask type-tag ctxt env)
     ;; TODO: partial access of pseudoregisters
+    (assert (and (fixnum? type-mask) (fixnum? type-tag)))
     (emit `(mov rax ,(cg (car operand*) 'value env #f)))
-    (let ((M (mask type))
-          (T (tag type)))
+    (let ((M type-mask) (T type-tag))
       (cond ((fxzero? T)
              (emit `(test eax ,M)))
             ((fx=? M #xff)
@@ -986,19 +979,19 @@
     (cg-test ctxt 'rflags.z))
 
   (define (cg-const-predicate operand* v ctxt env)
-    ;; compare with v
-    (emit `(mov rax ,(cg (car operand*) 'value env #f)))
-    ;; TODO: it is not necessary to compare with all of rax here.
-    (emit `(cmp rax ,(immediate v)))
-    (cg-test ctxt 'rflags.z))
+    (let ((tmp (reg)))
+      (emit `(mov ,tmp ,(cg (car operand*) 'value env #f)))
+      (emit `(cmp ,tmp ,(immediate v)))
+      (cg-test ctxt 'rflags.z)))
 
-  (define (cg-length operand* type env)
+  (define (cg-length operand* type-tag env)
     ;; boxes do not really have lengths, but the first field is the
     ;; type object.
-    (assert (memq type '(bytevector string vector box)))
+    (assert (memq type-tag `(,(tag 'bytevector) ,(tag 'string)
+                             ,(tag 'vector) ,(tag 'box))))
     (let ((r0 (reg)) (r1 (reg)))
       (emit `(mov ,r0 ,(cg (car operand*) 'value env #f))
-            `(mov ,r1 (mem64+ ,r0 ,(fx- (tag type)))))
+            `(mov ,r1 (mem64+ ,r0 ,(fx- type-tag))))
       r1))
 
   (define (cg-void ctxt)
@@ -1134,7 +1127,8 @@
         ;; Indicate where the stack begins. TODO: save and reload
         ;; registers.
         (emit '(mov rdi rsp))
-        (with-new-frame ((env))
+        (with-new-frame ()
+          (emit '(%comment unlikely))
           (emit '(call stop-and-copy)))
         (emit `(%label ,alloc-ok)))))
 
@@ -1176,38 +1170,35 @@
                       (lambda (proc) (proc name formal* ...)))
                      (else else-expr))))))))))
 
-  ;; TODO: there are a lot of primitives and they need to be
-  ;; organized. cp0 needs information about them (foldable, etc).
-  ;; cp0 also needs to be able to call them. the arities have to
-  ;; be checked before a call to a primitive becomes a primcall.
-  ;; calls with bad arities should be funcalls (or warning +
-  ;; residualized error). FIXME: these _really_ should check the
-  ;; arity.
+  ;; FIXME: these _really_ should check the arity.
   (define cg-primcall
     (lambda-case-dispatch (name operand* ctxt env tail?)
       ((null?) (cg-const-predicate operand* '() ctxt env))
       ((eof-object?) (cg-const-predicate operand* (eof-object) ctxt env))
-      ((boolean?) (cg-type-predicate operand* 'boolean ctxt env))
-      ((pair?) (cg-type-predicate operand* 'pair ctxt env))
-      ((vector?) (cg-type-predicate operand* 'vector ctxt env))
-      ((char?) (cg-type-predicate operand* 'char ctxt env))
-      ((fixnum?) (cg-type-predicate operand* 'fixnum ctxt env))
-      ((string?) (cg-type-predicate operand* 'string ctxt env))
-      ((bytevector?) (cg-type-predicate operand* 'bytevector ctxt env))
-      ((procedure?) (cg-type-predicate operand* 'procedure ctxt env))
-      ((flonum?) (cg-type-predicate operand* 'flonum ctxt env))
-      (($immsym?) (cg-type-predicate operand* 'immsym ctxt env))
-      (($box?) (cg-type-predicate operand* 'box ctxt env))
-      (($box-header?) (cg-type-predicate operand* 'box-header ctxt env))
+      ((boolean?) (cg-type-predicate operand* (mask 'boolean) (tag 'boolean) ctxt env))
+      ((pair?) (cg-type-predicate operand* (mask 'pair) (tag 'pair) ctxt env))
+      ((vector?) (cg-type-predicate operand* (mask 'vector) (tag 'vector) ctxt env))
+      ((char?) (cg-type-predicate operand* (mask 'char) (tag 'char) ctxt env))
+      ((fixnum?) (cg-type-predicate operand* (mask 'fixnum) (tag 'fixnum) ctxt env))
+      ((string?) (cg-type-predicate operand* (mask 'string) (tag 'string) ctxt env))
+      ((bytevector?) (cg-type-predicate operand* (mask 'bytevector) (tag 'bytevector) ctxt env))
+      ((procedure?) (cg-type-predicate operand* (mask 'procedure) (tag 'procedure) ctxt env))
+      ((flonum?) (cg-type-predicate operand* (mask 'flonum) (tag 'flonum) ctxt env))
+      (($immsym?) (cg-type-predicate operand* (mask 'immsym) (tag 'immsym) ctxt env))
+      (($box?) (cg-type-predicate operand* (mask 'box) (tag 'box) ctxt env))
+      (($box-header?) (cg-type-predicate operand* (mask 'box-header) (tag 'box-header) ctxt env))
 
       ((void) (cg-void ctxt))
-      (($void?) (cg-type-predicate operand* 'void ctxt env))
-      ((eof-object) (emit `(mov rax ,(immediate (eof-object)))) 'rax)
+      (($void?) (cg-type-predicate operand* (mask 'void) (tag 'void) ctxt env))
+      ((eof-object)
+       (let ((tmp (reg)))
+         (emit `(mov ,tmp ,(immediate (eof-object))))
+         tmp))
 
-      ((bytevector-length) (cg-length operand* 'bytevector env))
-      ((vector-length) (cg-length operand* 'vector env))
-      ((string-length) (cg-length operand* 'string env))
-      (($box-type) (cg-length operand* 'box env))
+      ((bytevector-length) (cg-length operand* (tag 'bytevector) env))
+      ((vector-length) (cg-length operand* (tag 'vector) env))
+      ((string-length) (cg-length operand* (tag 'string) env))
+      (($box-type) (cg-length operand* (tag 'box) env))
 
       ((not)
        (assert (null? (cdr operand*))) ;FIXME!
@@ -1251,24 +1242,18 @@
          (emit `(mov ,ret (mem64+ ,tmp ,(fx+ (fx- (tag 'pair)) 8))))
          ret))
       ((set-car!)
-       (with-loc ((env val) (env #f))
-         (let ((r (reg)))
-           (emit `(mov rax ,(cg (cadr operand*) 'value env #f))
-                 `(mov ,val rax))
-           (emit `(mov rax ,(cg (car operand*) 'value env #f)))
-           (cg-explicit-check-pair? 'rax)
-           (emit `(mov ,r ,val)
-                 `(mov (mem64+ rax ,(fx- (tag 'pair))) ,r))))
+       (let ((preg (reg)) (vreg (reg)))
+         (emit `(mov ,vreg ,(cg (cadr operand*) 'value env #f)))
+         (emit `(mov ,preg ,(cg (car operand*) 'value env #f)))
+         (cg-explicit-check-pair? preg)
+         (emit `(mov (mem64+ ,preg ,(fx- (tag 'pair))) ,vreg)))
        (cg-void ctxt))
       ((set-cdr!)
-       (with-loc ((env pair) (env #f))
-         (let ((r (reg)))
-           (emit `(mov rax ,(cg (cadr operand*) 'value env #f))
-                 `(mov ,pair rax))
-           (emit `(mov rax ,(cg (car operand*) 'value env #f)))
-           (cg-explicit-check-pair? 'rax)
-           (emit `(mov ,r ,pair)
-                 `(mov (mem64+ rax ,(fx- (tag 'pair)) 8) ,r))))
+       (let ((preg (reg)) (vreg (reg)))
+         (emit `(mov ,vreg ,(cg (cadr operand*) 'value env #f)))
+         (emit `(mov ,preg ,(cg (car operand*) 'value env #f)))
+         (cg-explicit-check-pair? preg)
+         (emit `(mov (mem64+ ,preg ,(fx+ 8 (fx- (tag 'pair)))) ,vreg)))
        (cg-void ctxt))
       ((caar)
        (assert (null? (cdr operand*)))
@@ -1349,12 +1334,13 @@
                   tmp1)))))
       ((fx-)
        (cond ((null? (cdr operand*))
-              (emit `(mov rax ,(cg (car operand*) 'value env #f)))
-              (cg-check-fixnum? 'rax (car operand*))
-              (with-restart-handler (overflow proceed)
-                (emit `(neg rax))
-                (emit `(jno ,proceed)))
-              'rax)
+              (let ((r (reg)))
+                (emit `(mov ,r ,(cg (car operand*) 'value env #f)))
+                (cg-check-fixnum? r (car operand*))
+                (with-restart-handler (overflow proceed)
+                  (emit `(neg ,r))
+                  (emit `(jno ,proceed)))
+                r))
              (else
               (let ((op1 (reg)) (op2 (reg)))
                 (emit `(mov ,op1 ,(cg (car operand*) 'value env #f)))
@@ -1452,20 +1438,19 @@
                       `(jno ,proceed)))
               r1)))))
       (($fx*/false)                   ;UNSAFE
-       (with-loc ((env loc) (env #f))
-         (emit `(mov rax ,(cg (car operand*) 'value env #f)))
-         (emit `(mov ,loc rax))
-         (emit `(mov rax ,(cg (cadr operand*) 'value env #f)))
+       (let ((r0 (reg)) (r1 (reg)))
+         (emit `(mov ,r0 ,(cg (car operand*) 'value env #f)))
+         (emit `(mov ,r1 ,(cg (cadr operand*) 'value env #f)))
+         (emit `(mov rax ,r1))
          (emit `(sar rax ,(shift 'fixnum)))
-         (emit `(mov rdi ,loc))
+         (emit `(mov rdi ,r0))
          (emit `(imul rax rdi))       ;RAX <- RAX * RDI
          (emit `(mov rdx ,(immediate #f))
                `(cmovo rax rdx))
          'rax))
       (($fxquo+rem)
        ;; XXX: can trigger #DE
-       (let* ((n (reg)) (d (reg))
-              (tmp1 (reg)) (tmp2 (reg)))
+       (let* ((n (reg)) (d (reg)) (tmp1 (reg)) (tmp2 (reg)))
          (emit `(mov ,d ,(cg (cadr operand*) 'value env #f)))
          (emit `(mov ,n ,(cg (car operand*) 'value env #f)))
          (emit `(mov rax ,n)
@@ -1476,17 +1461,15 @@
                `(mov ,tmp1 rax)
                `(mov ,tmp2 rdx)
                `(mov ,(car %ret-reg*) ,tmp1)
-               `(mov ,(cadr %ret-reg*) ,tmp2)
-               `(mov ,%value-count ,(immediate -2))
-               `(stc))
-         'rax))
+               `(mov ,(cadr %ret-reg*) ,tmp2))
+         (cg-mv-return 2 ctxt env tail?)))
       ((fxdiv)
        (cond
-         ((and (= (length operand*) 2)
+         ((and (eqv? (length operand*) 2)
                (constant-fixnum? (cadr operand*))
                (let ((n (constant-value (cadr operand*))))
                  (or (eqv? 1 (bitwise-bit-count n))
-                     (and (< n -1)
+                     (and (fx<? n -1)
                           (eqv? 1 (bitwise-bit-count (- n)))))))
           ;; fxdiv with known power-of-two divisor.
           (let ((n (constant-value (cadr operand*)))
@@ -1499,7 +1482,7 @@
               (when (negative? n)
                 (emit `(neg ,r)))
               r)))
-         ((and (= (length operand*) 2)
+         ((and (eqv? (length operand*) 2)
                (constant-fixnum? (cadr operand*))
                ;; Forbidden: (least-fixnum), -1, 0, 1
                (fx<=? 2 (abs (constant-value (cadr operand*)))
@@ -1571,23 +1554,20 @@
          (else
           (cg-primcall-proc name operand* ctxt env tail?))))
       (($fxasr/false)                 ;UNSAFE
-       (with-loc ((env loc) (env #f))
-         (let ((tmp (reg)))
-           (emit `(mov rax ,(cg (car operand*) 'value env #f)))
-           (emit `(mov ,loc rax))
-           (emit `(mov rcx ,(cg (cadr operand*) 'value env #f)))
-           (emit `(mov rax ,loc)
-                 `(mov ,tmp ,(immediate #f))
-                 `(sar rcx ,(shift 'fixnum))
-                 `(sar rax cl)
-                 `(and rax ,(fxnot (mask 'fixnum)))
-                 `(cmp rcx ,(amd64-fixnum-width))
-                 `(cmovnb rax ,tmp)))
-         'rax))
+       (let ((ret (reg)) (areg (reg)) (freg (reg)))
+         (emit `(mov ,ret ,(cg (car operand*) 'value env #f)))
+         (emit `(mov ,areg ,(cg (cadr operand*) 'value env #f)))
+         (emit `(mov rcx ,areg)
+               `(sar rcx ,(shift 'fixnum))
+               `(mov ,freg ,(immediate #f))
+               `(sar ,ret cl)
+               `(and ,ret ,(fxnot (mask 'fixnum)))
+               `(cmp rcx ,(amd64-fixnum-width))
+               `(cmovnb ,ret ,freg))
+         ret))
       (($fxasl/false)                 ;UNSAFE
-       (with-loc ((env loc) (env #f))
-         (emit `(mov rax ,(cg (car operand*) 'value env #f)))
-         (emit `(mov ,loc rax))
+       (let ((loc (reg)))
+         (emit `(mov ,loc ,(cg (car operand*) 'value env #f)))
          (emit `(mov rcx ,(cg (cadr operand*) 'value env #f)))
          (emit `(mov rax ,loc))
          ;; An alternative that might be faster on some machines:
@@ -1611,18 +1591,16 @@
                `(cmovnb rax rdx))
          'rax))
       (($fx+/false)                   ;UNSAFE
-       (with-loc ((env loc) (env #f))
-         (emit `(mov rax ,(cg (cadr operand*) 'value env #f)))
-         (emit `(mov ,loc rax))
+       (let ((loc (reg)))
+         (emit `(mov ,loc ,(cg (cadr operand*) 'value env #f)))
          (emit `(mov rax ,(cg (car operand*) 'value env #f))
                `(mov edi ,(immediate #f))
                `(add rax ,loc)
                `(cmovo rax rdi))
          'rax))
       (($fx-/false)                   ;UNSAFE
-       (with-loc ((env loc) (env #f))
-         (emit `(mov rax ,(cg (cadr operand*) 'value env #f)))
-         (emit `(mov ,loc rax))
+       (let ((loc (reg)))
+         (emit `(mov ,loc ,(cg (cadr operand*) 'value env #f)))
          (emit `(mov rax ,(cg (car operand*) 'value env #f))
                `(mov edi ,(immediate #f))
                `(sub rax ,loc)
@@ -1668,14 +1646,17 @@
                `(or ,r ,(tag 'char)))
          r))
       ((char->integer)
-       (assert (= (mask 'char) #b11111111))
-       (emit `(mov rax ,(cg (car operand*) 'value env #f)))
-       (unless (inferred-as? (car operand*) 'char)
-         (with-restart-handler (char? proceed)
-           (emit `(cmp al ,(tag 'char))
-                 `(je ,proceed))))
-       (emit `(shr rax ,(fx- (shift 'char) (shift 'fixnum))))
-       'rax)
+       (let ((r (reg)))
+         (emit `(mov ,r ,(cg (car operand*) 'value env #f)))
+         (unless (inferred-as? (car operand*) 'char)
+           (with-restart-handler (char? proceed)
+             (let ((tmp (reg)))
+               (emit `(mov ,tmp ,r)
+                     `(and ,tmp ,(mask 'char))
+                     `(cmp ,tmp ,(tag 'char))
+                     `(je ,proceed)))))
+         (emit `(shr ,r ,(fx- (shift 'char) (shift 'fixnum))))
+         r))
       (($immsym->fixnum)              ;UNSAFE
        (emit `(mov rax ,(cg (car operand*) 'value env #f))
              `(shr rax ,(fx- (shift 'immsym) (shift 'fixnum)))
@@ -1984,14 +1965,14 @@
 
       (($debug-display)
        (emit `(mov rdi ,(cg (car operand*) 'value env #f)))
-       (with-new-frame ((env))
+       (with-new-frame ()
          (emit '(call debug-display)))
        (cg-void ctxt))
       (($debug-put-u8)
        (emit `(mov rdi ,(cg (car operand*) 'value env #f))
              `(sar rdi ,(shift 'fixnum)))
-       (with-new-frame ((env))
-         (emit `(call (mem64+ *debug-put-u8))))
+       (with-new-frame ()
+         (emit '(call (mem64+ *debug-put-u8))))
        (cg-void ctxt))
       (($processor-data-set!)         ;UNSAFE
        (let ((idx (reg)) (data (reg)))
@@ -2035,7 +2016,7 @@
       (($copy-stack)
        ;; This is somewhat weird, because the call from copy-stack
        ;; might be a second return.
-       (with-new-frame ((env))
+       (with-new-frame ()
          (emit '(call copy-stack)))
        (emit `(mov ,%closure ,(lookup %closure env)))
        'rax)
@@ -2083,7 +2064,7 @@
            (emit `(mov ,t1 (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)))
                  `(mov ,t2 ,%alloc)
                  `(mov ,t3 ,%heap-rem))
-           (with-new-frame ((env))
+           (with-new-frame ()
              (emit '(call switch-stack))) ;rdi, rax
            (emit `(mov ,%heap-rem ,t3)
                  `(mov ,%alloc ,t2)
@@ -2152,12 +2133,12 @@
        ;; TODO: it would be nice to be able to actually use CLI/STI, since
        ;; they are permitted at CPL=3 (but not under Linux).
        ;; (emit '(cli))
-       (with-new-frame ((env))
+       (with-new-frame ()
          (emit '(call $tmp-cli)))
        (cg-void ctxt))
       (($enable-interrupts)
        ;; (emit '(sti))
-       (with-new-frame ((env))
+       (with-new-frame ()
          (emit '(call $tmp-sti)))
        (cg-void ctxt))
       ((cpuid)
@@ -2189,7 +2170,7 @@
        ;; wraps around after ((2^w)/(f*10^9)) seconds.
        (let ((ret (reg)))
          (let ((barrier
-                (and (= (length operand*) 1)
+                (and (eqv? (length operand*) 1)
                      (constant? (car operand*))
                      (constant-value (car operand*)))))
            (case barrier
@@ -2221,7 +2202,7 @@
          ret))
       (($valgrind)
        ;; ($valgrind req-location)
-       (assert (= (length operand*) 1))
+       (assert (eqv? (length operand*) 1))
        (cg-funcall '$valgrind (make-const #f #f) operand* ctxt env tail?))
 
       ;; Floating point
@@ -2499,7 +2480,7 @@
                 ;; Move the arguments into place (making room
                 ;; for the return address written by call).
                 (emit `(%comment call apply ,(length %arg-reg*)))
-                (with-new-frame ((env))
+                (with-new-frame ()
                   (emit `(call (mem64+ ,%closure ,(fx- (tag 'procedure))))))
                 (emit `(mov ,%closure ,(lookup %closure env)))
                 'rax)
@@ -2540,9 +2521,9 @@
          (emit `(mov ,%arg-count ,(immediate (fx- operand-length))))
          (emit `(%comment call normal ,operand-length))
          (if label
-             (with-new-frame ((env))
+             (with-new-frame ()
                (emit `(call ,label)))
-             (with-new-frame ((env))
+             (with-new-frame ()
                (emit `(call (mem64+ ,%closure ,(fx- (tag 'procedure)))))))
          (emit `(mov ,%closure ,(lookup %closure env)))
          'rax)
@@ -2601,9 +2582,9 @@
            (emit `(mov ,%closure ,reg-cons))
            (emit `(%comment call mv 0))
            (if label
-               (with-new-frame ((env))
+               (with-new-frame ()
                  (emit `(call ,label)))
-               (with-new-frame ((env))
+               (with-new-frame ()
                  (emit `(call (mem64+ ,%closure ,(fx- (tag 'procedure)))))))
            (emit `(mov ,%closure ,(lookup %closure env)))
            'rax)
@@ -3044,7 +3025,7 @@
                      '(%comment procedure-end)))
               (else
                (emit `(mov ,%closure ,(immediate #f)))
-               (with-new-frame ((env))
+               (with-new-frame ()
                  (emit `(call ,(car labels))))
                (lp (cdr labels))))))
     ;; Now emit the codes.

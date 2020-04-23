@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -71,10 +71,11 @@
       open-string-output-port identifier? free-identifier=? exists
       values call-with-values for-all ellipsis-map assertion-violation
       assertion-error null? car cdr pair? bound-identifier=? vector
-      not eq? eqv? reverse list->vector memq memv
-      syntax-violation string->utf8 string? integer?
+      not eq? eqv? reverse list->vector memq memv <= exact? number?
+      syntax-violation string->utf8 string? integer? boolean? char?
       char->integer char-whitespace? char<=? string-ref string-length bitwise-and
       make-variable-transformer
       void
       config-target-kernel
-      make-eq-hashtable hashtable-ref hashtable-set! hashtable-delete!)))
+      make-eq-hashtable hashtable-ref hashtable-set! hashtable-delete!
+      bitwise-ior bitwise-arithmetic-shift-left)))

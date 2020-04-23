@@ -19,6 +19,9 @@
 
 ;;; amd64 object serialization, tagging, data layout, etc.
 
+;; There's a lot going on with the constants. See tools/typetags.py
+;; for a proof of the assumed properties.
+
 (library (loko arch amd64 objects)
   (export
     tag mask shift btag box-header-type-eq-mask
@@ -43,10 +46,10 @@
   (- 64 (shift 'fixnum)))
 
 (define-const (amd64-least-fixnum)
-  (- (bitwise-arithmetic-shift 1 (- (amd64-fixnum-width) 1))))
+  (- (bitwise-arithmetic-shift-left 1 (- (amd64-fixnum-width) 1))))
 
 (define-const (amd64-greatest-fixnum)
-  (- (bitwise-arithmetic-shift 1 (- (amd64-fixnum-width) 1)) 1))
+  (- (bitwise-arithmetic-shift-left 1 (- (amd64-fixnum-width) 1)) 1))
 
 ;; bignum
 (define-const (amd64-int-width) 30)
@@ -58,80 +61,89 @@
     (fxarithmetic-shift-left 1 (amd64-int-width)))
   (fx- (amd64-int-radix) 1))
 
-(define (tag type)
-  (case type
-    ((fixnum)         #b000)          ;special under bitwise-ior
-    ((box)            #b001)
-    ((pair)           #b010)
-    ((procedure)      #b011)
-    ((string)         #b100)
-    ((vector)         #b110)
-    ((bytevector)     #b101)
-    ((immsym)        #b0111)
-    ;; Objects with 8-bit tags
-    ((char)       #b00011111)
-    ((boolean)    #b10001111)
-    ((flonum)     #b01001111)
-    ((null)
-     (bitwise-ior #b00101111 (* 0 (expt 2 (shift 'singular)))))
-    ((eof-object)
-     (bitwise-ior #b00101111 (* 1 (expt 2 (shift 'singular)))))
-    ((moved-mark)
-     (bitwise-ior #b00101111 (* 2 (expt 2 (shift 'singular)))))
-    ;; 12-bit tags
-    ((kill-mark)  #b100000001111)
-    ;; 16-bit tags
-    ((void)       #b0000000000001111)
-    ((seek-mark)
-     ;; XXX: This is handled specially because of the high bit. The
-     ;; bit is set so that no canonical address (in particular a
-     ;; return address) can be mistaken for a seek-mark.
-     (bitwise-ior #b1000000000001111 (bitwise-arithmetic-shift-left 1 63)))
-    ((box-header) #b0100000000001111)
-    (else
-     (error 'shift "Unknown type for tag on amd64" type))))
+(define-syntax tag
+  (lambda (x)
+    (syntax-case x ()
+      ((_ (q type))
+       (eq? (syntax->datum #'q) 'quote)
+       (case (syntax->datum #'type)
+         ((fixnum)         #b000)
+         ((box)            #b001)
+         ((pair)           #b010)
+         ((procedure)      #b011)
+         ((string)         #b100)
+         ((vector)         #b110)
+         ((bytevector)     #b101)
+         ((immsym)        #b0111)
+         ;; Objects with 8-bit tags
+         ((char)       #b00011111)
+         ((boolean)    #b10001111)
+         ((flonum)     #b01001111)
+         ((null)
+          #'(bitwise-ior #b00101111 (* 0 (expt 2 (shift 'singular)))))
+         ((eof-object)
+          #'(bitwise-ior #b00101111 (* 1 (expt 2 (shift 'singular)))))
+         ((moved-mark)
+          #'(bitwise-ior #b00101111 (* 2 (expt 2 (shift 'singular)))))
+         ;; 12-bit tags
+         ((kill-mark)  #b100000001111)
+         ;; 16-bit tags
+         ((void)       #b0000000000001111)
+         ((seek-mark)
+          ;; XXX: This is handled specially because of the high bit. The
+          ;; bit is set so that no canonical address (in particular a
+          ;; return address) can be mistaken for a seek-mark.
+          #'(bitwise-ior #b1000000000001111 (bitwise-arithmetic-shift-left 1 63)))
+         ((box-header) #b0100000000001111)
+         (else (syntax-violation 'tag "Unknown type for amd64" x)))))))
 
-(define (mask type)
-  (case type
-    ((fixnum box pair procedure string vector bytevector)
-     #b111)
-    ((immsym)
-     #b1111)
-    ((char boolean flonum)
-     #b11111111)
-    ((kill-mark void)
-     #xfff)
-    ((seek-mark)
-     (bitwise-ior #xffff (bitwise-arithmetic-shift-left 1 63)))
-    ((null eof-object moved-mark box-header)
-     #xffff)
-    ;; These are different from the ones above. A box may start with a
-    ;; box header. The length field is the length of the rest of the
-    ;; box, in qwords.
-    ((box-header:length) #xffffffff)
-    ((box-header:refs?) #b1)
-    ((box-header:type) #x7f)
-    ((box-header:value) #xff)
-    (else
-     (error 'mask "Unknown type for tag mask on amd64" type))))
+(define-syntax mask
+  (lambda (x)
+    (syntax-case x ()
+      ((_ (q type))
+       (eq? (syntax->datum #'q) 'quote)
+       (case (syntax->datum #'type)
+         ((fixnum box pair procedure string vector bytevector)
+          #b111)
+         ((immsym)
+          #b1111)
+         ((char boolean flonum)
+          #b11111111)
+         ((kill-mark void)
+          #xfff)
+         ((seek-mark)
+          (bitwise-ior #xffff (bitwise-arithmetic-shift-left 1 63)))
+         ((null eof-object moved-mark box-header)
+          #xffff)
+         ;; These are different from the ones above. A box may start with a
+         ;; box header. The length field is the length of the rest of the
+         ;; box, in qwords.
+         ((box-header:length) #xffffffff)
+         ((box-header:refs?) #b1)
+         ((box-header:type) #x7f)
+         ((box-header:value) #xff)
+         (else (syntax-violation 'mask "Unknown type for amd64" x)))))))
 
-(define (shift type)
-  (case type
-    ((fixnum) 3)
-    ((immsym) 4)
-    ((char boolean) 8)
-    ((void) 16)
-    ((flonum) 32)
-    ((kill-mark) 12)
-    ((seek-mark) 16)
-    ((singular) 8)
-    ((box-header:length) 32)
-    ((box-header:refs?) 31)
-    ((box-header:type) 24)
-    ((box-header:value) 16)
-    (else
-     (error 'shift
-            "Unknown type for immediate tag shift amount on amd64" type))))
+(define-syntax shift
+  (lambda (x)
+    (syntax-case x ()
+      ((_ (q type))
+       (eq? (syntax->datum #'q) 'quote)
+       (case (syntax->datum #'type)
+         ((fixnum) 3)
+         ((immsym) 4)
+         ((char boolean) 8)
+         ((void) 16)
+         ((flonum) 32)
+         ((kill-mark) 12)
+         ((seek-mark) 16)
+         ((singular) 8)
+         ((box-header:length) 32)
+         ((box-header:refs?) 31)
+         ((box-header:type) 24)
+         ((box-header:value) 16)
+         (else
+          (syntax-violation 'shift "Unknown type for amd64" x)))))))
 
 (define (btag type)
   (case type
@@ -181,11 +193,38 @@
 
 ;;; Object serialization.
 
+(define-syntax immediate
+  (make-variable-transformer
+   (lambda (x)
+     (syntax-case x ()
+       ((_ v)
+        (let ((v (syntax->datum #'v)))
+          (and (number? v) (exact? v) (integer? v)
+               (<= (amd64-least-fixnum) v (amd64-greatest-fixnum))))
+        #'(bitwise-arithmetic-shift-left v (shift 'fixnum)))
+       ((_ v)
+        (char? (syntax->datum #'v))
+        #'(bitwise-ior (tag 'char)
+                       (bitwise-arithmetic-shift-left (char->integer v)
+                                                      (shift 'char))))
+       ((_ v)
+        (boolean? (syntax->datum #'v))
+        #'(bitwise-ior (tag 'boolean)
+                       (bitwise-arithmetic-shift-left (if v 1 0)
+                                                      (shift 'boolean))))
+       ((_ (q v))
+        (and (eq? 'quote (syntax->datum #'q))
+             (null? (syntax->datum #'v)))
+        #'(tag 'null))
+
+       ((_ . rest) #'(immediate* . rest))
+       (_ #'immediate*)))))
+
 ;; This encodes an immediate object as a bitpattern that can be
 ;; stored in a register or in memory. It is also OK to use this as
 ;; an immediate operand in an assembler instruction, but beware that
 ;; it might need to be loaded with mov if it's large.
-(define (immediate x)
+(define (immediate* x)
   (cond ((number? x)
          (cond ((and (exact? x) (integer? x)
                      (<= (amd64-least-fixnum) x (amd64-greatest-fixnum)))
@@ -225,28 +264,26 @@
                     (hashtable-set! table value ref)
                     ref)))))))
 
-  (define (genref v type)
+  (define (genref v type-tag)
     (let ((label (vector 'const v)))  ;assembler label
-      `(+ ,label ,(tag type))))       ;assembler operand
+      `(+ ,label ,type-tag)))         ;assembler operand
 
-  (define (allocate! x type)          ;allocate label
+  (define (allocate! x type-tag)        ;allocate label
     (when (and x (not (const-ref x)))
-      (let ((ref (genref (const-value x) type)))
+      (let ((ref (genref (const-value x) type-tag)))
         (set-const-ref! x ref)
         ref)))
 
-  (define (generate x type v . xs)      ;generate assembler
+  (define (generate x type-tag v . xs)      ;generate assembler
     (define (wrap f)
       (if (bytevector? f)
           (emit `(%vu8 ,f))
           (emit `(%u64 ,f))))
-    (let ((ref (if (const? x) (const-ref x) (genref v type))))
+    (let ((ref (if (const? x) (const-ref x) (genref v type-tag))))
       (emit `(%align 16 0))
       (emit `(%label ,(cadr ref)))
       (for-each wrap xs)
       ref))
-
-  ;;(define objs (make-eq-hashtable))
 
   (define (encode* v)
     (cond ((immediate v))
@@ -265,37 +302,37 @@
        ;; XXX: this limit is too nice. the length must be
        ;; representable by a seek-mark.
        (with-interning-table (bytevectors v)
-                             (allocate! x 'bytevector)
+                             (allocate! x (tag 'bytevector))
                              ;; TODO: Can the seek-mark be replaced by a box header?
-                             (generate x 'bytevector v (immediate (bytevector-length v))
+                             (generate x (tag 'bytevector) v (immediate (bytevector-length v))
                                        (seek-mark (bytevector-length v))
                                        v)))
       ((string? v)
        (with-interning-table (strings v)
-                             (allocate! x 'string)
-                             (generate x 'string v (immediate (string-length v))
+                             (allocate! x (tag 'string))
+                             (generate x (tag 'string) v (immediate (string-length v))
                                        (uint-list->bytevector
                                         (map immediate (string->list v))
                                         (endianness little) 4))))
       ((gensym? v)
        ;; Gensyms retain their identity and their unique string.
        (with-interning-table (gensyms v)
-                             (allocate! x 'box)
+                             (allocate! x (tag 'box))
                              (let ((ret
-                                    (generate x 'box v (box-header 'symbol #t 1 3)
+                                    (generate x (tag 'box) v (box-header 'symbol #t 1 3)
                                               (encode* (string->utf8 (symbol->string v)))
                                               (encode* (string->utf8 (gensym->unique-string v))))))
                                ;; This makes the assembler line for
                                ;; the gensym index fields available.
-                               ;; Updated by the code generator.
-                               (let ((gensym-env-index `(%u64 ,(immediate #f))))
+                               ;; Mutated by the code generator.
+                               (let ((gensym-env-index (list '%u64 (immediate #f))))
                                  (hashtable-set! gensym-idx-locations v gensym-env-index)
                                  (emit gensym-env-index))
                                ret)))
       ((symbol? v)
        (with-interning-table (symbols v)
-                             (allocate! x 'box)
-                             (generate x 'box v (box-header 'symbol #t 0 1)
+                             (allocate! x (tag 'box))
+                             (generate x (tag 'box) v (box-header 'symbol #t 0 1)
                                        (encode* (string->utf8 (symbol->string v))))))
       ((and (integer? v) (exact? v)
             ;; XXX: is this just too large?
@@ -304,13 +341,13 @@
             (v (abs v) (bitwise-arithmetic-shift-right v (amd64-int-width)))
             (digits '() (cons (bitwise-and v (amd64-int-mask)) digits)))
            ((zero? v)
-            (allocate! x 'box)
+            (allocate! x (tag 'box))
             (if #t
-                (generate x 'box v (box-header 'bignum #t 0 3)
+                (generate x (tag 'box) v (box-header 'bignum #t 0 3)
                           (immediate (length digits))
                           (immediate sign)
                           (encode* (list->vector (reverse digits))))
-                (apply generate x 'box v
+                (apply generate x (tag 'box) v
                        (box-header 'bignum #t (if (eqv? sign 1) 0 1)
                                    (fx+ 1 (length digits)))
                        (immediate (length digits))
@@ -322,8 +359,8 @@
          (cond ((= (denominator v) 1)
                 (encode x (numerator v)))
                ((and (rational? v) (exact? v))
-                (allocate! x 'box)
-                (generate x 'box v
+                (allocate! x (tag 'box))
+                (generate x (tag 'box) v
                           (box-header 'ratnum #t 0 2)
                           (encode* (numerator v))
                           (encode* (denominator v))))
@@ -333,8 +370,8 @@
       ((complex? v)
        ;; TODO: when under self-hosting, make it check for complex
        ;; numbers in polar representation.
-       (allocate! x 'box)
-       (generate x 'box v (encode* 'rcompnum) (immediate 2)
+       (allocate! x (tag 'box))
+       (generate x (tag 'box) v (encode* 'rcompnum) (immediate 2)
                  (encode* (real-part v))
                  (encode* (imag-part v))))
 
@@ -342,11 +379,11 @@
       ;; special. They go through the objs hashtable. TODO: check
       ;; that shared structures work.
       ((pair? v)
-       (hashtable-set! objs x (allocate! x 'pair))
-       (generate x 'pair v (encode* (car v)) (encode* (cdr v))))
+       (hashtable-set! objs x (allocate! x (tag 'pair)))
+       (generate x (tag 'pair) v (encode* (car v)) (encode* (cdr v))))
       ((vector? v)
-       (hashtable-set! objs x (allocate! x 'vector))
-       (apply generate x 'vector v (immediate (vector-length v))
+       (hashtable-set! objs x (allocate! x (tag 'vector)))
+       (apply generate x (tag 'vector) v (immediate (vector-length v))
               (map encode* (vector->list v))))
       (else
        (error 'encode-object
