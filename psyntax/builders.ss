@@ -24,7 +24,8 @@
     build-global-assignment build-global-definition build-lambda
     build-case-lambda build-let build-primref build-foreign-call
     build-data build-sequence build-void build-letrec build-letrec*
-    build-global-define build-library-letrec*)
+    build-global-define build-library-letrec*
+    build-qq)
   (import (rnrs) (psyntax compat) (psyntax config))
 
   (define (build-global-define ae x)
@@ -160,6 +161,8 @@
                   (map (lambda (var loc)
                          (build-global-assignment ae loc var))
                     vars locs))))))))
-
-
-  )
+  (define build-qq
+    (lambda (ae exp)
+      (if-wants-qq
+       `(qq ,exp)
+       exp))))

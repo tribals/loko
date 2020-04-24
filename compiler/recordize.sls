@@ -266,6 +266,8 @@
                          ;; XXX: save the original expression?
                          (and (annotation? (cadr x))
                               (annotation-source (cadr x)))))
+          ((qq)
+           (pass (cadr x) tail? name vars))
           (else
            (make-funcall (pass (car x) #f name vars)
                          (map (lambda (arg)

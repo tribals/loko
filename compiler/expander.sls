@@ -84,6 +84,7 @@
     (letrec              (core-macro . letrec))
     (letrec*             (core-macro . letrec*))
     (if                  (core-macro . if))
+    (qq                  (core-macro . qq))
     (record-type-descriptor (core-macro . record-type-descriptor))
     (record-constructor-descriptor (core-macro . record-constructor-descriptor))
     (define-struct       (macro . define-struct))
@@ -992,6 +993,13 @@
     (make-file-options)
     (ellipsis-map) ;for psyntax
     (make-promise)
+    ;;; Enabled by if-wants-qq in (psyntax config)
+    (qq)
+    (qcons)
+    (qlist)
+    (qappend)
+    (qvector)
+    (qlist->vector)
 
     (&condition-rtd)
     (&condition-rcd)

@@ -1197,6 +1197,11 @@
       (syntax-match e ()
         ((_ datum) (build-data no-source (stx->datum datum))))))
 
+  (define qq-transformer
+    (lambda (e r mr)
+      (syntax-match e ()
+        ((_ e0) (build-qq no-source (chi-expr e0 r mr))))))
+
   (define case-lambda-transformer
     (lambda (e r mr)
       (syntax-match e ()
@@ -1781,29 +1786,29 @@
         (list (scheme-stx 'quote) (mkstx x top-mark* '() '())))
       (define-syntax app
         (syntax-rules (quote)
-          ((_ 'x arg* ...)
-           (list (scheme-stx 'x) arg* ...))))
+          ((_ 'x 'qx arg* ...)
+           (list (if-wants-qq (scheme-stx 'qx) (scheme-stx 'x)) arg* ...))))
       (define-syntax app*
         (syntax-rules (quote)
-          ((_ 'x arg* ... last)
-           (cons* (scheme-stx 'x) arg* ... last))))
+          ((_ 'x 'qx arg* ... last)
+           (cons* (if-wants-qq (scheme-stx 'qx) (scheme-stx 'x)) arg* ... last))))
       (define quasicons*
         (lambda (x y)
           (let f ((x x))
             (if (null? x) y (quasicons (car x) (f (cdr x)))))))
       (define quasicons
         (lambda (x y)
-          (syntax-match y (quote list)
+          (syntax-match y (quote qlist)
             ((quote dy)
              (syntax-match x (quote)
-               ((quote dx) (app 'quote (cons dx dy)))
+               ((quote dx) (app 'quote 'quote (cons dx dy)))
                (_
                 (syntax-match dy ()
-                  (() (app 'list x))
-                  (_  (app 'cons x y))))))
-            ((list stuff ...)
-             (app* 'list x stuff))
-            (_ (app 'cons x y)))))
+                  (() (app 'list 'qlist x))
+                  (_  (app 'cons 'qcons x y))))))
+            ((qlist stuff ...)
+             (app* 'list 'qlist x stuff))
+            (_ (app 'cons 'qcons x y)))))
       (define quasiappend
         (lambda (x y)
           (let ((ls (let f ((x x))
@@ -1815,23 +1820,23 @@
                             ((quote ()) (f (cdr x)))
                             (_ (cons (car x) (f (cdr x)))))))))
             (cond
-              ((null? ls) (app 'quote '()))
+              ((null? ls) (app 'quote 'quote '()))
               ((null? (cdr ls)) (car ls))
-              (else (app* 'append ls))))))
+              (else (app* 'append 'qappend ls))))))
       (define quasivector
         (lambda (x)
           (let ((pat-x x))
             (syntax-match pat-x (quote)
-              ((quote (x* ...)) (app 'quote (list->vector x*)))
-              (_ (let f ((x x) (k (lambda (ls) (app* 'vector ls))))
-                   (syntax-match x (quote list cons)
+              ((quote (x* ...)) (app 'quote 'quote (list->vector x*)))
+              (_ (let f ((x x) (k (lambda (ls) (app* 'vector 'qvector ls))))
+                   (syntax-match x (quote qlist qcons)
                      ((quote (x* ...))
-                      (k (map (lambda (x) (app 'quote x)) x*)))
-                     ((list x* ...)
+                      (k (map (lambda (x) (app 'quote 'quote x)) x*)))
+                     ((qlist x* ...)
                       (k x*))
-                     ((cons x y)
+                     ((qcons x y)
                       (f y (lambda (ls) (k (cons x ls)))))
-                     (_ (app 'list->vector pat-x)))))))))
+                     (_ (app 'list->vector 'qlist->vector pat-x)))))))))
       (define vquasi
         (lambda (p lev)
           (syntax-match p ()
@@ -1853,7 +1858,7 @@
                         (quasi p (- lev 1)))
                       (vquasi q lev))))
                (p (quasicons (quasi p lev) (vquasi q lev)))))
-            (() (app 'quote '())))))
+            (() (app 'quote 'quote '())))))
       (define quasi
         (lambda (p lev)
           (syntax-match p (unquote unquote-splicing quasiquote)
@@ -1880,10 +1885,10 @@
                         (quasi (list p) (+ lev 1))))
             ((p . q) (quasicons (quasi p lev) (quasi q lev)))
             (#(x ...) (not (stx? x)) (quasivector (vquasi x lev)))
-            (p (app 'quote p)))))
+            (p (app 'quote 'quote p)))))
       (lambda (x)
         (syntax-match x ()
-          ((_ e) (quasi e 0))))))
+           ((_ e) (if-wants-qq (app 'qq 'qq (quasi e 0)) (quasi e 0)))))))
 
   (define quasisyntax-macro
     (let () ;;; FIXME: not really correct
@@ -2418,13 +2423,7 @@
             ((annotation? e)
              (match (annotation-expression e) p m* s* ae* r))
             (else (match* e p m* s* ae* r)))))
-      ;; (display "MATCH:\n")
-      ;; (write e) (newline)
-      ;; (write p) (newline)
-      (let ((ret (match e p '() '() '() '())))
-        ;; (display "=> ")
-        ;; (write ret) (newline)
-        ret)))
+      (match e p '() '() '() '())))
 
   (define ellipsis?
     (lambda (x)
@@ -2707,6 +2706,7 @@
     (lambda (name)
       (case name
         ((quote)                  quote-transformer)
+        ((qq)                     qq-transformer)
         ((lambda)                 lambda-transformer)
         ;; ((typed-lambda)           typed-lambda-transformer)
         ((case-lambda)            case-lambda-transformer)

@@ -50,6 +50,11 @@
     (string-append "bs-" (get-string-all p))))
 
 (let ()
+  (define qcons cons)
+  (define qlist list)
+  (define qappend append)
+  (define qvector vector)
+  (define qlist->vector list->vector)
   ;; This defines the primitives needed to run all the macros in the
   ;; bootstrap.
   (define-syntax define-prims
@@ -78,4 +83,6 @@
       void
       config-target-kernel
       make-eq-hashtable hashtable-ref hashtable-set! hashtable-delete!
-      bitwise-ior bitwise-arithmetic-shift-left)))
+      bitwise-ior bitwise-arithmetic-shift-left
+      qcons qlist qappend qvector qlist->vector
+      )))

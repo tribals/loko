@@ -22,6 +22,7 @@
   (export if-wants-define-record if-wants-define-struct 
           if-wants-case-lambda
           if-wants-letrec* if-wants-global-defines
+          if-wants-qq
           if-wants-library-letrec*
           base-of-interaction-library)
   (import (rnrs))
@@ -68,6 +69,10 @@
   ;;; should be enabled.  Disabling the option expands
   ;;; (letrec* ((lhs* rhs*) ...) body) into
   ;;; (let ((lhs* #f) ...) (set! lhs* rhs*) ... body)
+
+  (define-option if-wants-qq             #t)
+  ;;; If the implementation wants quasiquote expansions to be wrapped
+  ;;; in qq and use qcons, qlist, etc
 
   (define-option if-wants-library-letrec* #t)
 )

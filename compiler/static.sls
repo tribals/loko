@@ -85,6 +85,7 @@
                 "loko/compiler/let"
                 "loko/compiler/letrec"
                 "loko/compiler/cp0"
+                "loko/compiler/quasiquote"
                 "loko/compiler/mutation"
                 "loko/compiler/values"
                 "loko/compiler/freevar"

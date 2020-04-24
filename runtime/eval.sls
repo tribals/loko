@@ -42,6 +42,7 @@
     (loko compiler letrec)
     (loko compiler cp0)
     (loko compiler mutation)
+    (loko compiler quasiquote)
     (loko compiler values)
     (loko compiler freevar)
     (loko compiler loops)
@@ -83,7 +84,9 @@
          (x (pass-let x))
          (_ (show 'let x))
          (x (pass-mutation x))
-         (_ (show 'mutation x)))
+         (_ (show 'mutation x))
+         (x (pass-quasiquote x))
+         (_ (show 'quasiquote x)))
     #;
     (let* ((x (pass-infer x))
            (_ (show 'infer x))
@@ -145,6 +148,7 @@
            (x (pass-cp0 x))
            (x (pass-let x))
            (x (pass-mutation x))
+           (x (pass-quasiquote x))
            (x (pass-values x)))
       (record->sexpr x))))
 

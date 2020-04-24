@@ -88,6 +88,8 @@
               (f (cons 'case-lambda (cddr x))))
              ((annotated-call)
               (f (cddr x)))
+             ((qq)
+              (f (cadr x)))
              (else
               (if (list? x)
                   (map f x)
