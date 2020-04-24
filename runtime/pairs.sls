@@ -614,8 +614,6 @@
   (case-lambda
     ((a) a)
     ((a b) (sys:cons a b))
-    ((a b c) (sys:cons a (sys:cons b c)))
-    ((a b c d) (sys:cons a (sys:cons b (sys:cons c d))))
     (ret
      (let lp ((xs ret))
        (cond ((null? (cddr xs))
