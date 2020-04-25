@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -29,6 +29,7 @@
     (except (rnrs) eq? eqv? equal? equal-hash)
     (prefix (rnrs) sys:)
     (rnrs mutable-pairs)
+    (only (loko runtime bytevectors) bytevector-hash)
     (only (loko runtime arithmetic) int? ratnum? compnum?))
 
 (define (eq? x y) (sys:eq? x y))
@@ -239,6 +240,7 @@
     ((char? x) (char->integer x))
     ((symbol? x) (symbol-hash x))
     ((string? x) (string-hash x))
+    ((bytevector? x) (bytevector-hash x))
     (else
      ;; TODO: Do something better. Much better.
      (string-hash (call-with-string-output-port

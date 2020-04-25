@@ -240,12 +240,7 @@
   (define symbols (make-eq-hashtable)) ;symbol interning
   (define gensyms (make-eq-hashtable))
   (define strings (make-hashtable string-hash string=?))
-  (define bytevectors (make-hashtable (lambda (x)
-                                        (do ((i 0 (+ i 1))
-                                             (sum 3 (+ sum (bytevector-u8-ref x i))))
-                                            ((fx=? i (bytevector-length x))
-                                             (mod sum 147))))
-                                      bytevector=?))
+  (define bytevectors (make-hashtable equal-hash bytevector=?))
   (define gensym-idx-locations (make-eq-hashtable))
   ;; Pseudo-registers.
   (define *pcounter* -1)

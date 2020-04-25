@@ -32,6 +32,7 @@
   (import
     (except (rnrs) symbol? symbol->string symbol=? string->symbol symbol-hash)
     (prefix (rnrs) sys:)
+    (only (loko runtime bytevectors) bytevector-hash)
     (loko runtime context)
     (loko system $primitives))
 
@@ -61,21 +62,6 @@
             (lp (cdr x*) (and ret (eq? x (car x*))))
             (apply assertion-violation 'symbol=? "Expected a symbol" x y x*)))))
 
-;; FNV-1 hash
-(define bytevector-hash
-  (case-lambda
-    ((bv)
-     (define offset_basis 2166136261)
-     (bytevector-hash bv offset_basis))
-    ((bv d)
-     (define FNV_prime 16777619)
-     (do ((i 0 (fx+ i 1))
-          (d d
-             (fxand (fxxor (fx* d FNV_prime)
-                           (bytevector-u8-ref bv i))
-                    #xffffffff)))
-         ((fx=? i (bytevector-length bv)) d)))))
-
 (define *interned* (make-hashtable bytevector-hash bytevector=?))
 
 (define (string->symbol s)
@@ -94,7 +80,7 @@
            (let ((ret (string-index end-alphabet (string-ref s (fx- len 1)))))
              (and ret
                   (let lp ((ret (fx+ ret 1)) (i (fx- len 2)))
-                    (if (eq? i -1)
+                    (if (eqv? i -1)
                         ($fixnum->immsym ret)
                         (let ((j (string-index alphabet (string-ref s i))))
                           (and j
