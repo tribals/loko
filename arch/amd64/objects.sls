@@ -32,6 +32,7 @@
     amd64-greatest-fixnum)
   (import
     (rnrs (6))
+    (only (loko runtime utils) map-in-order)
     (only (loko compiler recordize) const?
           const-value const-ref set-const-ref!)
     (only (loko compiler compat) gensym? gensym->unique-string gensym-prefix))
@@ -263,91 +264,76 @@
                   (let ((ref (begin body ...)))
                     (hashtable-set! table value ref)
                     ref)))))))
-
   (define (genref v type-tag)
-    (let ((label (vector 'const v)))  ;assembler label
-      `(+ ,label ,type-tag)))         ;assembler operand
-
-  (define (allocate! x type-tag)        ;allocate label
-    (when (and x (not (const-ref x)))
-      (let ((ref (genref (const-value x) type-tag)))
-        (set-const-ref! x ref)
-        ref)))
-
-  (define (generate x type-tag v . xs)      ;generate assembler
+    `(+ #(const ,v) ,type-tag))
+  (define (generate type-tag v . xs)      ;generate assembler
     (define (wrap f)
       (if (bytevector? f)
           (emit `(%vu8 ,f))
           (emit `(%u64 ,f))))
-    (let ((ref (if (const? x) (const-ref x) (genref v type-tag))))
+    (let ((ref (genref v type-tag)))
       (emit `(%align 16 0))
       (emit `(%label ,(cadr ref)))
       (for-each wrap xs)
       ref))
-
-  (define (encode* v)
-    (cond ((immediate v))
-          (else
-           (with-interning-table (objs v)
-                                 (encode #f v)))))
-
-  (define (encode x v)
-    (define (align i alignment)
-      (fxand (fx+ i (fx- alignment 1))
-             (fx- alignment)))
+  (define (encode v)
     (cond
-      ((and x (const-ref x)))
       ((immediate v))
-      ((and (bytevector? v) (< (bytevector-length v) (amd64-greatest-fixnum)))
-       ;; XXX: this limit is too nice. the length must be
-       ;; representable by a seek-mark.
+
+      ;; TODO: check that shared structures work.
+      ((pair? v)
+       (with-interning-table (objs v)
+         (generate (tag 'pair) v (encode (car v)) (encode (cdr v)))))
+
+      ((vector? v)
+       (with-interning-table (objs v)
+         (apply generate (tag 'vector) v (immediate (vector-length v))
+                (map-in-order encode (vector->list v)))))
+
+      ((and (bytevector? v) (< (bytevector-length v) (expt 2 32))) ;conservative
        (with-interning-table (bytevectors v)
-                             (allocate! x (tag 'bytevector))
-                             ;; TODO: Can the seek-mark be replaced by a box header?
-                             (generate x (tag 'bytevector) v (immediate (bytevector-length v))
-                                       (seek-mark (bytevector-length v))
-                                       v)))
+         ;; TODO: Can the seek-mark be replaced by a box header?
+         (generate (tag 'bytevector) v (immediate (bytevector-length v))
+                   (seek-mark (bytevector-length v))
+                   v)))
       ((string? v)
        (with-interning-table (strings v)
-                             (allocate! x (tag 'string))
-                             (generate x (tag 'string) v (immediate (string-length v))
-                                       (uint-list->bytevector
-                                        (map immediate (string->list v))
-                                        (endianness little) 4))))
+         (generate (tag 'string) v (immediate (string-length v))
+                   (uint-list->bytevector
+                    (map immediate (string->list v))
+                    (endianness little) 4))))
+
       ((gensym? v)
        ;; Gensyms retain their identity and their unique string.
        (with-interning-table (gensyms v)
-                             (allocate! x (tag 'box))
-                             (let ((ret
-                                    (generate x (tag 'box) v (box-header 'symbol #t 1 3)
-                                              (encode* (string->utf8 (symbol->string v)))
-                                              (encode* (string->utf8 (gensym->unique-string v))))))
-                               ;; This makes the assembler line for
-                               ;; the gensym index fields available.
-                               ;; Mutated by the code generator.
-                               (let ((gensym-env-index (list '%u64 (immediate #f))))
-                                 (hashtable-set! gensym-idx-locations v gensym-env-index)
-                                 (emit gensym-env-index))
-                               ret)))
+         (let ((ret (generate (tag 'box) v (box-header 'symbol #t 1 3)
+                              (encode (string->utf8 (symbol->string v)))
+                              (encode (string->utf8 (gensym->unique-string v))))))
+           ;; This makes the assembler line for the gensym index
+           ;; fields available. It is mutated by the code generator!
+           (let ((gensym-env-index (list '%u64 (immediate #f))))
+             (hashtable-set! gensym-idx-locations v gensym-env-index)
+             (emit gensym-env-index))
+           ret)))
+
       ((symbol? v)
        (with-interning-table (symbols v)
-                             (allocate! x (tag 'box))
-                             (generate x (tag 'box) v (box-header 'symbol #t 0 1)
-                                       (encode* (string->utf8 (symbol->string v))))))
+         (generate (tag 'box) v (box-header 'symbol #t 0 1)
+                   (encode (string->utf8 (symbol->string v))))))
+
       ((and (integer? v) (exact? v)
             ;; XXX: is this just too large?
             (< (bitwise-length v) (fxarithmetic-shift-left 1 20)))
        (do ((sign (if (negative? v) -1 1))
             (v (abs v) (bitwise-arithmetic-shift-right v (amd64-int-width)))
             (digits '() (cons (bitwise-and v (amd64-int-mask)) digits)))
-           ((zero? v)
-            (allocate! x (tag 'box))
+           ((eqv? v 0)
             (if #t
-                (generate x (tag 'box) v (box-header 'bignum #t 0 3)
+                (generate (tag 'box) v (box-header 'bignum #t 0 3)
                           (immediate (length digits))
                           (immediate sign)
-                          (encode* (list->vector (reverse digits))))
-                (apply generate x (tag 'box) v
+                          (encode (list->vector (reverse digits))))
+                (apply generate (tag 'box) v
                        (box-header 'bignum #t (if (eqv? sign 1) 0 1)
                                    (fx+ 1 (length digits)))
                        (immediate (length digits))
@@ -357,39 +343,31 @@
        ;; Stupid workaround for Ikarus bug #831582
        (let ((v (/ (+ v v) 2)))
          (cond ((= (denominator v) 1)
-                (encode x (numerator v)))
+                (encode (numerator v)))
                ((and (rational? v) (exact? v))
-                (allocate! x (tag 'box))
-                (generate x (tag 'box) v
+                (generate (tag 'box) v
                           (box-header 'ratnum #t 0 2)
-                          (encode* (numerator v))
-                          (encode* (denominator v))))
+                          (encode (numerator v))
+                          (encode (denominator v))))
                (else
-                (encode x v)))))
+                (encode v)))))
 
       ((complex? v)
        ;; TODO: when under self-hosting, make it check for complex
        ;; numbers in polar representation.
-       (allocate! x (tag 'box))
-       (generate x (tag 'box) v (encode* 'rcompnum) (immediate 2)
-                 (encode* (real-part v))
-                 (encode* (imag-part v))))
+       (generate (tag 'box) v (encode 'rcompnum) (immediate 2)
+                 (encode (real-part v))
+                 (encode (imag-part v))))
 
-      ;; Pairs and vectors can contain shared structure, so they are
-      ;; special. They go through the objs hashtable. TODO: check
-      ;; that shared structures work.
-      ((pair? v)
-       (hashtable-set! objs x (allocate! x (tag 'pair)))
-       (generate x (tag 'pair) v (encode* (car v)) (encode* (cdr v))))
-      ((vector? v)
-       (hashtable-set! objs x (allocate! x (tag 'vector)))
-       (apply generate x (tag 'vector) v (immediate (vector-length v))
-              (map encode* (vector->list v))))
       (else
        (error 'encode-object
               "This object can not be encoded on amd64" v))))
 
-  (encode x (const-value x)))
+  (cond ((const-ref x))
+        (else
+         (let ((ref (encode (const-value x))))
+           (set-const-ref! x ref)
+           ref))))
 
 ;;; 5-bit immediate symbols
 
