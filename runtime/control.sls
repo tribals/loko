@@ -34,6 +34,7 @@
     register-error-invoker
     print-condition
     assertion-error
+    undefined-variable
     current-winders
     $values)
   (import
@@ -223,6 +224,12 @@
           (make-message-condition "Assertion failed")
           (make-irritants-condition (list expr))
           (annotation-source->condition pos))))
+
+(define (undefined-variable variable-name)
+  (raise (condition
+          (make-assertion-violation)
+          (make-message-condition "Undefined variable referenced or mutated")
+          (make-irritants-condition (list variable-name)))))
 
 (define (assertion-violation who msg . irritants)
   (define EX_SOFTWARE 70)            ;Linux: internal software error

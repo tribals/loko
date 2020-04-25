@@ -88,6 +88,8 @@
   (let* ((c (pass-recordize name code))
          (_ (progress 'let))
          (c (pass-let c))
+         (_ (progress 'letrec-prepass))
+         (c (pass-letrec-prepass c))
          (_ (progress 'letrec))
          (c (pass-letrec c))
          (_ (progress 'cp0))

@@ -990,6 +990,7 @@
     (syntax-dispatch ) ; only goes to $all
     (syntax-error    ) ; only goes to $all
     (assertion-error )
+    (undefined-variable)
     (make-file-options)
     (ellipsis-map) ;for psyntax
     (make-promise)

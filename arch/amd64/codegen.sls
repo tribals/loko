@@ -1017,6 +1017,7 @@
            (lambda (location)
              (case name
                ((error assertion-violation assertion-error
+                       undefined-variable
                        raise raise-continuable)
                 ;; Tell the basic block reordering that branches to
                 ;; these blocks are probably not going to be taken.

@@ -120,7 +120,7 @@
     ;; If the variable is exported (via library-letrec*) then there
     ;; might be references to it, but from other libraries. Even
     ;; exports that aren't explicitly exported can be implicitly
-    ;; exported via macros (thanks Aziz).
+    ;; exported via macros (thanks Aziz!).
     (make-variable (gensym (variable-name x)) #f
                    (or (variable-referenced? x) exported)
                    (variable-mutated? x)
@@ -1072,6 +1072,16 @@
                                                  operand* #f
                                                  (funcall-source exp)))
                          ctxt env ec sc)))
+                 ((and (seq? op) (or (primref? (seq-e1 op)) (ref? (seq-e1 op))))
+                  ;; The letrec-prepass can generate code like this:
+                  #;((begin (if valid? (void) (undefined-variable 'proc))
+                            proc)
+                     args ...)
+                  (cp0 (make-seq (seq-e0 op)
+                                 (make-funcall (seq-e1 op)
+                                               operand* #f
+                                               (funcall-source exp)))
+                       ctxt env ec sc))
 
                  ((and (primref? op)
                        (eq? (primref-name op) 'not)
