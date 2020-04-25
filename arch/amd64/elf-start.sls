@@ -271,6 +271,7 @@
     (%call ,(lambda (assemble! port ip symbols)
               (define :TEXT (string-table-list-index sections ".text"))
               (define :DATA (string-table-list-index sections ".data"))
+              (define :BSS (string-table-list-index sections ".bss"))
               (define (elf-symbol sym str-label)
                 (let* ((start (car sym))
                        (end (cadr sym))
@@ -289,14 +290,11 @@
                                         0
                                         (case section
                                           ((text) :TEXT)
-                                          ((bss) SHN-COMMON)
+                                          ((bss) :BSS)
                                           ((data) :DATA)
                                           ;; SHN-ABS for anything?
                                           (else SHN-UNDEF))
-                                        ;; TODO: these look weird in
-                                        ;; objdump for the bss
-                                        start
-                                        `(- ,end ,start))))))
+                                        start `(- ,end ,start))))))
               (for-each (lambda (symbol)
                           (when (symbol? (car symbol))
                             (for-each assemble!
