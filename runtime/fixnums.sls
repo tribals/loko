@@ -200,22 +200,16 @@
 ;; These /carry procedures appear to be less useful than they appear
 ;; to be. TODO: surely there are cleverer ways of implementing them?
 (define (fx+/carry fx1 fx2 fx3)
-  (let* ((s (+ fx1 fx2 fx3))
-         (s0 (mod0 s (expt 2 (fixnum-width))))
-         (s1 (div0 s (expt 2 (fixnum-width)))))
-    (values s0 s1)))
+  (let-values ([(s0 s1) (div0-and-mod0 (+ fx1 fx2 fx3) (expt 2 (fixnum-width)))])
+    (values s1 s0)))
 
 (define (fx-/carry fx1 fx2 fx3)
-  (let* ((d (- fx1 fx2 fx3))
-         (d0 (mod0 d (expt 2 (fixnum-width))))
-         (d1 (div0 d (expt 2 (fixnum-width)))))
-    (values d0 d1)))
+  (let-values ([(d0 d1) (div0-and-mod0 (- fx1 fx2 fx3) (expt 2 (fixnum-width)))])
+    (values d1 d0)))
 
 (define (fx*/carry fx1 fx2 fx3)
-  (let* ((s (+ (* fx1 fx2) fx3))
-         (s0 (mod0 s (expt 2 (fixnum-width))))
-         (s1 (div0 s (expt 2 (fixnum-width)))))
-    (values s0 s1)))
+  (let-values ([(s0 s1) (div0-and-mod0 (+ (* fx1 fx2) fx3) (expt 2 (fixnum-width)))])
+    (values s1 s0)))
 
 (define (fxnot x)
   (sys:fxnot x))
