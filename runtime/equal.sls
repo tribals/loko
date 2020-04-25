@@ -24,13 +24,16 @@
 (library (loko runtime equal)
   (export
     eq? eqv? equal?
-    equal-hash)
+    equal-hash
+    ;; not public
+    eq-hash eqv-hash)
   (import
     (except (rnrs) eq? eqv? equal? equal-hash)
     (prefix (rnrs) sys:)
     (rnrs mutable-pairs)
     (only (loko runtime bytevectors) bytevector-hash)
-    (only (loko runtime arithmetic) int? ratnum? compnum?))
+    (only (loko runtime arithmetic) int? ratnum? compnum?)
+    (only (loko system $primitives) $immsym? $object->fixnum $void?))
 
 (define (eq? x y) (sys:eq? x y))
 
@@ -234,15 +237,63 @@
   (let ([k (pre? x y k0)])
     (and k (or (fx>? k 0) (interleave? x y 0)))))
 
+(define (eq-hash x)
+  ;; FNV-1 hash. Assumes a 64-bit machine.
+  (define FNV_prime 16777619)
+  (define offset_basis 2166136261)
+  (do ((b (fxand ($object->fixnum x) (greatest-fixnum))
+          (fxarithmetic-shift-right b 8))
+       (d offset_basis
+          (fxand (fxxor (fx* d FNV_prime)
+                        (fxand b #xff))
+                 #xffffffff)))
+      ((eqv? b 0) d)))
+
+(define (eqv-hash x)
+  (cond ((fixnum? x) (eq-hash x))
+        ((number? x) (equal-hash x))
+        (else (eq-hash x))))
+
+;; TODO: no effort has been spent making sure this is really good.
 (define (equal-hash x)
-  (cond
-    ((fixnum? x) x)
-    ((char? x) (char->integer x))
-    ((symbol? x) (symbol-hash x))
-    ((string? x) (string-hash x))
-    ((bytevector? x) (bytevector-hash x))
-    (else
-     ;; TODO: Do something better. Much better.
-     (string-hash (call-with-string-output-port
-                    (lambda (p)
-                      (write x p))))))))
+  (define FNV_prime 16777619)
+  (define offset_basis 2166136261)
+  (define (combine prev next)
+    (fxand (fxxor (* prev FNV_prime)
+                  next)
+           #xffffffff))
+  (define (nonrecursive-hash x)
+    (cond
+      ((or (fixnum? x) (char? x) (null? x) (boolean? x))
+       (eq-hash x))
+      ((symbol? x) (symbol-hash x))
+      ((string? x) (string-hash x))
+      ((bytevector? x) (bytevector-hash x))
+      (else
+       ;; The coward's way out. TODO: this is quite a bit slower than
+       ;; it needs to be and would be good to fix.
+       (string-hash (call-with-string-output-port
+                      (lambda (p) (write x p)))))))
+  (define (recursive-hash x)
+    (let f ((x x) (counter 32) (d offset_basis))
+      (cond
+        ((fx<=? counter 0)
+         (values counter d))
+        (else
+         (let ((counter (fx- counter 1)))
+           (cond
+             ((pair? x)
+              (let-values ([(counter^ d^) (f (car x) counter d)])
+                (f (cdr x) counter^ (combine 1 d^))))
+             ((vector? x)
+              (let lp ((i 0) (counter counter) (d d))
+                (if (or (fx=? i (vector-length x)) (fx=? i 32))
+                    (values counter d)
+                    (let-values ([(counter^ d^) (f (vector-ref x i) counter d)])
+                      (lp (fx+ i 1) counter^ (combine i d^))))))
+             (else
+              (values counter (combine d (nonrecursive-hash x))))))))))
+  (if (or (pair? x) (vector? x))
+      (let-values ([(_ hash) (recursive-hash x)])
+        hash)
+      (nonrecursive-hash x))))

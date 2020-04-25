@@ -236,7 +236,7 @@
   (define (encode-const const)
     (encode-object const objs strings symbols gensyms bytevectors
                    gensym-idx-locations emit-data))
-  (define objs (make-eq-hashtable))
+  (define objs (make-hashtable equal-hash equal?))
   (define symbols (make-eq-hashtable)) ;symbol interning
   (define gensyms (make-eq-hashtable))
   (define strings (make-hashtable string-hash string=?))

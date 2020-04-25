@@ -60,6 +60,7 @@
             hashtable-hash-function hashtable-mutable?
             string-hash string-ci-hash)
     (rnrs mutable-pairs)
+    (only (loko runtime equal) eq-hash eqv-hash)
     (only (loko system $primitives) $immsym? $object->fixnum $void?)
     (only (loko) record-writer collections))
 
@@ -102,12 +103,12 @@
 
 (define make-eq-hashtable
   (case-lambda
-    (() (make-hashtable 0 0 #f eq? %eq-hash #t #t #f))
+    (() (make-hashtable 0 0 #f eq? eq-hash #t #t #f))
     ((k) (make-eq-hashtable))))
 
 (define make-eqv-hashtable
   (case-lambda
-    (() (make-hashtable 0 0 #f eqv? %eqv-hash #t #f #f))
+    (() (make-hashtable 0 0 #f eqv? eqv-hash #t #f #f))
     ((k) (make-eqv-hashtable))))
 
 (define make-general-hashtable
@@ -116,23 +117,6 @@
      (make-hashtable 0 0 #f equiv hash-function #t #f hash-function))
     ((hash-function equiv k)
      (make-general-hashtable hash-function equiv))))
-
-(define (%eq-hash x)
-  ;; FNV-1 hash. Assumes a 64-bit machine.
-  (define FNV_prime 16777619)
-  (define offset_basis 2166136261)
-  (do ((b (fxand ($object->fixnum x) (greatest-fixnum))
-          (fxarithmetic-shift-right b 8))
-       (d offset_basis
-          (fxand (fxxor (fx* d FNV_prime)
-                        (fxand b #xff))
-                 #xffffffff)))
-      ((eqv? b 0) d)))
-
-(define (%eqv-hash x)
-  (cond ((fixnum? x) (%eq-hash x))
-        ((number? x) (equal-hash x))
-        (else (%eq-hash x))))
 
 ;; Returns the cons cell for the value that matches the key. Uses 0
 ;; instead of '(), because in Loko vectors are initialized to
@@ -480,8 +464,8 @@
                         (prefix
                          (cond
                            ((eq? cmp equal?) (and (eq? hash equal-hash) "#hash("))
-                           ((eq? cmp eqv?) (and (eq? hash %eqv-hash) "#hasheqv("))
-                           ((eq? cmp eq?) (and (eq? hash %eq-hash) "#hasheq("))
+                           ((eq? cmp eqv?) (and (eq? hash eqv-hash) "#hasheqv("))
+                           ((eq? cmp eq?) (and (eq? hash eq-hash) "#hasheq("))
                            (else #f))))
                    (display (or prefix "#[hashtable ") p)
                    (let-values ([(keys values) (hashtable-entries v)])
