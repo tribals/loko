@@ -28,10 +28,10 @@
 #!r6rs
 (library (loko runtime unicode)
   (export
-    ;; char-upcase char-downcase char-titlecase char-foldcase
-    ;; char-whitespace? char-lower-case? char-upper-case?
-    ;; char-title-case? char-numeric?
-    ;; char-alphabetic? char-general-category
+    char-upcase char-downcase char-titlecase char-foldcase
+    char-whitespace? char-lower-case? char-upper-case?
+    char-title-case? char-numeric?
+    char-alphabetic? char-general-category
     char-ci<? char-ci<=?
     char-ci=? char-ci>? char-ci>=? string-upcase string-downcase
     string-foldcase string-titlecase  string-ci<? string-ci<=?
@@ -51,10 +51,10 @@
     (rnrs mutable-strings))
 
 (module
-  (;; char-upcase char-downcase char-titlecase char-foldcase
-   ;; char-whitespace? char-lower-case? char-upper-case?
-   ;; char-title-case? char-numeric?
-   ;; char-alphabetic? char-general-category
+  (char-upcase char-downcase char-titlecase char-foldcase
+   char-whitespace? char-lower-case? char-upper-case?
+   char-title-case? char-numeric?
+   char-alphabetic? char-general-category
    char-ci<? char-ci<=?
    char-ci=? char-ci>? char-ci>=? string-upcase string-downcase
    string-foldcase string-titlecase string-ci<? string-ci<=?
@@ -96,9 +96,7 @@
   (syntax-rules ()
     [(_ name unsafe-op)
      (define (name c)
-       (if (char? c)
-           (unsafe-op c)
-           (assertion-violation 'name "Expected a character" c)))]))
+       (unsafe-op c))]))
 
 (define-char-op char-upcase $char-upcase)
 (define-char-op char-downcase $char-downcase)
