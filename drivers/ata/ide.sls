@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2020 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
@@ -99,10 +99,6 @@
 ;; Driver for a single IDE channel with up to two devices.
 (define (driver·ide reg-command-blk reg-control-blk reg-bus-master-blk irq
                     channel-0 channel-1)
-  (define has-bmide?
-    (and reg-bus-master-blk
-         (eqv? 0 (fxand bmide-status-simplex-only (get-i/o-u8 reg-bmide-status)))
-         #t))
 
   (define command-timeout 10)
 
@@ -158,6 +154,11 @@
   (define bmide-status-ACT                 #b00000001) ;RO
 
 ;;;
+
+  (define has-bmide?
+    (and reg-bus-master-blk
+         (eqv? 0 (fxand bmide-status-simplex-only (get-i/o-u8 reg-bmide-status)))
+         #t))
 
   (define (sleep-100ns n)
     ;; Reading the alternate status register takes 100ns, it is claimed.

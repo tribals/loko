@@ -34,4 +34,7 @@ testdisk.img: testpart.img
 clean:
 	rm -f testpart.img testdisk.img
 	rm -rf lib
+	rm -f pc-repl
+
+distclean:
 	rm -rf .akku
