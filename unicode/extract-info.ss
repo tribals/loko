@@ -287,7 +287,7 @@
   (commonize* tbl)
   (with-output-to-file* "unicode-charinfo.ss"
     (lambda () 
-      (parameterize ([print-graph #t] [print-vector-length #f])
+      (parameterize ([print-graph #t] [print-vector-length #f] [print-gensym #f])
         (pretty-print
           `(module ($char-constituent? $char-subsequent? $char-upper-case? $char-lower-case? $char-title-case? $char-alphabetic?
                     $char-numeric? $char-whitespace? $char-cased? $char-case-ignorable? $char-category

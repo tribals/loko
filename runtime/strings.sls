@@ -25,12 +25,7 @@
     string=? string<? string>? string<=? string>=?
     substring string-append string->list list->string
     string-for-each string-copy
-    string-fill! string-set!
-
-    string-ci=? string-ci<? string-ci>? string-ci<=? string-ci>=?
-    string-upcase string-downcase string-foldcase string-titlecase
-    string-normalize-nfd string-normalize-nfkd
-    string-normalize-nfc string-normalize-nfkc)
+    string-fill! string-set!)
   (import
     (except (rnrs)
             string? make-string string string-length string-ref
@@ -67,7 +62,7 @@
          (x chars (cdr x)))
         ((null? x) s)
       (when (not (char? (car x)))
-        (apply assertion-violation 'string "Expects characters" chars))
+        (apply assertion-violation 'string "Expected characters" chars))
       (string-set! s i (car x)))))
 
 (define (string-length s) (sys:string-length s))
@@ -207,126 +202,4 @@
   (do ((len (string-length s))
        (i 0 (fx+ i 1)))
       ((fx=? i len))
-    (string-set! s i c)))
-
-;; (rnrs unicode)
-
-(define string-ci=?
-  (case-lambda
-    ((x1 x2)
-     (and (fx=? (string-length x1) (string-length x2))
-          (let ((len (string-length x1)))
-            (let lp ((i 0))
-              (or (fx=? i len)
-                  (and (char-ci=? (string-ref x1 i) (string-ref x2 i))
-                       (lp (fx+ i 1))))))))
-    ((x1 x2 . x*)
-     (let lp ((x* x*) (ret (string-ci=? x1 x2)))
-       (if (null? x*)
-           ret
-           (lp (cdr x*) (and (string-ci=? x1 (car x*)) ret)))))))
-
-(define string-ci<?
-  (case-lambda
-    ((x1 x2)
-     (if (eq? x1 x2)
-         #f
-         (let lp ((i 0))
-           (cond ((fx=? i (string-length x2)) #f)
-                 ((fx=? i (string-length x1)) #t)
-                 (else
-                  (let ((c1 (string-ref x1 i))
-                        (c2 (string-ref x2 i)))
-                    (cond ((char-ci>? c1 c2) #f)
-                          ((char-ci<? c1 c2) #t)
-                          (else (lp (fx+ i 1))))))))))
-    ((x1 x2 . x*)
-     (let lp ((x x2) (x* x*) (ret (string-ci<? x1 x2)))
-       (if (null? x*)
-           ret
-           (lp (car x*) (cdr x*) (and (string-ci<? x (car x*)) ret)))))))
-
-(define string-ci>?
-  (case-lambda
-    ((x1 x2)
-     (string-ci<? x2 x1))
-    ((x1 x2 . x*)
-     (let lp ((x x2) (x* x*) (ret (string-ci>? x1 x2)))
-       (if (null? x*)
-           ret
-           (lp (car x*) (cdr x*) (and (string-ci>? x (car x*)) ret)))))))
-
-(define string-ci<=?
-  (case-lambda
-    ((x1 x2)
-     (not (string-ci>? x1 x2)))
-    ((x1 x2 . x*)
-     (let lp ((x x2) (x* x*) (ret (string-ci<=? x1 x2)))
-       (if (null? x*)
-           ret
-           (lp (car x*) (cdr x*) (and (string-ci<=? x (car x*)) ret)))))))
-
-(define string-ci>=?
-  (case-lambda
-    ((x1 x2)
-     (not (string-ci<? x1 x2)))
-    ((x1 x2 . x*)
-     (let lp ((x x2) (x* x*) (ret (string-ci>=? x1 x2)))
-       (if (null? x*)
-           ret
-           (lp (car x*) (cdr x*) (and (string-ci>=? x (car x*)) ret)))))))
-
-;;; TODO: real implementations
-
-(define (string-upcase str)
-  (call-with-string-output-port
-    (lambda (p)
-      (string-for-each (lambda (c)
-                         (put-char p (char-upcase c)))
-                       str))))
-
-(define (string-downcase str)
-  (call-with-string-output-port
-    (lambda (p)
-      (string-for-each (lambda (c)
-                         (put-char p (char-downcase c)))
-                       str))))
-
-(define (string-foldcase str)
-  (call-with-string-output-port
-    (lambda (p)
-      (string-for-each (lambda (c)
-                         (put-char p (char-foldcase c)))
-                       str))))
-
-(define (string-titlecase str)
-  (call-with-string-output-port
-    (lambda (p)
-      (let lp ((i 0) (at-break #t))
-        (unless (eqv? i (string-length str))
-          (let ((c (string-ref str i)))
-            (cond ((char-whitespace? c)
-                   (put-char p c)
-                   (lp (fx+ i 1) #t))
-                  (at-break
-                   (put-char p (char-upcase c))
-                   (lp (fx+ i 1) #f))
-                  (else
-                   (put-char p (char-downcase c))
-                   (lp (fx+ i 1) #f)))))))))
-
-(define (string-normalize-nfd str)
-  (assert (string? str))
-  str)
-
-(define (string-normalize-nfkd str)
-  (assert (string? str))
-  str)
-
-(define (string-normalize-nfc str)
-  (assert (string? str))
-  str)
-
-(define (string-normalize-nfkc str)
-  (assert (string? str))
-  str))
+    (string-set! s i c))))

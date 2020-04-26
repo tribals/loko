@@ -200,7 +200,7 @@
   (chardata-lcstr-set! (find-cdrec #x3a3 ls) 'sigma)
   (with-output-to-file* "unicode-char-cases.ss"
     (lambda ()
-      (parameterize ([print-graph #t] [print-vector-length #f] [print-unicode #f])
+      (parameterize ([print-graph #t] [print-vector-length #f] [print-unicode #f] [print-gensym #f])
         (pretty-print
           `(module ($char-upcase $char-downcase $char-titlecase $char-foldcase
                     $str-upcase $str-downcase $str-titlecase $str-foldcase

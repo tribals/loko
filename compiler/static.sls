@@ -55,6 +55,7 @@
         "loko/runtime/bytevectors"
         "loko/runtime/arithmetic"
         "loko/runtime/strings"
+        "loko/runtime/unicode"
         "loko/runtime/vectors"
         "loko/runtime/equal"     ;eqv? -> memv -> case
         "loko/runtime/context"
