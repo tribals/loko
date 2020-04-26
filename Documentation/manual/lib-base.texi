@@ -258,6 +258,16 @@ through this procedure.
 The number of garbage collections.
 @end deffn
 
+@deffn Syntax module [name] (exports @dots{}) body @dots{}
+Define a module. A module is like a library, but it uses an syntax
+which does not exist in any RnRS standards. It can also appear inside
+a library and is commonly used to hide internal definitions.
+
+It is better to not use this syntax in your own code because it makes
+your code non-portable. It is provided for compatibility with other
+Scheme implementations.
+@end deffn
+
 @c Local Variables:
 @c TeX-master: "loko.texi"
 @c End:
