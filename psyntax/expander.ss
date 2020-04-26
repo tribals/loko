@@ -1726,7 +1726,7 @@
           (call-with-input-file filename
             (lambda (p)
               (let f ((ls '()))
-                (let ((x (read-annotated p filename)))
+                (let ((x (read-annotated p)))
                   (cond
                     ((eof-object? x) (reverse ls))
                     (else

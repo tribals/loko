@@ -53,8 +53,7 @@
     (only (loko runtime context)
           CPU-VECTOR:PROCESS-VECTOR
           PROCESS-VECTOR:ERROR-INVOKER)
-    (only (loko runtime reader)
-          annotation-source->condition))
+    (only (laesare reader) annotation-source->condition))
 
 (define (procedure? x) (sys:procedure? x))
 

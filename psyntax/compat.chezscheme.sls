@@ -32,10 +32,11 @@
           label-binding set-label-binding! remove-location
           format)
   (import
-    (only (loko runtime reader)
-          read-annotated annotation? annotation-expression
+    (only (laesare reader)
+          make-reader annotation? annotation-expression
           annotation-stripped annotation-source
           annotation-source->condition)
+    (prefix (only (laesare reader) read-annotated) laesare:)
     (rnrs)
     (for (only (chezscheme) record-writer type-descriptor) expand)
     (rename (only (chezscheme)
@@ -45,7 +46,8 @@
                   top-level-value set-top-level-value!
                   make-parameter parameterize
                   pretty-print format
-                  void)
+                  void
+                  port-name)
             (define-record define-record*)
             (gensym gensym*)
             (eval eval-core)
@@ -72,12 +74,28 @@
          (gensym* (symbol->string pretty-name))
          (gensym* pretty-name)))))
 
+(define *readers* (make-eq-hashtable))
+(define read-annotated
+  (case-lambda
+    ((port)
+     (read-annotated port (port-name port)))
+    ((port fn)
+     (unless (hashtable-contains? *readers* port)
+       (hashtable-set! *readers* port (make-reader port fn)))
+     (let ((reader (hashtable-ref *readers* port #f)))
+       (let ((x (laesare:read-annotated reader)))
+         (if (eof-object? (annotation-stripped x))
+             (eof-object)
+             x))))))
+
 (define (read-library-source-file file-name)
   (with-input-from-file file-name
     (lambda ()
-      ;; TODO: the reader will one day figure out the filename from
-      ;; the port value.
-      (read-annotated (current-input-port) file-name))))
+      (let ((reader (make-reader (current-input-port) file-name)))
+        (let ((x (laesare:read-annotated reader)))
+          (if (eof-object? (annotation-stripped x))
+             (eof-object)
+             x))))))
 
 (define (library-version-mismatch-warning name depname filename)
   ;;; please override this in your production implementation

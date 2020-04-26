@@ -59,12 +59,12 @@
         "loko/runtime/equal"     ;eqv? -> memv -> case
         "loko/runtime/context"
         "loko/runtime/records"
-        "loko/runtime/reader"
+        "loko/runtime/conditions"
+        "laesare/reader"
         "loko/runtime/control"
         "loko/runtime/utils"
         "loko/runtime/hashtables"
         "loko/runtime/symbols"
-        "loko/runtime/conditions"
         "loko/runtime/enums"
         "loko/match"
         "loko/runtime/init"
@@ -73,6 +73,7 @@
         "loko/runtime/fibers"
         "loko/runtime/io-tc"
         "loko/runtime/io"
+        "loko/runtime/reader"
         "loko/runtime/sorting"
         ,@(if (memq 'eval options)
               '("psyntax/compat"

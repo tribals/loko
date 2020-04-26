@@ -49,6 +49,7 @@
     (rnrs arithmetic bitwise)
     (rename (loko runtime utils) (map-in-order map))
     (except (rnrs base) map)
+    (rnrs arithmetic fixnums)
     (rnrs bytevectors)
     (rnrs control)
     (rnrs hashtables)
@@ -1347,14 +1348,6 @@
 
 (define (make-init-code)
   (values '() '() '() '()))
-
-(define (strip-akku-prefix x)
-  (define prefix ".akku/lib/")
-  (define plen (string-length prefix))
-  (if (and (>= (string-length x) plen)
-           (string=? prefix (substring x 0 plen)))
-      (substring x plen (string-length x))
-      x))
 
 (define (load fn proc)
   (let ((fn^ (strip-akku-prefix fn)))

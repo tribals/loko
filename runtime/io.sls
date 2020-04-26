@@ -74,6 +74,9 @@
     get-output-string
     port-file-descriptor
     port-file-descriptor-set!
+    port-reader
+    port-reader-set!
+    port-id
     add-fdes-finalizer!
     call-fd-finalizer)
   (import
@@ -312,7 +315,9 @@
    (mutable file-descriptor)            ;fd or #f
    transcoder
    (mutable nl)                         ;#\newline or #f
-   (mutable cvar))
+   (mutable cvar)
+   (mutable reader)
+   (mutable at-eof))
   (protocol
    (lambda (p)
      (lambda (buffer flags
@@ -335,10 +340,12 @@
              (cvar #f)
              (nl (if (eqv? (fxand flags BUFFER-MODE-MASK) BUFFER-MODE-LINE)
                      #\newline
-                     #f)))
+                     #f))
+             (reader #f)
+             (at-eof #f))
          (p flags buffer buffer-rpos buffer-rend buffer-wpos buffer-wend
             sink source getpos setpos closer extractor
-            id file-descriptor transcoder nl cvar))))))
+            id file-descriptor transcoder nl cvar reader at-eof))))))
 
 (define (port-buffer-mode p)
   (unless (port? p)
@@ -622,31 +629,41 @@
 
 ;;; Binary input
 
-(define (port-fill-buffer p who)
+(define (port-fill-buffer p who eof-handling)
   ;; Called iff the port input buffer is empty. Ensures that there is
   ;; at least one item in the buffer and then returns it.
   (assert (input-port? p))
-  (let ((b (port-buffer p)))
-    (unless (or (string? b) (bytevector? b))
-      (assertion-violation who "The input port is closed" p))
-    (unless (eqv? 0 (port-buffer-wend p))
-      (flush-output-port p)
-      (port-buffer-wend-set! p 0))
-    ;; FIXME: two fibers might get to here. Block all others until
-    ;; the source returns.
-    (let* ((source (port-source p))
-           (req (if (bytevector? b) (bytevector-length b) (string-length b)))
-           (items (source b 0 req)))
-      (assert (fx<=? 0 items req))
-      (cond ((eqv? items 0)
-             (eof-object))
-            (else
-             ($port-buffer-rpos-set! p (if (memq who '(get-u8 get-char))
-                                           1 0))
-             ($port-buffer-rend-set! p items)
-             (if (bytevector? b)
-                 (bytevector-u8-ref b 0)
-                 (string-ref b 0)))))))
+  (cond
+    ((and ($port-at-eof p) (eq? eof-handling 'bypass))
+     ;; lookahead-* does not consume the eof-object, get-* consumes
+     ;; it, get-bytevector-some always tries to read
+     (when eof-handling
+       ($port-at-eof-set! p #f))
+     (eof-object))
+    (else
+     (let ((b (port-buffer p)))
+       (unless (or (string? b) (bytevector? b))
+         (assertion-violation who "The input port is closed" p))
+       (unless (eqv? 0 (port-buffer-wend p))
+         (flush-output-port p)
+         (port-buffer-wend-set! p 0))
+       ;; FIXME: two fibers might get to here. Block all others until
+       ;; the source returns.
+       (let* ((source (port-source p))
+              (req (if (bytevector? b) (bytevector-length b) (string-length b)))
+              (items (source b 0 req)))
+         (assert (fx<=? 0 items req))
+         (cond ((eqv? items 0)
+                ($port-at-eof-set! p #t)
+                (eof-object))
+               (else
+                ($port-at-eof-set! p #f)
+                ($port-buffer-rpos-set! p (if (memq who '(get-u8 get-char))
+                                              1 0))
+                ($port-buffer-rend-set! p items)
+                (if (bytevector? b)
+                    (bytevector-u8-ref b 0)
+                    (string-ref b 0)))))))))
 
 (define get-u8
   (case-lambda
@@ -655,7 +672,7 @@
        (assertion-violation 'get-u8 "Expected an open input port" p))
      (let ((r ($port-buffer-rpos p)))
        (cond ((eq? r ($port-buffer-rend p))
-              (port-fill-buffer p 'get-u8))
+              (port-fill-buffer p 'get-u8 #t))
              (else
               ($port-buffer-rpos-set! p (fx+ r 1))
               (bytevector-u8-ref ($port-buffer p) r)))))
@@ -668,7 +685,7 @@
        (assertion-violation 'lookahead-u8 "Expected an open input port" p))
      (let ((r ($port-buffer-rpos p)))
        (cond ((eq? r ($port-buffer-rend p))
-              (port-fill-buffer p 'lookahead-u8))
+              (port-fill-buffer p 'lookahead-u8 #f))
              (else
               (bytevector-u8-ref ($port-buffer p) r)))))
     (() (sys:lookahead-u8 (current-input-port)))))
@@ -755,7 +772,7 @@
     (assertion-violation 'get-bytevector-some
                          "Expected a binary input port" p))
   (when (fx=? (port-buffer-rpos p) (port-buffer-rend p))
-    (port-fill-buffer p 'get-bytevector-some))
+    (port-fill-buffer p 'get-bytevector-some 'bypass))
   (let ((rpos (port-buffer-rpos p))
         (rend (port-buffer-rend p))
         (buf (port-buffer p)))
@@ -793,7 +810,7 @@
        (assertion-violation 'get-char "Expected a textual input port" p))
      (let ((rpos ($port-buffer-rpos p)))
        (cond ((fx=? rpos ($port-buffer-rend p))
-              (port-fill-buffer p 'get-char))
+              (port-fill-buffer p 'get-char #f))
              (else
               ($port-buffer-rpos-set! p (fx+ rpos 1))
               (string-ref ($port-buffer p) rpos)))))
@@ -806,7 +823,7 @@
        (assertion-violation 'lookahead-char "Expected a textual input port" p))
      (let ((rpos ($port-buffer-rpos p)))
        (cond ((fx=? rpos ($port-buffer-rend p))
-              (port-fill-buffer p 'lookahead-char))
+              (port-fill-buffer p 'lookahead-char #f))
              (else
               (string-ref ($port-buffer p) rpos)))))
     (() (sys:lookahead-char (current-input-port)))))
@@ -1436,10 +1453,12 @@
                   (display (info-name info) p)
                   (display "(anonymous)" p))
               (when (info-source info)
-                (display #\space p)
-                (display (car (info-source info)) p)
-                (display #\: p)
-                (display (cdr (info-source info)) p)))
+                (put-char p #\space)
+                (display (vector-ref (info-source info) 0) p)
+                (put-char p #\:)
+                (display (vector-ref (info-source info) 1) p)
+                (put-char p #\:)
+                (display (vector-ref (info-source info) 2) p)))
              (else
               ;; really shouldn't happen
               (display "#<procedure @ " p)

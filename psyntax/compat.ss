@@ -33,6 +33,7 @@
           read-annotated annotation? annotation-expression
           annotation-stripped annotation-source
           annotation-source->condition)
+    (loko runtime utils)
     (only (loko) make-parameter parameterize record-writer)
     (rnrs)
     (only (psyntax system $bootstrap)
@@ -53,9 +54,8 @@
   (define (read-library-source-file file-name)
     (with-input-from-file file-name
       (lambda ()
-        ;; TODO: the reader will one day figure out the filename from
-        ;; the port value.
-        (read-annotated (current-input-port) file-name))))
+        ;; Strips the prefix for (reproducible builds)
+        (read-annotated (current-input-port) (strip-akku-prefix file-name)))))
 
   (define (library-version-mismatch-warning name depname filename)
     ;;; please override this in your production implementation
