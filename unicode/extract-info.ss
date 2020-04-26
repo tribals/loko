@@ -19,9 +19,7 @@
 ;;; FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 ;;; DEALINGS IN THE SOFTWARE. 
 
-(import 
-  (ikarus)
-  (unicode-data))
+(import (scheme) (unicode-data))
 
 (include "extract-common.ss")
 
@@ -31,6 +29,10 @@
   (make-vector vector-ref vector-set!)
   code-point-limit #x40 #x40)
 
+(define (string-suffix? str suffix)
+  (let ([n (string-length str)] [m (string-length suffix)])
+    (and (fx>= n m) (string=? (substring str (fx- n m) n) suffix))))
+       
 (define (extract-range str)
   (define (find-char c s)
     (let f ([i 0] [n (string-length s)])
@@ -63,11 +65,6 @@
                         args))))))
     (define extract
       (lambda (fld* bit def*)
-        (define (enumerate ls)
-          (let f ([ls ls] [i 0])
-            (cond
-              [(null? ls) '()]
-              [else (cons i (f (cdr ls) (+ i 1)))])))
         (assert (< bit (fixnum-width)))
         (if (null? fld*)
             def*
@@ -103,6 +100,7 @@
   (flag cased-property)
   (flag case-ignorable-property)
   (flag constituent-property)
+  (flag subsequent-property)
   (flag uppercase-property)
   (flag lowercase-property)
   (flag titlecase-property)
@@ -120,7 +118,10 @@
     wb-extend-property wb-format-property wb-midnum-property
     wb-midletter-property wb-midnumlet-property
     wb-extendnumlet-property wb-cr-property wb-lf-property
-    wb-newline-property)
+    wb-newline-property
+    ; UNICODE 7.0.0
+    wb-double-quote-property wb-single-quote-property
+    wb-hebrew-letter-property wb-regional-indicator-property)
   (integer combining-class 8))
 
 ;;; Uppercase = Lu + Other_Uppercase
@@ -157,6 +158,10 @@
       [(CR) (fxsll wb-cr-property wbproperty-shift)]
       [(LF) (fxsll wb-lf-property wbproperty-shift)]
       [(Newline) (fxsll wb-newline-property wbproperty-shift)]
+      [(Double_Quote) (fxsll wb-double-quote-property wbproperty-shift)]
+      [(Single_Quote) (fxior (fxsll wb-single-quote-property wbproperty-shift) case-ignorable-property)]
+      [(Hebrew_Letter) (fxsll wb-hebrew-letter-property wbproperty-shift)]
+      [(Regional_Indicator) (fxsll wb-regional-indicator-property wbproperty-shift)]
       [else (error 'name->wbprop "unexpected property ~a" name)])))
 
 (define proplist-properties
@@ -173,9 +178,9 @@
     [Lm ,(+ (fxsll Lm-cat category-shift) constituent-property alphabetic-property case-ignorable-property)  "Letter, Modifier"]
     [Lo ,(+ (fxsll Lo-cat category-shift) constituent-property alphabetic-property)  "Letter, Other"]
     [Mn ,(+ (fxsll Mn-cat category-shift) constituent-property case-ignorable-property)  "Mark, Nonspacing"]
-    [Mc ,(+ (fxsll Mc-cat category-shift) )                      "Mark, Spacing Combining"]
-    [Me ,(+ (fxsll Me-cat category-shift) case-ignorable-property)                      "Mark, Enclosing"]
-    [Nd ,(+ (fxsll Nd-cat category-shift) )                      "Number, Decimal Digit"]
+    [Mc ,(+ (fxsll Mc-cat category-shift) subsequent-property)   "Mark, Spacing Combining"]
+    [Me ,(+ (fxsll Me-cat category-shift) subsequent-property case-ignorable-property) "Mark, Enclosing"]
+    [Nd ,(+ (fxsll Nd-cat category-shift) subsequent-property)   "Number, Decimal Digit"]
     [Nl ,(+ (fxsll Nl-cat category-shift) constituent-property alphabetic-property)  "Number, Letter"]
     [No ,(+ (fxsll No-cat category-shift) constituent-property)  "Number, Other"]
     [Pc ,(+ (fxsll Pc-cat category-shift) constituent-property)  "Punctuation, Connector"]
@@ -211,18 +216,13 @@
       [(equal? (cdar ls) (cdr st)) (f (+ i 1) st (cdr ls) ac)]
       [else (f 1 (car ls) (cdr ls) (cons (cons i st) ac))])))
 
-(define (string-suffix? s1 s2) 
-  (let ([n1 (string-length s1)] [n2 (string-length s2)])
-    (and (>= n1 n2) (string=? (substring s1 (- n1 n2) n1) s2))))
-
-
-
 ; create table, placing all in category Cn until proven otherwise
 (let ([tbl (make-table (category/flags 'Cn))])
   (define (setprop n prop) (table-set! tbl n prop))
   (define (getprop n) (table-ref tbl n))
   ;;; interesting parts of each element in UnicodeData.txt are:
   ;;; field0: the character index, numeric
+  ;;; field1: the description, possibly with First or Last marker
   ;;; field2: the category, symbolic
   ;;; field3: the combining class (0-255)
   ;;; field8: if set, then the char has the numeric property
@@ -259,7 +259,7 @@
         (let f ([i (car range)] [j (cdr range)])
           (unless (> i j)
             (let ([prop (getprop i)])
-              (unless (fx= (fxand (fxsra prop wbproperty-shift) wbproperty-mask) 0)
+              (unless (fx= (fxand (fxsrl prop wbproperty-shift) wbproperty-mask) 0)
                 (error #f "multiple word break properties found for ~x" i))
               (setprop i (fxior prop (name->wbprop (list-ref x 1))))
               (f (+ i 1) j))))))
@@ -280,15 +280,21 @@
                    (setprop i (fxlogor (getprop i) n))
                    (f (+ i 1) j)))))])))
     (get-unicode-data "UNIDATA/PropList.txt"))
+  ;;; clear constituent property for first 128 characters
+  (do ([i 0 (fx+ i 1)])
+      ((fx= i 128))
+    (setprop i (fxand (getprop i) (fxnot constituent-property))))
   (commonize* tbl)
   (with-output-to-file* "unicode-charinfo.ss"
     (lambda () 
-      (parameterize ([print-graph #t])
+      (parameterize ([print-graph #t] [print-vector-length #f])
         (pretty-print
-          `(module ($char-constituent? $char-upper-case? $char-lower-case? $char-title-case? $char-alphabetic?
+          `(module ($char-constituent? $char-subsequent? $char-upper-case? $char-lower-case? $char-title-case? $char-alphabetic?
                     $char-numeric? $char-whitespace? $char-cased? $char-case-ignorable? $char-category
                     $wb-aletter? $wb-numeric? $wb-katakana? $wb-extend? $wb-format? $wb-midnum? $wb-midletter?
-                    $wb-midnumlet? $wb-extendnumlet? $char-combining-class $char-dump)
+                    $wb-midnumlet? $wb-extendnumlet? $char-combining-class $char-dump
+                    ; UNICODE 7.0.0
+                    $wb-hebrew-letter? $wb-single-quote? $wb-double-quote? $wb-regional-indicator?)
              (define category-mask ,category-mask)
              (define unicode-category-table ',tbl)
              (define unicode-category-names
@@ -298,6 +304,9 @@
              (define $char-constituent?
                (lambda (c)
                  (fxlogtest (getprop (char->integer c)) ,constituent-property)))
+             (define $char-subsequent?
+               (lambda (c)
+                 (fxlogtest (getprop (char->integer c)) ,subsequent-property)))
              (define $char-upper-case?
                (lambda (c)
                  (fxlogtest (getprop (char->integer c)) ,uppercase-property)))
@@ -325,7 +334,7 @@
              (define (wb prop)
                (lambda (c)
                  (fx= (fxand
-                        (fxsra
+                        (fxsrl
                           (getprop (char->integer c))
                           ,wbproperty-shift)
                         ,wbproperty-mask)
@@ -339,20 +348,25 @@
              (define $wb-midletter? (wb ,wb-midletter-property))
              (define $wb-midnumlet? (wb ,wb-midnumlet-property))
              (define $wb-extendnumlet? (wb ,wb-extendnumlet-property))
+             (define $wb-hebrew-letter? (wb ,wb-hebrew-letter-property))
+             (define $wb-double-quote? (wb ,wb-double-quote-property))
+             (define $wb-single-quote? (wb ,wb-single-quote-property))
+             (define $wb-regional-indicator? (wb ,wb-regional-indicator-property))
              (define $char-combining-class
                (lambda (c)
-                 (fxand (fxsra (getprop (char->integer c)) ,combining-class-shift)
+                 (fxand (fxsrl (getprop (char->integer c)) ,combining-class-shift)
                         ,combining-class-mask)))
              (define $char-category
                (lambda (c)
                  (vector-ref unicode-category-names
-                   (fxand (fxsra (getprop (char->integer c)) ,category-shift)
+                   (fxand (fxsrl (getprop (char->integer c)) ,category-shift)
                           ,category-mask))))
              (define $char-dump
                (lambda (c)
                  (define (list-true . args) (remq #f args))
                  (list-true
                    (and ($char-constituent? c) 'constituent)
+                   (and ($char-subsequent? c) 'subsequent)
                    (and ($char-upper-case? c) 'upper-case)
                    (and ($char-lower-case? c) 'lower-case)
                    (and ($char-title-case? c) 'title-case)
@@ -370,6 +384,10 @@
                    (and ($wb-midletter? c) 'midletter)
                    (and ($wb-midnumlet? c) 'midnumlet)
                    (and ($wb-extendnumlet? c) 'extendnumlet)
+                   (and ($wb-hebrew-letter? c) 'hebrew-letter)
+                   (and ($wb-double-quote? c) 'double-quote)
+                   (and ($wb-single-quote? c) 'single-quote)
+                   (and ($wb-regional-indicator? c) 'regional-indicator)
                    `(combining-class ,($char-combining-class c))
                    ($char-category c))))))))))
 

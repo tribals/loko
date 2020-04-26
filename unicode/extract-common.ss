@@ -19,7 +19,11 @@
 ;;; FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 ;;; DEALINGS IN THE SOFTWARE. 
 
-(module (define-table) ;;;((define-table maker accessor mutator))
+(define-syntax assert
+  (syntax-rules ()
+    [(_ e) (unless e (syntax-error #'e "assertion failed"))]))
+
+(module ((define-table maker accessor mutator))
   (define-syntax maker
     (syntax-rules ()
       [(_ make-inner x t) (make-inner t x)]
@@ -57,7 +61,7 @@
                                          (fxmod i d) t2 ...))])
                  #'(let ([d (* t2 ...)]) body)))])))
       (syntax-case x ()
-        [(_ (make-table table-ref table-set! table-ref-code) 
+        [(_ (make-table table-ref table-set! table-ref-code)
             (make-inner inner-ref inner-set!) size dim ...)
          (with-syntax ([(t1 t2 ...) (generate-temporaries #'(size dim ...))]
                        [code (accessor-code 

@@ -19,19 +19,11 @@
 ;;; FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 ;;; DEALINGS IN THE SOFTWARE. 
 
-(import 
-  (ikarus)
-  (unicode-data))
+(import (scheme) (unicode-data))
 
 ; dropping support for s16 inner vectors for now
 (include "extract-common.ss")
-(define (iota n)
-  (let f ([n n] [ac '()])
-    (cond
-      [(= n 0) ac]
-      [else
-       (let ([n (- n 1)])
-         (f n (cons n ac)))])))
+
 (define ptr-bytes 4)
 
 (define code-point-limit #x110000) ; as of Unicode 5.1
@@ -153,7 +145,7 @@
                     (chardata-decomp-compat cdrec))
       (error 'verify-identity "failed for ~x, ~s" n cdrec))))
 
-(define build-table
+(define build-uncommonized-table
   (lambda (acc ls)
     (let ([table (make-table 0)])
       (for-each 
@@ -167,8 +159,11 @@
                 (verify-identity! n cdrec)
                 (table-set! table n (acc cdrec)))))
         ls)
-      (commonize* table)
       table)))
+
+(define build-table
+  (lambda (acc ls)
+    (commonize* (build-uncommonized-table acc ls))))
 
 (define (get-composition-pairs decomp-canon-table)
   (define ($str-decomp-canon c) 
@@ -186,20 +181,17 @@
          (map hex->num
            (map car (get-unicode-data
                       "UNIDATA/CompositionExclusions.txt")))]
-        [pairs '()])
-    (for-each
-      (lambda (i)
-        (unless (and (fx<= #xD800 i) (fx<= i #xDFFF))
-          (unless (memv i exclusions)
-            (let* ([c (integer->char i)]  [c* ($str-decomp-canon c)])
-              (when (pair? c*)
-                (set! pairs (cons (cons c* c) pairs)))))))
-      (iota #x110000))
-    (cons (list->vector (map car pairs))
-          (list->vector (map cdr pairs)))))
-
-             
-
+        [from* '()]
+        [to* '()])
+    (define (enter i)
+      (unless (memv i exclusions)
+        (let* ([c (integer->char i)]  [c* ($str-decomp-canon c)])
+          (when (pair? c*)
+            (set! from* (cons c* from*))
+            (set! to* (cons c to*))))))
+    (do ([i 0 (fx+ i 1)]) ((fx= i #xD800)) (enter i))
+    (do ([i #xE000 (fx+ i 1)]) ((fx= i code-point-limit)) (enter i))
+    (commonize* (cons (list->vector from*) (list->vector to*)))))
 
 (let ([ls (map data-case (get-unicode-data "UNIDATA/UnicodeData.txt"))])
   (insert-foldcase-data! ls (get-unicode-data "UNIDATA/CaseFolding.txt"))
@@ -208,7 +200,7 @@
   (chardata-lcstr-set! (find-cdrec #x3a3 ls) 'sigma)
   (with-output-to-file* "unicode-char-cases.ss"
     (lambda ()
-      (parameterize ([print-graph #t] [print-unicode #f])
+      (parameterize ([print-graph #t] [print-vector-length #f] [print-unicode #f])
         (pretty-print
           `(module ($char-upcase $char-downcase $char-titlecase $char-foldcase
                     $str-upcase $str-downcase $str-titlecase $str-foldcase
@@ -253,7 +245,7 @@
              (define ($str-decomp-canon c) (strop decomp-canon-table c))
              (define ($str-decomp-compat c) (strop decomp-compat-table c))
              (define ($composition-pairs)
-               ',(get-composition-pairs 
-                   (build-table chardata-decomp-canon ls)))))))))
+               ',(get-composition-pairs
+                   (build-uncommonized-table chardata-decomp-canon ls)))))))))
 
 (printf "Happy Happy Joy Joy ~a\n" (sizeof cache))
