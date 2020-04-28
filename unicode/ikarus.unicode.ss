@@ -31,10 +31,9 @@
     char-upcase char-downcase char-titlecase char-foldcase
     char-whitespace? char-lower-case? char-upper-case?
     char-title-case? char-numeric?
-    char-alphabetic? char-general-category
-    char-ci<? char-ci<=?
+    char-alphabetic? char-general-category char-ci<? char-ci<=?
     char-ci=? char-ci>? char-ci>=? string-upcase string-downcase
-    string-foldcase string-titlecase  string-ci<? string-ci<=?
+    string-foldcase string-titlecase string-ci<? string-ci<=?
     string-ci=? string-ci>? string-ci>=? string-normalize-nfd
     string-normalize-nfkd string-normalize-nfc string-normalize-nfkc)
   (import
@@ -54,8 +53,7 @@
   (char-upcase char-downcase char-titlecase char-foldcase
    char-whitespace? char-lower-case? char-upper-case?
    char-title-case? char-numeric?
-   char-alphabetic? char-general-category
-   char-ci<? char-ci<=?
+   char-alphabetic? char-general-category char-ci<? char-ci<=?
    char-ci=? char-ci>? char-ci>=? string-upcase string-downcase
    string-foldcase string-titlecase string-ci<? string-ci<=?
    string-ci=? string-ci>? string-ci>=? string-normalize-nfd

@@ -121,7 +121,9 @@
     wb-newline-property
     ; UNICODE 7.0.0
     wb-double-quote-property wb-single-quote-property
-    wb-hebrew-letter-property wb-regional-indicator-property)
+    wb-hebrew-letter-property wb-regional-indicator-property
+    ; UNICODE 11.0.0
+    wb-zwj-property wb-wsegspace-property)
   (integer combining-class 8))
 
 ;;; Uppercase = Lu + Other_Uppercase
@@ -162,6 +164,8 @@
       [(Single_Quote) (fxior (fxsll wb-single-quote-property wbproperty-shift) case-ignorable-property)]
       [(Hebrew_Letter) (fxsll wb-hebrew-letter-property wbproperty-shift)]
       [(Regional_Indicator) (fxsll wb-regional-indicator-property wbproperty-shift)]
+      [(ZWJ) (fxsll wb-zwj-property wbproperty-shift)]
+      [(WSegSpace) (fxsll wb-wsegspace-property wbproperty-shift)]
       [else (error 'name->wbprop "unexpected property ~a" name)])))
 
 (define proplist-properties
@@ -294,7 +298,9 @@
                     $wb-aletter? $wb-numeric? $wb-katakana? $wb-extend? $wb-format? $wb-midnum? $wb-midletter?
                     $wb-midnumlet? $wb-extendnumlet? $char-combining-class $char-dump
                     ; UNICODE 7.0.0
-                    $wb-hebrew-letter? $wb-single-quote? $wb-double-quote? $wb-regional-indicator?)
+                    $wb-hebrew-letter? $wb-single-quote? $wb-double-quote? $wb-regional-indicator?
+                    ; UNICODE 11.0.0
+                    $wb-zwj? $wb-wsegspace?)
              (define category-mask ,category-mask)
              (define unicode-category-table ',tbl)
              (define unicode-category-names
@@ -352,6 +358,8 @@
              (define $wb-double-quote? (wb ,wb-double-quote-property))
              (define $wb-single-quote? (wb ,wb-single-quote-property))
              (define $wb-regional-indicator? (wb ,wb-regional-indicator-property))
+             (define $wb-zwj? (wb ,wb-zwj-property))
+             (define $wb-wsegspace? (wb ,wb-wsegspace-property))
              (define $char-combining-class
                (lambda (c)
                  (fxand (fxsrl (getprop (char->integer c)) ,combining-class-shift)
