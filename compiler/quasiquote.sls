@@ -97,7 +97,13 @@
                          ;; (write (cons name (map (lambda (x) (list 'quote x))
                          ;;                        (map const-value x*))))
                          ;; (newline)
-                         (make-const (apply proc (map const-value x*)) #f)]
+                         (guard (exn ((assertion-violation? exn)
+                                      (pass2
+                                       (make-funcall (make-primref name)
+                                                     operands
+                                                     (funcall-label x)
+                                                     source))))
+                           (make-const (apply proc (map const-value x*)) #f))]
                         [e*
                          (pass2
                           (make-funcall (make-primref name)
