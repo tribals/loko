@@ -75,6 +75,7 @@ test:
     - tests/r6rs/run.bin
     - (cd tests/r6rs; akku install; .akku/env ../../loko -feval --compile run-via-eval.sps --output run-via-eval.bin)
     - tests/r6rs/run-via-eval.bin
+    - .akku/env ./loko --program tests/test-unicode.sps
 
 build_samples:
   stage: test
