@@ -68,6 +68,9 @@ Allocation via Graph Coloring} by Preston Briggs (Ph.D.@: thesis).
 The letrec handling is from @emph{Fixing Letrec (reloaded)} by
 Abdulaziz Ghuloum and R.@: Kent Dybvig.
 
+The Unicode algorithms are also by Abdulaziz Ghuloum and R.@: Kent
+Dybvig.
+
 The bignum algorithms are based on algorithms from @emph{BigNum Math}
 by Tom St Denis.
 

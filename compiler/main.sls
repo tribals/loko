@@ -44,7 +44,13 @@
   (define (generate-assembler code)
     ;; Returns text and data.
     (print "Generating code...")
-    ;; (for-each (lambda (x) (pretty-print x) (newline)) (map record->sexpr code)) (newline)
+    #;
+    (for-each (lambda (x)
+                (pretty-print (labels-top-level-name x))
+                (unless (equal? (labels-top-level-name x) '(loko runtime unicode))
+                  (pretty-print (record->sexpr x)))
+                (newline))
+              code)
     (let-values ([(text data) (code-generator (config-target-cpu) code primlocs
                                               'make-init-code)])
       (print "Optimizing code...")
