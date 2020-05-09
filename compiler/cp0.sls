@@ -459,7 +459,7 @@
               vector-length vector? bytevector-u8-ref native-endianness
               car cdr cadr vector-ref string-ref list-ref
               fxlength fxdiv fxmod div mod ceiling floor
-              length)))
+              length string-length)))
 
 (define (result-true? p)
   (memq p '(+ - * / cons list void char->integer integer->char
@@ -473,7 +473,7 @@
               string->utf8 vector-length bytevector-length
               make-bytevector bytevector-u8-ref native-endianness
               fxlength div mod ceiling floor
-              length)))
+              length string-length)))
 
 (define (result-boolean? p)
   (memq p '(not eq? eqv? equal?
