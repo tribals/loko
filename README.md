@@ -9,8 +9,11 @@ system development. It is written purely in Scheme and some assembler.
 
 ## Current status
 
-It works surprisingly well, failing just a handful of the tests from
-Racket's R6RS test suite.
+It works surprisingly well, failing just a single test from Racket's
+R6RS test suite.
+
+It also uses a reader that supports R7RS lexical syntax, but R7RS
+support is for now only indirectly via Akku's translator.
 
 Memory management is limited. Processes can use at most 1 GB of RAM.
 
