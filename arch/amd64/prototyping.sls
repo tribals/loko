@@ -28,9 +28,15 @@
     $processor-data-ref $processor-data-set!
     $object->fixnum
 
+    $box?
     $make-box
+    $make-box-header
     $box-ref
-    $box-set!)
+    $box-set!
+    $box-type
+    $box-type-set!
+    $box-header-type-eq?
+    $box-header-value)
   (import
     (rnrs)
     (prefix (loko system $x86) sys:)
@@ -57,8 +63,35 @@
   (sys:$object->fixnum x))
 
 ;; The boxes!! Should probably not be here either.
+(define ($box? x) (sys:$box? x))
+
 (define ($make-box type len) (sys:$make-box type len))
+
+(define ($make-box-header type refs? value length)
+  (case type
+    ((bignum) (sys:$make-box-header 'bignum refs? value length))
+    ((ratnum) (sys:$make-box-header 'ratnum refs? value length))
+    ((symbol) (sys:$make-box-header 'symbol refs? value length))
+    ((port) (sys:$make-box-header 'port refs? value length))
+    (else
+     (error '$make-box-header "Not implemented" type refs? value length))))
 
 (define ($box-ref v i) (sys:$box-ref v i))
 
-(define ($box-set! v i x) (sys:$box-set! v i x)))
+(define ($box-set! v i x) (sys:$box-set! v i x))
+
+(define ($box-type x) (sys:$box-type x))
+
+(define ($box-type-set! x t) (sys:$box-type-set! x t))
+
+(define ($box-header-value x) (sys:$box-header-value x))
+
+(define $box-header-type-eq?
+  (case-lambda
+    ((obj type)
+     (case type
+       ((port) (sys:$box-header-type-eq? obj 'port))
+       (else
+        (error '$box-header-type-eq? "Not implemented" obj type))))
+    ((obj type mask test)
+     (error '$box-header-type-eq? "Not implemented" obj type mask test)))))
