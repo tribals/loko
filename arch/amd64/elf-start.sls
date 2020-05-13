@@ -351,7 +351,7 @@
     ;;; afl shared memory area (remapped later). Make it twice as
     ;;; large, so that the fork server has somewhere to write to
     ;;; which is not the same area as the instrumented children.
-    (%comm afl-map ,(* 2 (expt 2 16)) ,PAGE-SIZE)))
+    (%comm afl-map ,(* 2 (expt 2 16)) 4096)))
 
 (define (text)
   '())

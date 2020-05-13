@@ -47,7 +47,7 @@
     (let lp ()
       (unless (eqv? (get-char p) #\-)
         (lp)))
-    (string-append "bs-" (get-string-all p))))
+    (string-append "u" (get-string-all p))))
 
 (let ()
   (define qcons cons)

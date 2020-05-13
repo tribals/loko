@@ -132,7 +132,7 @@
                         (map (gen-setter #'name) #'(field* ...))])
            #`(define-record-type name
                (sealed #t) ; for better performance
-               (opaque #f) ; for security
+               (opaque #f)
                (nongenerative #,(datum->syntax #'name (string->symbol (string-append "X" (symbol->string (syntax->datum #'name)) ))))
                #;(nongenerative) ; for sanity
                (fields (mutable field* getter* setter*) ...)))])))

@@ -176,13 +176,14 @@
         ($box-set! g 0 (string->utf8 (string-append "g" (number->string g-count)))))
       (unless ($box-ref g 1)
         (set! id-count (+ id-count 1))
-        ($box-set! g 1 (string->utf8 (string-append "bs-" (number->string id-count))))))))
+        ($box-set! g 1 (string->utf8 (string-append "u" (number->string id-count))))))))
 
 (define (set-symbol-value! symbol value)
   (cond ((and (gensym? symbol) (not (gensym-from-bootstrap? symbol)))
          ($box-set! symbol 2 value))
         (else
-         (error 'set-symbol-value! "TODO: Set a bootstrap symbol" symbol value))))
+         (let ((idx ($box-ref symbol 2)))
+           (error 'set-symbol-value! "TODO: Set a bootstrap symbol" symbol value idx)))))
 
 (define (symbol-value symbol)
   (cond ((gensym? symbol)

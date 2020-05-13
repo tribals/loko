@@ -233,7 +233,7 @@
                                 (memq 'freestanding options))])
       (let* ((primlocs (lambda (x)
                          (cond ((assq x locs) => cdr)
-                               ((memq x '(eval environment))
+                               ((memq x '(eval environment syntax->datum))
                                 (error 'compile-loko "Eval needs -feval"))
                                (else
                                 (error 'compile-loko "No location for primitive" x)))))

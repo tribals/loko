@@ -798,15 +798,15 @@
     ;; table1 is reversed for the benefit of fxlength. Tables are also
     ;; extended for greater word length. The first entry should
     ;; normally be zero, but is modified to aid radix conversion.
-    (let ((y (vector-ref '#(#;powers-of-ten-here-be
-                            1  0  0  0  1  1  1  2  2  2
-                            3  3  3  3  4  4  4  5  5  5
-                            6  6  6  6  7  7  7  8  8  8
-                            9  9  9  9  10 10 10 11 11 11
-                            12 12 12 12 13 13 13 14 14 14
-                            15 15 15 15 16 16 16 17 17 17
-                            18 18 18 18 19 19 19)
-                         (fxlength n))))
+    (let ((y (bytevector-u8-ref #vu8(#;powers-of-ten-here-be
+                                     1  0  0  0  1  1  1  2  2  2
+                                     3  3  3  3  4  4  4  5  5  5
+                                     6  6  6  6  7  7  7  8  8  8
+                                     9  9  9  9  10 10 10 11 11 11
+                                     12 12 12 12 13 13 13 14 14 14
+                                     15 15 15 15 16 16 16 17 17 17
+                                     18 18 18 18 19 19 19)
+                                (fxlength n))))
       (if (fx<? n (vector-ref '#(1
                                  10
                                  100

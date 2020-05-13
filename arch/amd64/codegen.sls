@@ -2892,10 +2892,6 @@
       ((infer? x)
        (cg (infer-expr x) ctxt env tail?))
       ((const? x)
-       ;; TODO: The constants should be allocated in read-only
-       ;; memory. Furthermore, when the compiler is online, the
-       ;; constants must be deallocated when the corresponding codes
-       ;; are deallocated.
        (cond ((encode-const x) =>
               (lambda (v)
                 (let ((t (reg)))

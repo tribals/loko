@@ -126,17 +126,14 @@ record-constructor-descriptors:
   ;; Check that all the little things are what they're supposed to
   ;; be. The contents of fields is checked later.
   (when (and (procedure? symbol?) (not (symbol? name)))
-    (assertion-violation 'make-record-type-descriptor
-                         "Expected a symbol as name"
+    (assertion-violation who "Expected a symbol as name"
                          name parent uid sealed? opaque? fields))
   (when parent
     (unless (record-type-descriptor? parent)
-      (assertion-violation 'make-record-type-descriptor
-                           "Expected an rtd or #f as parent"
+      (assertion-violation who "Expected an rtd or #f as parent"
                            name parent uid sealed? opaque? fields))
     (when (record-type-sealed? parent)
-      (assertion-violation 'make-record-type-descriptor
-                           "The parent must not be sealed"
+      (assertion-violation who "The parent must not be sealed"
                            name parent uid sealed? opaque? fields))
     ;; TODO: check this
     #;
@@ -144,20 +141,16 @@ record-constructor-descriptors:
       (assertion-violation "Must be generative because the parent is generative"
                            name parent uid)))
   (unless (or (not uid) (or (not (procedure? symbol?)) (symbol? uid)))
-    (assertion-violation 'make-record-type-descriptor
-                         "Expected the uid argument to be #f or a symbol"
+    (assertion-violation who "Expected the uid argument to be #f or a symbol"
                          name parent uid sealed? opaque? fields))
   (unless (boolean? sealed?)
-    (assertion-violation 'make-record-type-descriptor
-                         "Expected the sealed? argument to be a boolean"
+    (assertion-violation who "Expected the sealed? argument to be a boolean"
                          name parent uid sealed? opaque? fields))
   (unless (boolean? opaque?)
-    (assertion-violation 'make-record-type-descriptor
-                         "Expected the opaque? argument to be a boolean"
+    (assertion-violation who "Expected the opaque? argument to be a boolean"
                          name parent uid sealed? opaque? fields))
   (unless (vector? fields)
-    (assertion-violation 'make-record-type-descriptor
-                         "Expected the fields argument to be a vector"
+    (assertion-violation who "Expected the fields argument to be a vector"
                          name parent uid sealed? opaque? fields))
 
   ;; See if the rtd already exists or create a new one.

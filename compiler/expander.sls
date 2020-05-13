@@ -1360,18 +1360,9 @@
               (f))))))))
 
 (define (read-code fn)
-  (define (skip-shebang p)
-    (let* ((pos0 (port-position p))
-           (shebang (get-string-n p 3)))
-      (if (and (string? shebang)
-               (or (string=? shebang "#!/")
-                   (string=? shebang "#! ")))
-          (begin (get-line p) #f)
-          (set-port-position! p pos0))))
   (let ((fn^ (strip-akku-prefix fn)))
     (call-with-input-file fn
       (lambda (p)
-        (skip-shebang p)
         (let lp ((codes '()))
           (let ((datum (read-annotated p fn^)))
             (if (eof-object? datum)
