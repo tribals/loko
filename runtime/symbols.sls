@@ -194,12 +194,18 @@
                 (let ((idx ($box-ref symbol 2)))
                   (if (fixnum? idx)
                       (vector-ref ($processor-data-ref CPU-VECTOR:PROCESS-VECTOR) idx)
-                      (error 'symbol-value "This symbol has no value" symbol))))
+                      (raise (condition (make-undefined-violation)
+                                        (make-who-condition 'symbol-value)
+                                        (make-message-condition "Unbound bootstrap variable")
+                                        (make-irritants-condition (list symbol)))))))
                (else
                 ;; A non-bootstrap gensym just contains the value.
                 (let ((x ($box-ref symbol 2)))
                   (if (eq? x *unbound-hack*)
-                      (error 'eval "This variable has no value" symbol)
+                      (raise (condition (make-undefined-violation)
+                                        (make-who-condition 'symbol-value)
+                                        (make-message-condition "Unbound variable")
+                                        (make-irritants-condition (list symbol))))
                       x)))))
         (else
          (error 'symbol-value "Expected a gensym" symbol)))))
