@@ -143,6 +143,7 @@
           (else
            (lp it (cdr it) (fx+ len 1))))))
 
+;; This should return #t if a GC does not change the result of eq-hash
 (define (immobile? x)
   ;; TODO: detect objects that do not live in the current heap
   (or (fixnum? x)
@@ -150,7 +151,8 @@
       (boolean? x)
       (eof-object? x)
       (null? x)
-      ($immsym? x)
+      (symbol? x)
+      ;;($immsym? x)
       ($void? x)))
 
 (define (hashmod x len)
@@ -197,6 +199,8 @@
 (define cleared '(*key-cleared*))
 
 (define (hashtable-ref ht key default)
+  (unless (hashtable? ht)
+    (assertion-violation 'hashtable-ref "Expected a hashtable" ht key default))
   (let lp ()
     (print "hashtable-ref " ht " " key " " default)
     (let ((vals (hashtable-vals ht))
@@ -452,7 +456,7 @@
       ((eqv? i -1) d)))
 
 (define (string-ci-hash s)
-  (string-hash (string-upcase s)))
+  (string-hash (string-foldcase s)))
 
 ;;; Hashtable writer
 

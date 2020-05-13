@@ -241,13 +241,15 @@
   ;; FNV-1 hash. Assumes a 64-bit machine.
   (define FNV_prime 16777619)
   (define offset_basis 2166136261)
-  (do ((b (fxand ($object->fixnum x) (greatest-fixnum))
-          (fxarithmetic-shift-right b 8))
-       (d offset_basis
-          (fxand (fxxor (fx* d FNV_prime)
-                        (fxand b #xff))
-                 #xffffffff)))
-      ((eqv? b 0) d)))
+  (if (symbol? x)
+      (symbol-hash x)
+      (do ((b (fxand ($object->fixnum x) (greatest-fixnum))
+              (fxarithmetic-shift-right b 8))
+           (d offset_basis
+              (fxand (fxxor (fx* d FNV_prime)
+                            (fxand b #xff))
+                     #xffffffff)))
+          ((eqv? b 0) d))))
 
 (define (eqv-hash x)
   (cond ((fixnum? x) (eq-hash x))
