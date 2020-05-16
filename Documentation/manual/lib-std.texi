@@ -19,6 +19,11 @@ These following SRFIs are provided with Loko.
 
 @itemize
 @item
+@code{(srfi :38 with-shared-structures)} -- implemented using the
+usual write procedure.
+@url{https://srfi.schemers.org/srfi-38/srfi-38.html}.
+
+@item
 @code{(srfi :98 os-environment-variables)} -- read-only access to
 environment variables. Documented at
 @url{https://srfi.schemers.org/srfi-98/srfi-98.html}.
@@ -31,7 +36,7 @@ Documented at @url{https://srfi.schemers.org/srfi-170/srfi-170.html}.
 @end itemize
 
 See the package @url{https://akkuscm.org/packages/chez-srfi/,
-chez-srfi} for many other SRFIs.
+chez-srfi} for many other SRFIs that work with Loko.
 
 The package @url{https://akkuscm.org/packages/loko-srfi/, loko-srfi}
 also provides SRFIs. This package is for SRFIs that create too much
