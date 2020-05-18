@@ -17,8 +17,11 @@ GDB_AUTOLOAD_PATH = /usr/share/gdb/auto-load
 #GDB_AUTOLOAD_PATH = /usr/pkg/share/gdb/auto-load
 
 # Chez Scheme
-BOOTSTRAPSCHEME = scheme
+BOOTSTRAPSCHEME = scheme --program
 SCHEMESCRIPT = scheme --program
+
+#BOOTSTRAPSCHEME = ikarus --r6rs-script
+#SCHEMESCRIPT = ikarus --r6rs-script
 
 do_subst = sed -e 's,[@]PREFIX[@],$(PREFIX),g' \
                -e 's,[@]VERSION[@],$(VERSION),g' \
@@ -34,7 +37,7 @@ config.sls: config.sls.in Akku.manifest
 	akku install
 
 loko: .akku/env
-	LOKO_SOURCE=.akku/lib .akku/env $(BOOTSTRAPSCHEME) --program compile-loko.sps
+	LOKO_SOURCE=.akku/lib .akku/env $(BOOTSTRAPSCHEME) compile-loko.sps
 	chmod +x loko.out
 	if [ -f loko ]; then mv -f loko loko.old; fi
 	mv -f loko.out loko
