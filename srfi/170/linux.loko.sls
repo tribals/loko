@@ -21,8 +21,10 @@ Known non-conformance and extensions:
    databases via NSS and therefore will not see some users and groups.
    If this is a problem for you then please open an issue.
 
- * The with-/without- procedures are not based in dynamic-wind because
-   then they would not compose well with fibers (this is bug #26).
+ * The without-echo procedure is not based in dynamic-wind because
+   then it would not compose well with fibers (this is bug #26).
+
+ * open-file does nothing with the buffer mode as of now.
 
 Both posix-time and monotonic-time assume that (srfi :174) will
 use (loko system time).
@@ -31,6 +33,11 @@ use (loko system time).
 
 (library (srfi :170 compat)
   (export
+    syscall-error? syscall-error:errno syscall-error:message
+    syscall-error:procedure syscall-error:data errno-error
+
+    open-file open/read open/write open/read+write open/append
+    open/create open/exclusive open/nofollow open/truncate
     fdes->textual-input-port
     fdes->binary-input-port
     fdes->textual-output-port
@@ -70,9 +77,9 @@ use (loko system time).
     call-with-temporary-filename
 
     umask
-    set-umask
-    working-directory
-    set-working-directory
+    set-umask!
+    current-directory
+    set-current-directory!
     pid
     parent-pid
     process-group
@@ -95,15 +102,18 @@ use (loko system time).
     uname?
     uname:os-name uname:node-name uname:release-name uname:version uname:machine
 
+    get-environment-variables get-environment-variable
+    set-environment-variable! delete-environment-variable!
+
     posix-time monotonic-time
 
     terminal? terminal-file-name
-    with-raw-mode with-rare-mode without-echo)
+    without-echo)
   (import
     (rnrs (6))
     (rnrs mutable-strings (6))
     (srfi :98 os-environment-variables)
-    (only (loko) make-parameter port-file-descriptor port-file-descriptor-set!)
+    (only (loko) make-parameter port-file-descriptor port-file-descriptor-set! putenv)
     (loko match)
     (loko system fibers)
     (loko system time)
@@ -179,9 +189,51 @@ use (loko system time).
                               (else
                                (handler errno)))))))))
 
+;;; 3.1 Error handling
+
+(define syscall-error? syscall-errno-condition?)
+
+(define syscall-error:errno condition-syscall-errno)
+
+(define syscall-error:message condition-syscall-message)
+
+(define syscall-error:procedure condition-syscall-function)
+
+(define syscall-error:data condition-irritants)
+
+(define (errno-error errno procedure . obj)
+  (raise (make-syscall-error procedure errno)
+         (make-irritants-condition obj)))
+
 ;;; 3.2 I/O
 
-(define (fdes->binary-input-port fd)
+(define-optional (open-file fname flags [(permission-bits #o666)])
+  (define (raise-error syswho errno)
+    (raise
+      (condition
+       (make-who-condition 'open-file)
+       (make-message-condition "Failed to open the file")
+       (make-irritants-condition (list fname flags permission-bits))
+       (filename-condition syswho errno fname)
+       (make-syscall-error syswho errno))))
+  (let ((fname-bv (filename->c-string 'create-directory fname)))
+    (with-restart
+     (sys_openat AT_FDCWD (bytevector-address fname-bv)
+                 (fxior flags permission-bits
+                        (fxior O_NOCTTY O_LARGEFILE O_NONBLOCK O_CLOEXEC))
+                 #o644
+                 (lambda (errno) (raise-error 'openat errno))))))
+
+(define open/read O_RDONLY)
+(define open/write O_WRONLY)
+(define open/read+write O_RDWR)
+(define open/append O_APPEND)
+(define open/create O_CREAT)
+(define open/exclusive O_EXCL)
+(define open/nofollow O_NOFOLLOW)
+(define open/truncate O_TRUNC)
+
+(define-optional (fdes->binary-input-port fd [(buffer-mode 'block)])
   (define position (sys_lseek fd 0 SEEK_CUR (lambda _ #f)))
   (define (handle-read-error errno)
     (raise
@@ -213,12 +265,13 @@ use (loko system time).
             (string-append "fd " (number->string fd))
             read! (and position get-position) (and position set-position!) close)))
     (port-file-descriptor-set! p fd)
+    ;; ($port-buffer-mode-set! p buffer-mode)
     p))
 
-(define (fdes->textual-input-port fd)
-  (transcoded-port (fdes->binary-input-port fd) (native-transcoder)))
+(define-optional (fdes->textual-input-port fd [(buffer-mode 'block)])
+  (transcoded-port (fdes->binary-input-port fd buffer-mode) (native-transcoder)))
 
-(define (fdes->binary-output-port fd)
+(define-optional (fdes->binary-output-port fd [(buffer-mode 'block)])
   (define position (sys_lseek fd 0 SEEK_CUR (lambda _ #f)))
   (define (handle-write-error errno)
     (raise
@@ -250,10 +303,11 @@ use (loko system time).
             (string-append "fd " (number->string fd))
             write! (and position get-position) (and position set-position!) close)))
     (port-file-descriptor-set! p fd)
+    ;; ($port-buffer-mode-set! p buffer-mode)
     p))
 
-(define (fdes->textual-output-port fd)
-  (transcoded-port (fdes->binary-output-port fd) (native-transcoder)))
+(define-optional (fdes->textual-output-port fd [(buffer-mode 'block)])
+  (transcoded-port (fdes->binary-output-port fd buffer-mode) (native-transcoder)))
 
 (define (close-fdes fd)
   (sys_close fd)
@@ -284,88 +338,50 @@ use (loko system time).
         (else
          (make-i/o-filename-error fname))))
 
-;; Try to unlink the filename
-(define (try-unlink fname-bv raise-error)
-  (with-restart
-   (sys_unlinkat AT_FDCWD (& fname-bv) 0
-                 (lambda (errno)
-                   (cond
-                     ((eqv? errno EISDIR)
-                      (with-restart
-                       (sys_unlinkat AT_FDCWD (& fname-bv) AT_REMOVEDIR
-                                     (lambda (errno)
-                                       (unless (eqv? errno ENOENT)
-                                         (raise-error 'unlinkat errno))))))
-                     ((eqv? errno ENOENT) #f)
-                     (else
-                      (raise-error 'unlinkat errno))))))
-  (values))
-
-(define-optional (create-directory fname [(permission-bits #o775) (override? #f)])
+(define-optional (create-directory fname [(permission-bits #o775)])
   (define (raise-error syswho errno)
     (raise
       (condition
        (make-who-condition 'create-directory)
-       (make-message-condition
-        (case syswho
-          ((unlinkat) "Failed to remove the old file system entry")
-          (else "Failed to create the directory")))
-       (make-irritants-condition (list fname permission-bits override?))
+       (make-message-condition "Failed to create the directory")
+       (make-irritants-condition (list fname permission-bits))
        (filename-condition syswho errno fname)
        (make-syscall-error syswho errno))))
   (unless (fixnum? permission-bits)
     (assertion-violation 'create-directory "Expected an exact integer"
-                         fname permission-bits override?))
+                         fname permission-bits))
   (let ((fname-bv (filename->c-string 'create-directory fname)))
     (with-restart
      (sys_mkdirat AT_FDCWD (& fname-bv) permission-bits
-                  (lambda (errno)
-                    (cond ((and (eqv? errno EEXIST) override?)
-                           (try-unlink fname-bv raise-error)
-                           (with-restart
-                            (sys_mkdirat AT_FDCWD (& fname-bv) permission-bits
-                                         (lambda (errno) (raise-error 'mkdirat errno)))))
-                          (else (raise-error 'mkdirat errno))))))
+                  (lambda (errno) (raise-error 'mkdirat errno))))
     (values)))
 
-(define-optional (create-fifo fname [(permission-bits #o664) (override? #f)])
+(define-optional (create-fifo fname [(permission-bits #o664)])
   (define (raise-error syswho errno)
     (raise
       (condition
        (make-who-condition 'create-fifo)
-       (make-message-condition
-        (case syswho
-          ((unlinkat) "Failed to remove the old file system entry")
-          (else "Failed to create the FIFO")))
-       (make-irritants-condition (list fname permission-bits override?))
+       (make-message-condition "Failed to create the FIFO")
+       (make-irritants-condition (list fname permission-bits))
        (filename-condition syswho errno fname)
        (make-syscall-error syswho errno))))
   (unless (fixnum? permission-bits)
     (assertion-violation 'create-fifo "Expected an exact integer"
-                         fname permission-bits override?))
+                         fname permission-bits))
   (let ((fname-bv (filename->c-string 'create-fifo fname))
         (mode (fxior (fxand permission-bits (fxnot S_IFMT)) S_IFSOCK)))
     (with-restart
      (sys_mknodat AT_FDCWD (& fname-bv) mode 0
-                  (lambda (errno)
-                    (cond ((and (eqv? errno EEXIST) override?)
-                           (try-unlink fname-bv raise-error)
-                           (with-restart
-                            (sys_mknodat AT_FDCWD (& fname-bv) mode 0
-                                         (lambda (errno) (raise-error 'mknodat errno)))))
-                          (else (raise-error 'mknodat errno))))))
+                  (lambda (errno) (raise-error 'mknodat errno))))
     (values)))
 
-(define-optional (create-hard-link oldname newname [(override? #f)])
+(define (create-hard-link oldname newname)
   (define (raise-error syswho errno)
     (raise
       (condition
        (make-who-condition 'create-hard-link)
-       (make-message-condition
-        (case syswho
-          ((unlinkat) "Failed to remove the old file system entry")
-          (else "Failed to create the link")))
-       (make-irritants-condition (list oldname newname override?))
+       (make-message-condition "Failed to create the link")
+       (make-irritants-condition (list oldname newname))
        ;; XXX: This error reporting could be improved
        (filename-condition syswho errno oldname)
        (filename-condition syswho errno newname)
@@ -374,67 +390,39 @@ use (loko system time).
         (newname-bv (filename->c-string 'create-hard-link newname)))
     (with-restart
      (sys_linkat AT_FDCWD (& oldname-bv) AT_FDCWD (& newname-bv) 0
-                 (lambda (errno)
-                   (cond ((and (eqv? errno EEXIST) override?)
-                          (try-unlink newname-bv raise-error)
-                          (with-restart
-                           (sys_linkat AT_FDCWD (& oldname-bv) AT_FDCWD (& newname-bv) 0
-                                       (lambda (errno) (raise-error 'linkat errno)))))
-                         (else (raise-error 'linkat errno))))))
+                 (lambda (errno) (raise-error 'linkat errno))))
     (values)))
 
-(define-optional (create-symlink oldname newname [(override? #f)])
+(define (create-symlink oldname newname)
   (define (raise-error syswho errno)
     (raise
       (condition
        (make-who-condition 'create-symlink)
-       (make-message-condition
-        (case syswho
-          ((unlinkat) "Failed to remove the old file system entry")
-          (else "Failed to create the symlink")))
-       (make-irritants-condition (list oldname newname override?))
+       (make-message-condition "Failed to create the symlink")
+       (make-irritants-condition (list oldname newname))
        (filename-condition syswho errno newname)
        (make-syscall-error syswho errno))))
   (let ((oldname-bv (filename->c-string 'create-symlink oldname))
         (newname-bv (filename->c-string 'create-symlink newname)))
     (with-restart
      (sys_symlinkat (& oldname-bv) AT_FDCWD (& newname-bv)
-                    (lambda (errno)
-                      (cond ((and (eqv? errno EEXIST) override?)
-                             (try-unlink newname-bv raise-error)
-                             (with-restart
-                              (sys_symlinkat (& oldname-bv) AT_FDCWD (& newname-bv)
-                                             (lambda (errno) (raise-error 'symlinkat errno)))))
-                            (else (raise-error 'symlinkat errno))))))
+                    (lambda (errno) (raise-error 'symlinkat errno))))
     (values)))
 
-(define-optional (rename-file oldname newname [(override? #f)])
+(define (rename-file oldname newname)
   (define (raise-error syswho errno)
     (raise
       (condition
        (make-who-condition 'rename-file)
-       (make-message-condition
-        (case syswho
-          ((unlinkat) "Failed to remove the old file system entry")
-          (else "Failed to rename the file")))
-       (make-irritants-condition (list oldname newname override?))
+       (make-message-condition "Failed to rename the file")
+       (make-irritants-condition (list oldname newname))
        (filename-condition syswho errno newname)
        (make-syscall-error syswho errno))))
   (let ((oldname-bv (filename->c-string 'rename-file oldname))
         (newname-bv (filename->c-string 'rename-file newname)))
     (with-restart
      (sys_renameat2 AT_FDCWD (& oldname-bv) AT_FDCWD (& newname-bv) 0
-                    (lambda (errno)
-                      (cond ((and (eqv? errno EEXIST) override?)
-                             (with-restart
-                              (sys_unlinkat AT_FDCWD (& newname-bv) AT_REMOVEDIR
-                                            (lambda (errno)
-                                              (unless (eqv? errno ENOENT)
-                                                (raise-error 'unlinkat errno)))))
-                             (with-restart
-                              (sys_renameat2 AT_FDCWD (& oldname-bv) AT_FDCWD (& newname-bv) 0
-                                             (lambda (errno) (raise-error 'renameat2 errno)))))
-                            (else (raise-error 'renameat2 errno))))))
+                    (lambda (errno) (raise-error 'renameat2 errno))))
     (values)))
 
 (define (delete-directory fname)
@@ -693,7 +681,7 @@ use (loko system time).
 (define (close-directory dir)
   (close-port (dir-port dir)))
 
-(define-optional (directory-files [(dirname ".") (dotfiles? #f) (full-info? #f)])
+(define-optional (directory-files dirname [(dotfiles? #f) (full-info? #f)])
   (let ((dir (open-directory dirname dotfiles?)))
     (unwind-protectish
      (lambda ()
@@ -879,7 +867,7 @@ use (loko system time).
          (make-i/o-filename-error path^))))
     (let ((path (if (or (eqv? 0 (string-length path))
                         (not (eqv? #\/ (string-ref path 0))))
-                    (string-append (working-directory) "/" path)
+                    (string-append (current-directory) "/" path)
                     path)))
       (let lp ((x '())
                (components (string-split path #\/)))
@@ -923,15 +911,15 @@ use (loko system time).
     (sys_umask mask)
     mask))
 
-(define (set-umask mask)
+(define (set-umask! mask)
   (sys_umask mask))
 
-(define (working-directory)
+(define (current-directory)
   (define (raise-error errno)
     (raise
       (condition
-       (make-who-condition 'working-directory)
-       (make-message-condition "Could not get the working directory")
+       (make-who-condition 'current-directory)
+       (make-message-condition "Could not get the current directory")
        (make-irritants-condition '())
        (make-syscall-error 'getcwd errno))))
   (let lp ((size 128))
@@ -950,19 +938,19 @@ use (loko system time).
         (else
          (utf8z->string buf 0))))))
 
-(define-optional (set-working-directory [(fname #f)])
+(define-optional (set-current-directory! [(fname #f)])
   (define (raise-error errno)
     (raise
       (condition
-       (make-who-condition 'set-working-directory)
-       (make-message-condition "Could not set the working directory")
+       (make-who-condition 'set-current-directory!)
+       (make-message-condition "Could not set the current directory")
        (make-irritants-condition (list fname))
        (make-syscall-error 'chdir errno))))
   (let ((fname (or fname (get-environment-variable "HOME"))))
     (unless fname
-      (assertion-violation 'set-working-directory
+      (assertion-violation 'set-current-directory!
                            "Failed to get the home directory"))
-    (let ((fname-bv (filename->c-string 'set-working-directory fname)))
+    (let ((fname-bv (filename->c-string 'set-current-directory fname)))
       (with-restart
        (sys_chdir (& fname-bv) raise-error))
       (values))))
@@ -1116,6 +1104,14 @@ use (loko system time).
 (define (monotonic-time)
   (gettime CLOCK_MONOTONIC))
 
+;;; 3.11
+
+(define (set-environment-variable! name value)
+  (putenv name value))
+
+(define (delete-environment-variable! name)
+  (putenv name #f))
+
 ;;; 3.12 Terminal device control
 
 (define (terminal? port)
@@ -1193,43 +1189,6 @@ use (loko system time).
     (lambda ()
       (tcsetsw output-port saved-out)
       (tcsetsw input-port saved-in))))
-
-(define (with-raw-mode input-port output-port min time proc)
-  (define (update-termios! buf)
-    (let ((iflag (bytevector-u32-native-ref buf offsetof-termios-c_iflag))
-          (oflag (bytevector-u32-native-ref buf offsetof-termios-c_oflag))
-          (cflag (bytevector-u32-native-ref buf offsetof-termios-c_cflag))
-          (lflag (bytevector-u32-native-ref buf offsetof-termios-c_lflag)))
-      (let ((iflag (fxand iflag (fxnot (fxior BRKINT ICRNL INPCK ISTRIP IXON))))
-            (oflag (fxand oflag (fxnot OPOST)))
-            (cflag (fxior CS8 (fxand cflag (fxnot (fxior CSIZE PARENB)))))
-            (lflag (fxand lflag (fxnot (fxior ECHO ICANON IEXTEN ISIG)))))
-        (bytevector-u32-native-set! buf offsetof-termios-c_iflag iflag)
-        (bytevector-u32-native-set! buf offsetof-termios-c_oflag oflag)
-        (bytevector-u32-native-set! buf offsetof-termios-c_cflag cflag)
-        (bytevector-u32-native-set! buf offsetof-termios-c_lflag lflag)
-        (bytevector-u8-set! buf (+ offsetof-termios-c_cc VMIN) min)
-        (bytevector-u8-set! buf (+ offsetof-termios-c_cc VTIME) time))))
-  (define restore (make-restorer input-port output-port))
-  (unwind-protectish
-   (lambda ()
-     (set-port-modes input-port output-port update-termios!)
-     (proc input-port output-port))
-   restore))
-
-(define (with-rare-mode input-port output-port proc)
-  (define (update-termios! buf)
-    (let ((lflag (bytevector-u32-native-ref buf offsetof-termios-c_lflag)))
-      (let ((lflag (fxand lflag (fxnot (fxior ECHO ICANON)))))
-        (bytevector-u32-native-set! buf offsetof-termios-c_lflag lflag)
-        (bytevector-u8-set! buf (+ offsetof-termios-c_cc VMIN) 1)
-        (bytevector-u8-set! buf (+ offsetof-termios-c_cc VTIME) 0))))
-  (define restore (make-restorer input-port output-port))
-  (unwind-protectish
-   (lambda ()
-     (set-port-modes input-port output-port update-termios!)
-     (proc input-port output-port))
-   restore))
 
 (define (without-echo input-port output-port proc)
   (define (update-termios! buf)

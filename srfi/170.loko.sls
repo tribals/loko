@@ -1,12 +1,17 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: MIT
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 #!r6rs
 
 ;;; SRFI-170 (POSIX)
 
 (library (srfi :170)
   (export
+    syscall-error? syscall-error:errno syscall-error:message
+    syscall-error:procedure syscall-error:data errno-error
+
+    open-file open/read open/write open/read+write open/append
+    open/create open/exclusive open/nofollow open/truncate
     fdes->textual-input-port
     fdes->binary-input-port
     fdes->textual-output-port
@@ -43,9 +48,9 @@
     call-with-temporary-filename
 
     umask
-    set-umask
-    working-directory
-    set-working-directory
+    set-umask!
+    current-directory
+    set-current-directory!
     pid
     parent-pid
     process-group
@@ -64,10 +69,13 @@
     group-info?
     group-info:name group-info:gid
 
+    get-environment-variables get-environment-variable
+    set-environment-variable! delete-environment-variable!
+
     posix-time monotonic-time
 
     terminal? terminal-file-name
-    with-raw-mode with-rare-mode without-echo)
+    without-echo)
 
   (import
     (srfi :170 posix)))

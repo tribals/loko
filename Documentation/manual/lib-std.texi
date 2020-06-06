@@ -30,7 +30,7 @@ environment variables. Documented at
 
 @item
 @code{(srfi :170 posix)} -- access to common POSIX operations,
-currently only available on Linux. This is up to date with draft #7.
+currently only available on Linux. This is up to date with draft #8.
 Documented at @url{https://srfi.schemers.org/srfi-170/srfi-170.html}.
 
 @end itemize
