@@ -3,19 +3,26 @@
 (import (akku format lockfile))
 (projects
   ((name "hashing")
-    (location (git "https://github.com/weinholt/hashing.git"))
-    (tag "v1.2.0")
-    (revision "f138deaec38d54ddb621c082764ece276deebe7f"))
+    (location
+      (url "https://archive.akkuscm.org/archive/pkg/h/hashing_1.3.0_repack.tar.xz"))
+    (content
+      (sha256
+        "45dc285ed1dbfe24fc54c2417fe5baefc408c3cad502333894d3c111f8255be6")))
   ((name "struct-pack")
     (location
-      (git "https://github.com/weinholt/struct-pack.git"))
-    (tag "v1.1.1")
-    (revision "11b71963793ed4a3bf761efdd83cf2fe123239ee"))
+      (url "https://archive.akkuscm.org/archive/pkg/s/struct-pack_1.1.1_repack.tar.xz"))
+    (content
+      (sha256
+        "42d34a4d7052bdda1bddec0dfddd8f1e576bd0a51b483215a4ca3a8ed7b56d09")))
   ((name "fs-partitions")
     (location
-      (git "https://gitlab.com/weinholt/fs-partitions.git"))
-    (tag "v1.0.0-beta.0")
-    (revision "244973df7fe89d6cc0ff8837dea754d31cdb8907"))
+      (url "https://archive.akkuscm.org/archive/pkg/f/fs-partitions_1.0.0-beta.0_repack.tar.xz"))
+    (content
+      (sha256
+        "ccf179be9ef0bfe43f216c30ece495fa501815fbe8a140f1ace4591dd5b44a4d")))
   ((name "fs-fatfs")
-    (location (git "https://github.com/weinholt/fs-fatfs.git"))
-    (revision "7adda11d2dc515b6008bb2ec91a4a87e5d610123")))
+    (location
+      (url "https://archive.akkuscm.org/archive/pkg/f/fs-fatfs_0.0.0-alpha.0_repack.tar.xz"))
+    (content
+      (sha256
+        "da72da8fc4c14d8f4f127517f9aef6bca2bfdad06d3b8f01edb96b5404f49958"))))

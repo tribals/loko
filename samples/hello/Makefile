@@ -1,5 +1,5 @@
 # Loko Scheme sample
-# Copyright © 2019 Göran Weinholt
+# Copyright © 2019, 2020 Göran Weinholt
 # SPDX-License-Identifier: MIT
 
 LOKO := ../../loko
@@ -30,4 +30,4 @@ run-dynamic:
 	  -initrd 'hello-lib.sls,hello.sps'
 
 clean:
-	rm -f $(PROGRAM)
+	rm -f $(PROGRAM) just-hello

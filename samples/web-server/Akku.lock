@@ -4,11 +4,13 @@
 (projects
   ((name "struct-pack")
     (location
-      (git "https://github.com/weinholt/struct-pack.git"))
-    (tag "v1.1.1")
-    (revision "11b71963793ed4a3bf761efdd83cf2fe123239ee"))
+      (url "https://archive.akkuscm.org/archive/pkg/s/struct-pack_1.1.1_repack.tar.xz"))
+    (content
+      (sha256
+        "42d34a4d7052bdda1bddec0dfddd8f1e576bd0a51b483215a4ca3a8ed7b56d09")))
   ((name "ip-address")
     (location
-      (git "https://github.com/weinholt/ip-address.git"))
-    (tag "v1.0.0")
-    (revision "7574dcab570a444a0b925a22d8fc11b485482ae1")))
+      (url "https://archive.akkuscm.org/archive/pkg/i/ip-address_1.0.0_repack.tar.xz"))
+    (content
+      (sha256
+        "29ae6a9ff8c2c784ec08e66f0c3195c10a86b2c23fb5a40819599aaaa13863e4"))))

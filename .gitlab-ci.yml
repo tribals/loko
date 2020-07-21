@@ -81,6 +81,7 @@ build_samples:
   stage: test
   before_script:
     - apk add --no-cache make
+    - akku update
   script:
     - make .akku/env
     - touch loko
