@@ -619,6 +619,56 @@
        (log/info "Out of range read")
        (eof-object)))))
 
+(define (storage-device->fatfs-device storage-device starting-lba ending-lba)
+  (define logical-sector-size
+    (storage-device-logical-sector-size storage-device))
+  (define (read-sectors lba sectors)
+    (assert (and (fx>=? lba 0) (fx<=? 1 sectors 1024)))
+    (let ((resp-ch (make-channel)))
+      (let* ((read-lba (+ lba starting-lba))
+             (read-end-lba (+ read-lba sectors)))
+        (unless (or (not ending-lba) (<= read-end-lba ending-lba))
+          (assertion-violation #f "Out of range storage device read"
+                               storage-device lba))
+        (put-message (storage-device-request-channel storage-device)
+                     (list resp-ch 'read read-lba sectors)))
+      (match (get-message resp-ch)
+        [('ok data) data]
+        [('error . x) (error #f "Read error" storage-device x)])))
+  (define (write-sectors lba data)
+    (let ((resp-ch (make-channel)))
+      (let* ((sectors (fxdiv (bytevector-length data) logical-sector-size))
+             (write-lba (+ lba starting-lba))
+             (write-end-lba (+ write-lba sectors)))
+        (unless (or (not ending-lba) (<= write-end-lba ending-lba))
+          (assertion-violation #f "Out of range storage device read"
+                               storage-device lba))
+        (put-message (storage-device-request-channel storage-device)
+                     (list resp-ch 'write write-lba data)))
+      (match (get-message resp-ch)
+        [('ok) (if #f #f)]
+        [('error . x)
+         (error #f "Write error" storage-device x)])))
+  (define (flush) #f)
+  (define (close) #f)
+  (make-fatfs-device logical-sector-size
+                     read-sectors
+                     write-sectors
+                     flush
+                     close))
+
+(define (fatfs-directory-files fs dirname)
+  (let ((dir (fatfs-open-directory fs dirname)))
+    (let lp ((ret '()))
+      (let ((info (fatfs-read-directory dir)))
+        (cond ((eof-object? info)
+               (fatfs-close-directory dir)
+               (reverse ret))
+              (else
+               (lp (cons (or (fatfs-file-info:long-filename info)
+                             (fatfs-file-info:filename info))
+                         ret))))))))
+
 (spawn-fiber
  (lambda ()
    (let lp ()
@@ -629,6 +679,7 @@
          (lambda ()
            ;; Scan the partition table and list root directories of
            ;; FAT filesystems
+           #;
            (let ((resp-ch (make-channel)))
              (put-message (storage-device-request-channel storage)
                           (list resp-ch 'read
@@ -660,39 +711,75 @@
                       (when (or (member (part-type part)
                                         '(1 4 6 #xb #xc #xd #xe #xef))
                                 (equal? (part-type part) GPT-TYPE-EFI-System))
-                        (let* ((dev (open-storage-device storage (part-start-lba part)
-                                                         (part-end-lba part)))
+                        (let* ((dev (storage-device->fatfs-device storage
+                                                                  (part-start-lba part)
+                                                                  (part-end-lba part)))
                                (fs (open-fatfs dev)))
+                          (define (parse-filename who filename)
+                            (if (string=? filename "/")
+                                '()
+                                (let ((components (string-split filename #\/)))
+                                  (cond ((and (not (string=? filename ""))
+                                              (char=? (string-ref filename 0) #\/))
+                                         (cdr components))
+                                        (else
+                                         (condition
+                                          (make-i/o-filename-error filename)
+                                          (make-who-condition who)
+                                          (make-message-condition "Bad filename")))))))
                           (define (open-file filename file-options buffer-mode who)
+                            (define no-create (enum-set-member? 'no-create file-options))
+                            (define no-fail (enum-set-member? 'no-fail file-options))
+                            (define no-truncate (enum-set-member? 'no-truncate file-options))
+                            (define create (not no-create))
+                            (define fail (not no-fail))
+                            (define truncate (not no-truncate))
                             ;; (log/info (list filename file-options buffer-mode who))
-                            (assert (eq? who 'open-file-input-port))
-                            (let ((components (string-split filename #\/)))
-                              (if (and (not (string=? filename ""))
-                                       (char=? (string-ref filename 0) #\/))
+                            (let ((path/err (parse-filename 'open-file filename))
+                                  (flags (case who
+                                           ((open-file-output-port open-file-input/output-port)
+                                            (if (and fail create)
+                                                (fxior fatfs-open/create fatfs-open/exclusive)
+                                                (if truncate
+                                                    (if (and no-fail create)
+                                                        (fxior fatfs-open/create fatfs-open/truncate)
+                                                        fatfs-open/truncate)
+                                                    (if (and no-fail create)
+                                                        fatfs-open/create
+                                                        0))))
+                                           (else 0)))
+                                  (access-mode (case who
+                                                 ((open-file-input-port) fatfs-open/read)
+                                                 ((open-file-output-port) fatfs-open/write)
+                                                 ((open-file-input/output-port) fatfs-open/read+write))))
+                              (if (or (pair? path/err) (null? path/err))
                                   (guard (exn
                                           ((and (who-condition? exn)
                                                 (eq? (condition-who exn) 'fatfs-open-file))
                                            (raise
                                              (condition exn (make-i/o-filename-error filename)))))
-                                    (fatfs-open-file fs (cdr components)))
-                                  (condition
-                                   (make-i/o-filename-error filename)
-                                   (make-who-condition who)
-                                   (make-message-condition "Bad filename")
-                                   (make-irritants-condition
-                                    (list filename file-options buffer-mode))))))
+                                    (fatfs-open-file fs path/err (fxior access-mode flags)))
+                                  (raise
+                                    (condition path/err
+                                               (make-irritants-condition
+                                                (list filename file-options buffer-mode)))))))
                           (define (file-exists? fn)
-                            ;; XXX: This is a very lazily written thing
-                            (guard (exn ((i/o-filename-error? exn)
-                                         #f))
-                              (and (open-file fn (file-options) (buffer-mode none)
-                                              'open-file-input-port)
-                                   #t)))
+                            (let ((path/err (parse-filename 'file-exists? fn)))
+                              (if (or (pair? path/err) (null? path/err))
+                                  (fatfs-file-exists? fs path/err)
+                                  (raise path/err))))
+                          (define (directory-files fn hidden?)
+                            (let ((path/err (parse-filename 'directory-files fn)))
+                              (if (or (pair? path/err) (null? path/err))
+                                  (fatfs-directory-files fs path/err)
+                                  (raise path/err))))
                           (log/info fs)
                           (log/info (list "FAT root directory:"
-                                          (fatfs-directory-list fs '())))
+                                          (fatfs-directory-files fs '())))
                           (install-vfs 'open-file open-file
-                                       'file-exists? file-exists?))))
+                                       'file-exists? file-exists?
+                                       'directory-files directory-files
+                                       ))))
                     (parttable-partitions table))))))))])
      (lp))))
 

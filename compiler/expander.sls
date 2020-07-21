@@ -221,13 +221,14 @@
     (srfi98      (srfi :98 os-environment-variables)   #t    #t)
     (s98         (srfi :98)                            #t    #t)
 
-    ($compat     (loko compiler compat)                #t    #t)
     (time        (loko system time)                    #t    #t)
     (lsu         (loko system unsafe)                  #t    #t)
     (fibers      (loko system fibers)                  #t    #t)
+    (fs          (loko system file-system)             #t    #t)
+
+    ($compat     (loko compiler compat)                #t    #t)
     ($p          (loko system $primitives)             #f    #t)
     ($x86        (loko system $x86)                    #f    #t)
-
     ($host       (loko system $host)                   #f    #t)
 
     ;; Hack for self-compiling a bit faster
@@ -1147,6 +1148,10 @@
     (wait                     fibers)
     (yield-current-task       fibers)
     (exit-current-task        fibers)
+
+    ;; The (loko system file-system) library (experimental!)
+    (set-file-mode            fs)
+    (directory-files          fs)
 
     (cpuid                    $x86)
     (rdtsc                    $x86)

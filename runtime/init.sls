@@ -34,7 +34,10 @@
     open-i/o-poller
     $mmap
     machine-type
+
     set-file-mode
+    directory-files
+
     init
     init-set!
     install-vfs make-vfs)
@@ -227,9 +230,24 @@
         (condition
          (make-i/o-filename-error filename)
          (make-who-condition 'set-file-mode)
-         (make-message-condition "No file opener has been installed")
+         (make-message-condition "No procedure has been installed")
          (make-irritants-condition (list filename mask)))))
     (proc filename mask)))
+
+(define directory-files
+  (case-lambda
+    ((dir)
+     (directory-files dir #f))
+    ((dir dotfiles?)
+     (let ((proc (and (vfs? *vfs*) (hashtable-ref (vfs-all-ops *vfs*) 'directory-files #f))))
+       (unless (procedure? proc)
+         (raise
+           (condition
+            (make-i/o-filename-error dir)
+            (make-who-condition 'directory-files)
+            (make-message-condition "No procedure has been installed")
+            (make-irritants-condition (list dir dotfiles?)))))
+       (proc dir dotfiles?)))))
 
 ;; Some kind of virtual filesystem
 (define (install-vfs . op*)
