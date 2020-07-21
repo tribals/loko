@@ -21,21 +21,13 @@ Known non-conformance and extensions:
    databases via NSS and therefore will not see some users and groups.
    If this is a problem for you then please open an issue.
 
- * The without-echo procedure is not based in dynamic-wind because
-   then it would not compose well with fibers (this is bug #26).
-
- * open-file does nothing with the buffer mode as of now.
-
-Both posix-time and monotonic-time assume that (srfi :174) will
-use (loko system time).
+ * Certain file system operations can block all fibers. This is a
+   general issue with Loko on Linux or *BSD and should be fixed.
 
 |#
 
 (library (srfi :170 compat)
   (export
-    syscall-error? syscall-error:errno syscall-error:message
-    syscall-error:procedure syscall-error:data errno-error
-
     open-file open/read open/write open/read+write open/append
     open/create open/exclusive open/nofollow open/truncate
     fdes->textual-input-port
@@ -56,6 +48,7 @@ use (loko system time).
     set-file-owner
     set-file-group
     set-file-timespecs
+    timespec/now timespec/omit
     truncate-file
 
     file-info
@@ -107,13 +100,15 @@ use (loko system time).
 
     posix-time monotonic-time
 
-    terminal? terminal-file-name
-    without-echo)
+    terminal?)
   (import
     (rnrs (6))
     (rnrs mutable-strings (6))
     (srfi :98 os-environment-variables)
-    (only (loko) make-parameter port-file-descriptor port-file-descriptor-set! putenv)
+    (srfi :174)
+    (srfi :198 private)
+    (only (loko) make-parameter port-file-descriptor port-file-descriptor-set!
+          port-buffer-mode-set! putenv)
     (loko match)
     (loko system fibers)
     (loko system time)
@@ -189,22 +184,6 @@ use (loko system time).
                               (else
                                (handler errno)))))))))
 
-;;; 3.1 Error handling
-
-(define syscall-error? syscall-errno-condition?)
-
-(define syscall-error:errno condition-syscall-errno)
-
-(define syscall-error:message condition-syscall-message)
-
-(define syscall-error:procedure condition-syscall-function)
-
-(define syscall-error:data condition-irritants)
-
-(define (errno-error errno procedure . obj)
-  (raise (make-syscall-error procedure errno)
-         (make-irritants-condition obj)))
-
 ;;; 3.2 I/O
 
 (define-optional (open-file fname flags [(permission-bits #o666)])
@@ -216,12 +195,11 @@ use (loko system time).
        (make-irritants-condition (list fname flags permission-bits))
        (filename-condition syswho errno fname)
        (make-syscall-error syswho errno))))
-  (let ((fname-bv (filename->c-string 'create-directory fname)))
+  (let ((fname-bv (filename->c-string 'open-file fname)))
     (with-restart
      (sys_openat AT_FDCWD (bytevector-address fname-bv)
-                 (fxior flags permission-bits
-                        (fxior O_NOCTTY O_LARGEFILE O_NONBLOCK O_CLOEXEC))
-                 #o644
+                 (fxior flags (fxior O_NOCTTY O_LARGEFILE O_NONBLOCK O_CLOEXEC))
+                 permission-bits
                  (lambda (errno) (raise-error 'openat errno))))))
 
 (define open/read O_RDONLY)
@@ -265,7 +243,7 @@ use (loko system time).
             (string-append "fd " (number->string fd))
             read! (and position get-position) (and position set-position!) close)))
     (port-file-descriptor-set! p fd)
-    ;; ($port-buffer-mode-set! p buffer-mode)
+    (port-buffer-mode-set! p buffer-mode)
     p))
 
 (define-optional (fdes->textual-input-port fd [(buffer-mode 'block)])
@@ -303,7 +281,7 @@ use (loko system time).
             (string-append "fd " (number->string fd))
             write! (and position get-position) (and position set-position!) close)))
     (port-file-descriptor-set! p fd)
-    ;; ($port-buffer-mode-set! p buffer-mode)
+    (port-buffer-mode-set! p buffer-mode)
     p))
 
 (define-optional (fdes->textual-output-port fd [(buffer-mode 'block)])
@@ -481,7 +459,10 @@ use (loko system time).
      (sys_fchownat AT_FDCWD (& fname-bv) -1 gid 0 raise-error)))
   (values))
 
-(define-optional (set-file-timespecs fname [(access-timespec #f) (mod-timespec #f)])
+(define timespec/now (timespec 0 UTIME_NOW))
+(define timespec/omit (timespec 0 UTIME_OMIT))
+
+(define-optional (set-file-timespecs fname [(access-timespec timespec/now) (mod-timespec timespec/now)])
   (define (raise-error errno)
     (raise
       (condition
@@ -490,19 +471,14 @@ use (loko system time).
        (make-irritants-condition (list fname access-timespec mod-timespec))
        (make-i/o-filename-error fname)
        (make-syscall-error 'utimensat errno))))
-  ;; Extension: either of the timespecs can be omitted
-  (let ((access-timespec
-         (or access-timespec (if mod-timespec (cons 0 UTIME_OMIT) (cons 0 UTIME_NOW))))
-        (mod-timespec
-         (or mod-timespec (if access-timespec (cons 0 UTIME_OMIT) (cons 0 UTIME_NOW)))))
-    (let ((utimes (make-bytevector 32)))
-      (bytevector-u64-native-set! utimes 24 (cdr mod-timespec))
-      (bytevector-u64-native-set! utimes 16 (car mod-timespec))
-      (bytevector-u64-native-set! utimes 8 (cdr access-timespec))
-      (bytevector-u64-native-set! utimes 0 (car access-timespec))
-      (let ((fname-bv (filename->c-string 'set-file-timespecs fname)))
-        (with-restart
-         (sys_utimensat AT_FDCWD (& fname-bv) (& utimes) 0 raise-error)))))
+  (let ((utimes (make-bytevector 32)))
+    (bytevector-u64-native-set! utimes 24 (timespec-nanoseconds mod-timespec))
+    (bytevector-u64-native-set! utimes 16 (timespec-seconds mod-timespec))
+    (bytevector-u64-native-set! utimes 8 (timespec-nanoseconds access-timespec))
+    (bytevector-u64-native-set! utimes 0 (timespec-seconds access-timespec))
+    (let ((fname-bv (filename->c-string 'set-file-timespecs fname)))
+      (with-restart
+       (sys_utimensat AT_FDCWD (& fname-bv) (& utimes) 0 raise-error))))
   (values))
 
 (define (truncate-file fname/port len)
@@ -534,6 +510,7 @@ use (loko system time).
   (values))
 
 (define-record-type (&file-info make-file-info file-info?)
+  (sealed #t)
   (fields (immutable device file-info:device)
           (immutable inode file-info:inode)
           (immutable mode file-info:mode)
@@ -551,8 +528,8 @@ use (loko system time).
 ;; One of stat, lstat or fstat
 (define-optional (file-info filename/port [(follow? #t)])
   (define (bytevector-timespec-native-ref stat offset)
-    (cons (bytevector-s64-native-ref stat offset)
-          (bytevector-u64-native-ref stat (fx+ offset 8))))
+    (timespec (bytevector-s64-native-ref stat offset)
+              (bytevector-u64-native-ref stat (fx+ offset 8))))
   (define (raise-error errno)
     (let ((syswho (if (string? filename/port) (if follow? 'stat 'lstat) 'fstat)))
       (raise (condition
@@ -663,7 +640,7 @@ use (loko system time).
   (let ((port (dir-port dir)))
     (let lp ()
       (if (port-eof? port)
-          #f
+          (eof-object)
           (let ((bv (get-bytevector-n port sizeof-linux_dirent64)))
             (let ((d_ino (bytevector-u64-native-ref bv 0))
                   (d_off (bytevector-u64-native-ref bv 8))
@@ -682,13 +659,23 @@ use (loko system time).
   (close-port (dir-port dir)))
 
 (define-optional (directory-files dirname [(dotfiles? #f) (full-info? #f)])
+  (define (unwind-protectish thunk on-exit)
+    (with-exception-handler
+      (lambda (exn)
+        (on-exit)
+        (raise exn))
+      (lambda ()
+        (let-values ([x (thunk)])
+          (on-exit)
+          (apply values x)))))
   (let ((dir (open-directory dirname dotfiles?)))
     (unwind-protectish
      (lambda ()
        (let lp ((ret '()))
-         (cond ((read-directory dir full-info?) =>
-                (lambda (fn) (lp (cons fn ret))))
-               (else ret))))
+         (let ((fn (read-directory dir full-info?)))
+           (if (eof-object? fn)
+               ret
+               (lp (cons fn ret))))))
      (lambda ()
        (close-directory dir)))))
 
@@ -696,13 +683,14 @@ use (loko system time).
   (let ((dir (open-directory dirname dotfiles?))
         (closed #f))
     (lambda ()
-      (cond
-        (closed (eof-object))
-        ((read-directory dir))
-        (else
-         (close-directory dir)
-         (set! closed #t)
-         (eof-object))))))
+      (if closed
+          (eof-object)
+          (let ((fn (read-directory dir)))
+            (cond ((eof-object? fn)
+                   (close-directory dir)
+                   (set! closed #t)
+                   (eof-object))
+                  (else fn)))))))
 
 (define (read-symlink filename)
   (define (raise-error errno)
@@ -1096,7 +1084,7 @@ use (loko system time).
          (_ (sys_clock_gettime clock (& x)))
          (seconds (bytevector-u64-native-ref x offsetof-timespec-tv_sec))
          (nanoseconds (bytevector-u64-native-ref x offsetof-timespec-tv_nsec)))
-    (make-time seconds nanoseconds 1)))
+    (timespec seconds nanoseconds)))
 
 (define (posix-time)
   (gettime CLOCK_REALTIME))
@@ -1130,75 +1118,4 @@ use (loko system time).
                                    (make-irritants-condition (list port))
                                    (make-syscall-error 'ioctl fd 'TCGETS 'buf)))))))
               #t))))
-    (else #f)))
-
-(define (terminal-file-name port)
-  (unless (terminal? port)
-    (assertion-violation 'terminal-file-name
-                         "Expected a port connected to a terminal" port))
-  (let ((proc (string-append "/proc/self/fd/"
-                             (number->string (port-file-descriptor port)))))
-    (let ((devname (read-symlink proc)))
-      (let ((portinfo (file-info port))
-            (devinfo (file-info devname)))
-        (unless (and (eqv? (file-info:device portinfo) (file-info:device devinfo))
-                     (eqv? (file-info:inode portinfo) (file-info:inode devinfo)))
-          (error 'terminal-file-name
-                 "Symlink points to wrong device" port proc devname)))
-      devname)))
-
-(define (tcgets port)
-  (let ((buf (make-bytevector sizeof-termios)))
-    (sys_ioctl (port-file-descriptor port) TCGETS (& buf))
-    buf))
-
-(define (tcsetsw port buf)
-  (assert (fx=? (bytevector-length buf) sizeof-termios))
-  (sys_ioctl (port-file-descriptor port) TCSETSW (& buf)))
-
-(define (set-port-modes in out update-termios!)
-  (let ((in-info (file-info in))
-        (out-info (file-info out)))
-    (cond ((and (eqv? (file-info:device in-info) (file-info:device out-info))
-                (eqv? (file-info:inode in-info) (file-info:inode out-info)))
-           (let ((x (tcgets in)))
-             (update-termios! x)
-             (tcsetsw in x)))
-          (else
-           (let ((x (tcgets in)))
-             (update-termios! x)
-             (tcsetsw in x))
-           (let ((x (tcgets out)))
-             (update-termios! x)
-             (tcsetsw out x))))))
-
-;; FIXME: Should be replaced with dynamic-wind once issue #26 is fixed.
-(define (unwind-protectish thunk on-exit)
-  (with-exception-handler
-    (lambda (exn)
-      (on-exit)
-      (raise exn))
-    (lambda ()
-      (let-values ([x (thunk)])
-        (on-exit)
-        (apply values x)))))
-
-(define (make-restorer input-port output-port)
-  (let ((saved-in (tcgets input-port))
-        (saved-out (tcgets output-port)))
-    (lambda ()
-      (tcsetsw output-port saved-out)
-      (tcsetsw input-port saved-in))))
-
-(define (without-echo input-port output-port proc)
-  (define (update-termios! buf)
-    (let ((lflag (bytevector-u32-native-ref buf offsetof-termios-c_lflag)))
-      (let ((lflag (fxand lflag (fxnot (fxior ECHO ECHOE ECHOK ECHONL)))))
-        (bytevector-u32-native-set! buf offsetof-termios-c_lflag lflag))))
-  (define restore (make-restorer input-port output-port))
-  (set-port-modes input-port output-port update-termios!)
-  (unwind-protectish
-   (lambda ()
-     (set-port-modes input-port output-port update-termios!)
-     (proc input-port output-port))
-   restore)))
+    (else #f))))

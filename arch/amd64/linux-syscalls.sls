@@ -26,12 +26,7 @@
 
 (library (loko arch amd64 linux-syscalls)
   (export
-    make-syscall-error &syscall-errno
-    syscall-errno-condition?
-    condition-syscall-function
-    condition-syscall-errno
-    condition-syscall-symbol
-    condition-syscall-message
+    make-syscall-error
 
     sys_accept4
     sys_bind
@@ -122,23 +117,16 @@
     )
   (import
     (rnrs (6))
+    (srfi :198 private)
     (loko system unsafe)
     (only (loko system $host) call-fd-finalizer)
     (loko arch amd64 linux-numbers))
-
-(define-condition-type &syscall-errno &error
-   make-syscall-error* syscall-errno-condition?
-   (function condition-syscall-function)
-   (errno condition-syscall-errno)
-   (symbol condition-syscall-symbol)
-   (message condition-syscall-message))
 
 (define (make-syscall-error who errno)
   (cond ((and (fx<? errno (vector-length errno-list)) (vector-ref errno-list errno))
          => (lambda (x)
               (make-syscall-error* who errno (car x) (cdr x))))
         (else (make-syscall-error* who errno #f #f))))
-
 
 ;; FIXME: fcntl and dup3 can also close file descriptors
 (define sys_close/finalizer

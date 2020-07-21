@@ -46,4 +46,5 @@
     get-process-id)
   (import
     (rnrs (6))
+    (srfi :198 private)
     (pre-srfi processes compat)))

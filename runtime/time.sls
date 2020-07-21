@@ -26,6 +26,7 @@
   (export
     cumulative-process-time
     current-time
+    time?
     make-time
     time-second
     time-nanosecond

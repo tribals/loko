@@ -26,12 +26,7 @@
 
 (library (loko arch amd64 netbsd-syscalls)
   (export
-    make-syscall-error &syscall-errno
-    syscall-errno-condition?
-    condition-syscall-function
-    condition-syscall-errno
-    condition-syscall-symbol
-    condition-syscall-message
+    make-syscall-error
 
     sys___clock_getres50
     sys___clock_gettime50
@@ -57,18 +52,11 @@
     )
   (import
     (rnrs (6))
+    (srfi :198 private)
     (loko system unsafe)
     (only (loko system $host) call-fd-finalizer)
     (only (loko system $primitives) $syscall/carry!)
     (loko arch amd64 netbsd-numbers))
-
-;; FIXME: these should not be duplicated
-(define-condition-type &syscall-errno &error
-   make-syscall-error* syscall-errno-condition?
-   (function condition-syscall-function)
-   (errno condition-syscall-errno)
-   (symbol condition-syscall-symbol)
-   (message condition-syscall-message))
 
 (define (make-syscall-error who errno)
   (cond ((and (fx<? errno (vector-length errno-list)) (vector-ref errno-list errno))

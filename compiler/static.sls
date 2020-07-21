@@ -109,7 +109,8 @@
         ;; Target-specific stuff. Only code in (loko arch ...) should
         ;; import these.
         ,@(if (or (memq 'linux kernels) (memq 'netbsd kernels))
-              '("loko/runtime/elf")
+              '("loko/runtime/elf"
+                "srfi/%3a198/private")
               '())
         ,@(case target-cpu
             ((amd64)

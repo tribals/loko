@@ -178,6 +178,10 @@ install: all
 	$(INSTALL) -m 0644 srfi/170/linux.loko.sls       $(DESTDIR)$(PREFIX)/share/r6rs/srfi/%3a170/compat.loko.sls
 
 	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/srfi
+	$(INSTALL) -m 0644 srfi/174.loko.sls             $(DESTDIR)$(PREFIX)/share/r6rs/srfi/%3a174.loko.sls
+	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/srfi/%3a198
+	$(INSTALL) -m 0644 srfi/198.loko.sls             $(DESTDIR)$(PREFIX)/share/r6rs/srfi/%3a198.loko.sls
+	$(INSTALL) -m 0644 srfi/198/private.loko.sls     $(DESTDIR)$(PREFIX)/share/r6rs/srfi/%3a198/private.loko.sls
 	$(INSTALL) -m 0644 srfi/38.loko.sls              $(DESTDIR)$(PREFIX)/share/r6rs/srfi/%3a38.loko.sls
 	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/srfi/%3a38
 	$(INSTALL) -m 0644 srfi/38/with-shared-structure.loko.sls \

@@ -1088,6 +1088,7 @@
     (get-output-string         ^)       ;for SRFI 6
     (port-file-descriptor      ^)       ;for SRFI-170
     (port-file-descriptor-set! ^)       ;for SRFI-170
+    (port-buffer-mode-set!     ^)       ;for SRFI-170
     (parameterize              ^)       ;Chez-style (not SRFI-39)
     (make-parameter            ^)       ;Chez-style (not SRFI-39)
     (record-writer             ^)       ;Chez-style record writers
@@ -1106,6 +1107,7 @@
     ;; The (loko system time) library
     (cumulative-process-time  time)
     (current-time             time)
+    (time?                    time)
     (make-time                time)
     (time-second              time)
     (time-nanosecond          time)

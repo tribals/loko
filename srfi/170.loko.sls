@@ -7,9 +7,6 @@
 
 (library (srfi :170)
   (export
-    syscall-error? syscall-error:errno syscall-error:message
-    syscall-error:procedure syscall-error:data errno-error
-
     open-file open/read open/write open/read+write open/append
     open/create open/exclusive open/nofollow open/truncate
     fdes->textual-input-port
@@ -29,6 +26,7 @@
     set-file-owner
     set-file-group
     set-file-timespecs
+    timespec/now timespec/omit
     truncate-file
 
     file-info
@@ -74,8 +72,7 @@
 
     posix-time monotonic-time
 
-    terminal? terminal-file-name
-    without-echo)
+    terminal?)
 
   (import
     (srfi :170 posix)))

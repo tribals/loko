@@ -30,8 +30,20 @@ environment variables. Documented at
 
 @item
 @code{(srfi :170 posix)} -- access to common POSIX operations,
-currently only available on Linux. This is up to date with draft #8.
+currently only available on Linux.
+This is up to date with draft #9.
 Documented at @url{https://srfi.schemers.org/srfi-170/srfi-170.html}.
+
+@item
+@code{(srfi :174)} -- POSIX timespecs. For use in conjunction with
+SRFI 170.
+Documented at @url{https://srfi.schemers.org/srfi-174/srfi-174.html}.
+
+@item
+@code{(srfi :198)} -- Foreign Interface Error Handling. Compatible
+with SRFI 170 and built-in syscall error.
+This is up to date with draft #3.
+Documented at @url{https://srfi.schemers.org/srfi-198/srfi-198.html}.
 
 @end itemize
 
