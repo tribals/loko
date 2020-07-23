@@ -1156,6 +1156,8 @@
 
     (cpuid                    $x86)
     (rdtsc                    $x86)
+    (rdrand                   $x86)
+    (rdseed                   $x86)
 
     ($mmap                    $host)
     (valgrind                 $host)

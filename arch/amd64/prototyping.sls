@@ -23,7 +23,7 @@
 
 (library (loko arch amd64 prototyping)
   (export
-    cpuid rdtsc
+    cpuid rdtsc rdrand rdseed
 
     $processor-data-ref $processor-data-set!
     $object->fixnum
@@ -52,6 +52,12 @@
 
 (define (rdtsc)
   (sys:rdtsc))
+
+(define (rdrand)
+  (sys:rdrand))
+
+(define (rdseed)
+  (sys:rdseed))
 
 (define ($processor-data-ref idx)
   (sys:$processor-data-ref idx))

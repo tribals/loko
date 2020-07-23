@@ -2196,6 +2196,18 @@
              ;; from RDTSCP.
              (emit '(cpuid))))
          ret))
+      ((rdrand rdseed)
+       ;; Random numbers. First value is #t if the value is valid;
+       ;; second value is the random value.
+       (let ((ret (reg)))
+         (emit `(mov rax ,(immediate #f))
+               `(mov ,ret 0)
+               `(,name ,ret)            ;rdrand/rdseed
+               `(setc ah)
+               `(shl ,ret ,(shift 'fixnum))
+               `(mov ,(car %ret-reg*) rax)
+               `(mov ,(cadr %ret-reg*) ,ret))
+         (cg-mv-return 2 ctxt env tail?)))
       (($valgrind)
        ;; ($valgrind req-location)
        (assert (eqv? (length operand*) 1))

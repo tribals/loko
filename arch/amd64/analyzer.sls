@@ -786,6 +786,15 @@
      (match inst
        [(_ dst src)
         (values 'arithmetic (operand dst) (operand src))]))
+    ;; Random numbers
+    ((rdrand rdseed)
+     (match inst
+       [(_ dst)
+        ;; Partial write to dst if dst is not 64-bit
+        (values 'load (bitwise-ior (operand dst) rFLAGS)
+                (if (or (partial-write? dst) (register32? dst))
+                    (operand dst)
+                    0))]))
 
     (else
      (error 'instruction-analyzer
