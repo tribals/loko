@@ -32,7 +32,7 @@
     amd64-greatest-fixnum)
   (import
     (rnrs (6))
-    (only (loko runtime utils) map-in-order)
+    (only (loko runtime utils) map-in-order string-hash*)
     (only (loko compiler recordize) const?
           const-value const-ref set-const-ref!)
     (only (loko compiler compat) gensym? gensym->unique-string gensym-prefix))
@@ -306,9 +306,13 @@
       ((gensym? v)
        ;; Gensyms retain their identity and their unique string.
        (with-interning-table (gensyms v)
-         (let ((ret (generate (tag 'box) v (box-header 'symbol #t 1 3)
-                              (encode (string->utf8 (symbol->string v)))
-                              (encode (string->utf8 (gensym->unique-string v))))))
+         (let* ((name (symbol->string v))
+                (unique (gensym->unique-string v))
+                (hash (string-hash* unique))
+                (ret (generate (tag 'box) v (box-header 'symbol #t #b11 4)
+                               (encode (string->utf8 name))
+                               (immediate hash)
+                               (encode (string->utf8 unique)))))
            ;; This makes the assembler line for the gensym index
            ;; fields available. It is mutated by the code generator!
            (let ((gensym-env-index (list '%u64 (immediate #f))))
@@ -318,8 +322,11 @@
 
       ((symbol? v)
        (with-interning-table (symbols v)
-         (generate (tag 'box) v (box-header 'symbol #t 0 1)
-                   (encode (string->utf8 (symbol->string v))))))
+         (let* ((name (symbol->string v))
+                (hash (string-hash* name)))
+           (generate (tag 'box) v (box-header 'symbol #t #b00 2)
+                     (encode (string->utf8 name))
+                     (immediate hash)))))
 
       ((and (integer? v) (exact? v)
             ;; XXX: is this just too large?
@@ -374,7 +381,6 @@
 (define alphabet     "abcdefghijklmnopqrstuvwxyz-/<=>")
 (define end-alphabet "acdefghklmnopqrstvxy!*+-/08<=>?")
 
-;; TODO: looks slow
 (define (encode-immsym s)
   (define (string-index s c)
     (let lp ((i 0))

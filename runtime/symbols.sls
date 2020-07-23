@@ -23,7 +23,7 @@
   (export
     symbol? symbol->string symbol=? string->symbol
 
-    symbol-hash
+    symbol-hash $symbol-hash
 
     gensym gensym? gensym->unique-string gensym-prefix
     *unbound-hack*
@@ -32,11 +32,24 @@
   (import
     (except (rnrs) symbol? symbol->string symbol=? string->symbol symbol-hash)
     (prefix (rnrs) sys:)
-    (only (loko runtime bytevectors) bytevector-hash)
+    (rnrs mutable-strings)
+    (only (loko runtime utils) bytevector-hash string-hash*)
     (loko runtime context)
     (loko system $primitives))
 
 (define *unbound-hack* (vector 'unbound))
+
+;; Slots in the symbol object. The box header value lowest bit is 1
+;; for gensyms from the bootstrap. The second lowest bit is 1 for
+;; gensyms. The hash is the string-hash* of the name for regular
+;; symbols and the string-hash* of the unique string for gensyms.
+(define SYMBOL-NAME      0)
+(define SYMBOL-HASH      1)
+(define SYMBOL-UNIQUE    2)             ;gensyms only
+(define SYMBOL-VALUE/IDX 3)             ;gemsyms only
+
+(define LENGTH-SYMBOL 2)
+(define LENGTH-GENSYM 4)
 
 (define (symbol? x)
   (or ($immsym? x)
@@ -44,13 +57,31 @@
            ($box-header-type-eq? ($box-type x) 'symbol))))
 
 (define (symbol->string v)
-  (unless (symbol? v)
-    (assertion-violation 'symbol->string "Expected a symbol" v))
-  ;; TODO: This is really silly. The returned string can actually be
-  ;; immutable. These output ports cons an awful lot.
-  (call-with-string-output-port
-    (lambda (p)
-      (display v p))))
+  (define alphabet     "abcdefghijklmnopqrstuvwxyz-/<=>")
+  (define end-alphabet "acdefghklmnopqrstvxy!*+-/08<=>?")
+  (cond
+    (($immsym? v)
+     (let* ((s ($immsym->fixnum v))
+            (len (fxdiv (fx+ (fxlength s) 4) 5))
+            (str (make-string len)))
+       (if (eqv? len 0)
+           str
+           (let lp ((s s) (i 0))
+             (let ((s (fxarithmetic-shift-right s 5))
+                   (c (fx- (fxand s #b11111) 1)))
+               (cond ((eqv? s 0)
+                      (string-set! str i (string-ref end-alphabet c))
+                      str)
+                     (else
+                      (string-set! str i (string-ref alphabet c))
+                      (lp s (fx+ i 1)))))))))
+    ((and ($box? v)
+          ($box-header-type-eq? ($box-type v) 'symbol))
+     (when (and (gensym? v) (not ($box-ref v SYMBOL-NAME)))
+       ($gensym-generate-names! v))
+     (utf8->string ($box-ref v SYMBOL-NAME)))
+    (else
+     (assertion-violation 'symbol->string "Expected a symbol" v))))
 
 (define (symbol=? x y . x*)
   (unless (and (symbol? x) (symbol? y))
@@ -60,7 +91,7 @@
         ret
         (if (symbol? (car x*))
             (lp (cdr x*) (and ret (eq? x (car x*))))
-            (apply assertion-violation 'symbol=? "Expected a symbol" x y x*)))))
+            (apply assertion-violation 'symbol=? "Expected symbols" x y x*)))))
 
 (define *interned* (make-hashtable bytevector-hash bytevector=?))
 
@@ -96,30 +127,34 @@
                         (fxmod (bytevector-hash bv d)
                                (vector-length V))))
                (sym (vector-ref V idx)))
-          (and (bytevector=? ($box-ref sym 0) bv)
+          (and (bytevector=? ($box-ref sym SYMBOL-NAME) bv)
                sym)))))
   (unless (string? s)
     (assertion-violation 'string->symbol "Expected a string" s))
   (or (immsym-encode s)
-      ;; TODO: it might be a good idea to not use string->utf8 here.
-      ;; less consing.
       (let ((bv (string->utf8 s)))
         (or
           (find-bootstrap-symbol bv)
           (hashtable-ref *interned* bv #f)
-          (let ((sym ($make-box ($make-box-header 'symbol #t 0 1) 1)))
-            ($box-set! sym 0 bv)
+          (let* ((hash (string-hash* s))
+                 (sym ($make-box ($make-box-header 'symbol #t #b00 LENGTH-SYMBOL) LENGTH-SYMBOL)))
+            ($box-set! sym SYMBOL-NAME bv)
+            ($box-set! sym SYMBOL-HASH hash)
             (hashtable-set! *interned* bv sym)
             sym)))))
 
-(define (symbol-hash s)
+(define ($symbol-hash s)
   (cond (($immsym? s)
          ($immsym->fixnum s))
         (else
-         (when (not ($box-ref s 0))
+         (when (not ($box-ref s SYMBOL-HASH))
            ($gensym-generate-names! s))
-         (let ((symbol-name ($box-ref s 0)))
-           (bytevector-hash symbol-name)))))
+         ($box-ref s SYMBOL-HASH))))
+
+(define (symbol-hash s)
+  (unless (symbol? s)
+    (assertion-violation 'symbol-hash "Expected a symbol" s))
+  ($symbol-hash s))
 
 ;;; gensyms
 ;; TODO: collect all the gensym related stuff here
@@ -130,20 +165,19 @@
   ;; the top level environment?
   (and ($box? x)
        (let ((t ($box-type x)))
-         (and ($box-header-type-eq? ($box-type x) 'symbol)
-              (not (eqv? ($box-header-length t) 1))))))
+         ($box-header-type-eq? t 'symbol #b10 #b10))))
 
 (define (gensym->unique-string v)
   (assert (gensym? v))
-  (when (not ($box-ref v 1))
+  (when (not ($box-ref v SYMBOL-UNIQUE))
     ($gensym-generate-names! v))
-  (utf8->string ($box-ref v 1)))
+  (utf8->string ($box-ref v SYMBOL-UNIQUE)))
 
 (define (gensym-prefix v)
   (assert (gensym? v))
-  (when (not ($box-ref v 0))
+  (when (not ($box-ref v SYMBOL-NAME))
     ($gensym-generate-names! v))
-  (utf8->string ($box-ref v 0)))
+  (utf8->string ($box-ref v SYMBOL-NAME)))
 
 (define gensym
   (case-lambda
@@ -156,14 +190,15 @@
                     (else
                      (error 'gensym "This procedure needs a string or a symbol"
                             prefix)))))
-       (let ((ret ($make-box ($make-box-header 'symbol #t 0 3) 3)))
-         ($box-set! ret 0 p)
-         ($box-set! ret 1 #f)         ;generated later
-         ($box-set! ret 2 *unbound-hack*)
+       (let ((ret ($make-box ($make-box-header 'symbol #t #b10 LENGTH-GENSYM) LENGTH-GENSYM)))
+         ($box-set! ret SYMBOL-NAME p)
+         ($box-set! ret SYMBOL-HASH #f)   ;generated later
+         ($box-set! ret SYMBOL-UNIQUE #f) ;generated later
+         ($box-set! ret SYMBOL-VALUE/IDX *unbound-hack*)
          ret)))))
 
 (define (gensym-from-bootstrap? symbol)
-  (eqv? ($box-header-value ($box-type symbol)) 1))
+  (eqv? 1 (fxand 1 ($box-header-value ($box-type symbol)))))
 
 ;; Unique strings for gensyms generated lazily.
 (define $gensym-generate-names!
@@ -171,18 +206,30 @@
         (id-count -1))            ;TODO: should be some kind of UUID
     (lambda (g)
       (assert (gensym? g))
-      (unless ($box-ref g 0)
+      (unless ($box-ref g SYMBOL-NAME)
         (set! g-count (+ g-count 1))
-        ($box-set! g 0 (string->utf8 (string-append "g" (number->string g-count)))))
-      (unless ($box-ref g 1)
+        ($box-set! g SYMBOL-NAME (string->utf8 (string-append "g" (number->string g-count)))))
+      (unless ($box-ref g SYMBOL-UNIQUE)
         (set! id-count (+ id-count 1))
-        ($box-set! g 1 (string->utf8 (string-append "u" (number->string id-count))))))))
+        (let* ((str (string-append "u" (number->string id-count)))
+               (hash* (string-hash* str)))
+          ($box-set! g SYMBOL-UNIQUE (string->utf8 str))
+          ($box-set! g SYMBOL-HASH hash*)))
+      (unless ($box-ref g SYMBOL-HASH)
+        (let* ((str (utf8->string ($box-ref g SYMBOL-UNIQUE)))
+               (hash* (string-hash* str)))
+          ($box-set! g SYMBOL-HASH hash*))))))
 
 (define (set-symbol-value! symbol value)
-  (cond ((and (gensym? symbol) (not (gensym-from-bootstrap? symbol)))
-         ($box-set! symbol 2 value))
+  (define (gensym-not-from-bootstrap? symbol)
+    (and ($box? symbol)
+         (let ((t ($box-type symbol)))
+           (and (eqv? ($box-header-length t) LENGTH-GENSYM)
+                ($box-header-type-eq? t 'symbol #b1 #b0)))))
+  (cond ((gensym-not-from-bootstrap? symbol)
+         ($box-set! symbol SYMBOL-VALUE/IDX value))
         (else
-         (let ((idx ($box-ref symbol 2)))
+         (let ((idx ($box-ref symbol SYMBOL-VALUE/IDX)))
            (error 'set-symbol-value! "TODO: Set a bootstrap symbol" symbol value idx)))))
 
 (define (symbol-value symbol)
@@ -192,7 +239,7 @@
                 ;; process vector where the symbol's value is
                 ;; stored. This is because they are shared between
                 ;; all processes.
-                (let ((idx ($box-ref symbol 2)))
+                (let ((idx ($box-ref symbol SYMBOL-VALUE/IDX)))
                   (if (fixnum? idx)
                       (vector-ref ($processor-data-ref CPU-VECTOR:PROCESS-VECTOR) idx)
                       (raise (condition (make-undefined-violation)
@@ -201,7 +248,7 @@
                                         (make-irritants-condition (list symbol)))))))
                (else
                 ;; A non-bootstrap gensym just contains the value.
-                (let ((x ($box-ref symbol 2)))
+                (let ((x ($box-ref symbol SYMBOL-VALUE/IDX)))
                   (if (eq? x *unbound-hack*)
                       (raise (condition (make-undefined-violation)
                                         (make-who-condition 'symbol-value)

@@ -122,7 +122,8 @@
     (only (loko runtime symbols) $gensym-generate-names!)
     (only (loko runtime records) record-writer)
     (only (loko system fibers) make-cvar signal-cvar! wait)
-    (loko system $primitives))
+    (loko system $primitives)
+    (loko compiler compat))
 
 ;; Tracing this only works when $debug-put-u8 is used directly.
 (define-syntax trace
@@ -610,7 +611,9 @@
        (set! bv 'closed))
      ;; FIXME: should not need to copy the bv. it's for the position
      ;; stuff to work.
-     (assert (bytevector? bv))
+     (unless (bytevector? bv)
+       (assertion-violation 'open-bytevector-input-port
+                            "Expected a bytevector" bv tc))
      (let ((p (make-custom-binary-input-port
                "*bytevector*" read! get-position set-position! close)))
        (if tc (transcoded-port p tc) p)))))
@@ -1367,13 +1370,13 @@
      (display (number->string ($void->fixnum v) 16) p)
      (display ">" p))
     (($immsym? v)
-     (let ((alphabet     (%bytevector "abcdefghijklmnopqrstuvwxyz-/<=>"))
-           (end-alphabet (%bytevector "acdefghklmnopqrstvxy!*+-/08<=>?")))
+     (let ((alphabet     "abcdefghijklmnopqrstuvwxyz-/<=>")
+           (end-alphabet "acdefghklmnopqrstvxy!*+-/08<=>?"))
        (let ((s ($immsym->fixnum v)))
          (let ((s (fxarithmetic-shift-right s 5))
                (c (fx- (fxand s #b11111) 1)))
            ;; The first character might need to be escaped
-           (let ((ch (integer->char (bytevector-u8-ref (if (eqv? s 0) end-alphabet alphabet) c))))
+           (let ((ch (string-ref (if (eqv? s 0) end-alphabet alphabet) c)))
              (if (and write? (or (memv ch '(#\0 #\8))
                                  (and (not (eqv? s 0)) (memv ch '(#\- #\+)))))
                  (display-char-escape ch p)
@@ -1384,9 +1387,9 @@
                (let ((s (fxarithmetic-shift-right s 5))
                      (c (fx- (fxand s #b11111) 1)))
                  (cond ((eqv? s 0)
-                        (put-char p (integer->char (bytevector-u8-ref end-alphabet c))))
+                        (put-char p (string-ref end-alphabet c)))
                        (else
-                        (put-char p (integer->char (bytevector-u8-ref alphabet c)))
+                        (put-char p (string-ref alphabet c))
                         (lp s))))))))))
     ((string? v)
      (if write? (put-char p #\"))
@@ -1505,29 +1508,20 @@
               (display ">" p))
              (($box-header-type-eq? t 'symbol)
               ;; Symbol
-              (let ((is-gensym (not (eqv? ($box-header-length t) 1)))
-                    (symbol-name ($box-ref v 0)))
-                (cond ((and write? is-gensym)
-                       ;; Gensym write syntax
-                       (let ((unique-string ($box-ref v 1)))
-                         (when (or (not symbol-name) (not unique-string))
-                           ($gensym-generate-names! v)))
-                       (let ((symbol-name ($box-ref v 0))
-                             (unique-string ($box-ref v 1)))
-                         (display "#{" p)
-                         (display (utf8->string symbol-name) p)
-                         (display " |" p)
-                         (display (utf8->string unique-string) p)
-                         (display "|}" p)))
-                      (else
-                       (when (not symbol-name)
-                         ($gensym-generate-names! v))
-                       (let* ((symbol-name ($box-ref v 0))
-                              ;; FIXME: This is a wasteful conversion
-                              (name (utf8->string symbol-name)))
-                         (if write?
-                             (write-symbol name p)
-                             (display name p)))))))
+              (cond ((and write? (gensym? v))
+                     ;; Gensym write syntax
+                     (let ((symbol-name (gensym-prefix v))
+                           (unique-string (gensym->unique-string v)))
+                       (display "#{" p)
+                       (display symbol-name p)
+                       (display " |" p)
+                       (display unique-string p)
+                       (display "|}" p)))
+                    (else
+                     (let ((name (symbol->string v)))
+                       (if write?
+                           (write-symbol name p)
+                           (display name p))))))
              ((record-type-descriptor? t)
               (let ((writer (record-writer t)))
                 (writer v p write)))

@@ -50,8 +50,7 @@
     string->utf8 string->utf16 string->utf32
     utf8->string utf16->string utf32->string
 
-    bytevector-address
-    bytevector-hash)
+    bytevector-address)
   (import
     (except (rnrs)
             native-endianness bytevector? make-bytevector bytevector-length
@@ -848,19 +847,4 @@
                      (lp i^ rem^)))))))))))))
 
 (define (bytevector-address bv)
-  (sys:bytevector-address bv))
-
-;; FNV-1 hash
-(define bytevector-hash
-  (case-lambda
-    ((bv)
-     (define offset_basis 2166136261)
-     (bytevector-hash bv offset_basis))
-    ((bv d)
-     (define FNV_prime 16777619)
-     (do ((i 0 (fx+ i 1))
-          (d d
-             (fxand (fxxor (fx* d FNV_prime)
-                           (bytevector-u8-ref bv i))
-                    #xffffffff)))
-         ((fx=? i (bytevector-length bv)) d))))))
+  (sys:bytevector-address bv)))

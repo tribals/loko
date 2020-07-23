@@ -31,7 +31,7 @@
     (except (rnrs) eq? eqv? equal? equal-hash)
     (prefix (rnrs) sys:)
     (rnrs mutable-pairs)
-    (only (loko runtime bytevectors) bytevector-hash)
+    (only (loko runtime utils) bytevector-hash)
     (only (loko runtime arithmetic) int? ratnum? compnum?)
     (only (loko system $primitives) $immsym? $object->fixnum $void?))
 

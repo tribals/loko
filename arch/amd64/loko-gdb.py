@@ -157,7 +157,7 @@ class LokoGensymPrinter(LokoBoxPrinter):
             bv = bytes(int(ch) for _, ch in LokoBytevectorPrinter(prefix).children())
             yield '1', bv.decode('utf-8')
 
-        unique = deref(self.val, 2)
+        unique = deref(self.val, 3)
         yield '2', 'unique'
         if unique == value_false:
             yield '3', unique
@@ -166,7 +166,7 @@ class LokoGensymPrinter(LokoBoxPrinter):
             yield '3', bv.decode('utf-8')
 
         yield '4', 'value'
-        yield '5', deref(self.val, 3)
+        yield '5', deref(self.val, 4)
 
     def display_hint(self):
         return 'map'

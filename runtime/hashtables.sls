@@ -26,7 +26,7 @@
 ;; the current garbage collection counter has changed since last time
 ;; the hashtable was updated it is necessary to rehash the table.
 
-;; Also: make sure to not be resistant to those complexity attacks
+;; Also: make sure to be resistant to those complexity attacks
 ;; http://www.kb.cert.org/vuls/id/903934
 ;; http://www.team5150.com/~andrew/blog/2007/03/breaking_superfasthash.html ?
 ;; http://burtleburtle.net/bob/hash/index.html#lookup ?
@@ -61,6 +61,7 @@
             string-hash string-ci-hash)
     (rnrs mutable-pairs)
     (only (loko runtime equal) eq-hash eqv-hash)
+    (only (loko runtime utils) string-hash*)
     (only (loko system $primitives) $immsym? $object->fixnum $void?)
     (only (loko) record-writer collections))
 
@@ -441,19 +442,7 @@
 ;; symbol-hash would be in (loko runtime symbols).
 
 (define (string-hash s)
-  ;; FNV-1 hash. Assumes a 64-bit machine.
-  (define FNV_prime 16777619)
-  (define offset_basis 2166136261)
-  (do ((i (fx- (string-length s) 1) (fx- i 1))
-       (d offset_basis
-          (do ((b (char->integer (string-ref s i))
-                  (fxarithmetic-shift-right b 8))
-               (d d
-                  (fxand (fxxor (fx* d FNV_prime)
-                                (fxand b #xff))
-                         #xffffffff)))
-              ((eqv? b 0) d))))
-      ((eqv? i -1) d)))
+  (string-hash* s))
 
 (define (string-ci-hash s)
   (string-hash (string-foldcase s)))

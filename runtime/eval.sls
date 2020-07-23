@@ -54,7 +54,7 @@
     (only (loko arch asm) code-generator instruction-analyzer
           target-convention assemble)
     (only (loko runtime symbols) $gensym-generate-names! symbol-value
-          gensym? *unbound-hack*)
+          set-symbol-value! gensym? *unbound-hack*)
     (loko system $primitives))
 
 (define (void)
@@ -212,25 +212,9 @@
                     (lambda (sym)
                       (let ((v (symbol-value sym)))
                         (if (procedure? v) v (list 'quote v)))))
-                   ((eq? name '$set-interaction-env!)
-                    ;; TODO:what was the point of this then?
-                    (lambda (lhs rhs)
-                      (assert (gensym? lhs))
-                      ($box-set! lhs 2 rhs)))
-                   ((eq? name '$global-ref)
-                    ;; TODO: would be less hackish to use symbol-value, maybe
-                    (lambda (lhs)
-                      (assert (gensym? lhs))
-                      (let ((x ($box-ref lhs 2)))
-                        (if (eq? x *unbound-hack*)
-                            ;; FIXME: should use make-undefined-violation
-                            (error 'eval "Unbound variable" lhs)
-                            x))))
-                   ((eq? name '$global-set!)
-                    ;; TODO: would be less hackish to use set-symbol-value!.
-                    (lambda (lhs rhs)
-                      (assert (gensym? lhs))
-                      ($box-set! lhs 2 rhs)))
+                   ((eq? name '$set-interaction-env!) set-symbol-value!)
+                   ((eq? name '$global-ref) symbol-value)
+                   ((eq? name '$global-set!) set-symbol-value!)
                    ((eqv? name '$cons)  ;used by the mutation pass
                     cons)
                    (else

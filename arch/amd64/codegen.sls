@@ -109,21 +109,6 @@
                                  (lp (+ b 1) free)))))))))))
         (values G K V)))))
 
-;; FNV-1 hash
-(define bytevector-hash
-  (case-lambda
-    ((bv)
-     (define offset_basis 2166136261)
-     (bytevector-hash bv offset_basis))
-    ((bv d)
-     (define FNV_prime 16777619)
-     (do ((i 0 (fx+ i 1))
-          (d d
-             (fxand (fxxor (fx* d FNV_prime)
-                           (bytevector-u8-ref bv i))
-                    #xffffffff)))
-         ((fx=? i (bytevector-length bv)) d)))))
-
 ;; Multiply-with-carry (apparently by George Marsagli, says Wikipedia).
 (define compile-time-random-u16
   (let ((w #xc0fec0fe)
