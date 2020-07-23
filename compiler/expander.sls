@@ -1096,6 +1096,7 @@
     (loko-version              ^)       ;Loko version number, SemVer
     (putenv                    ^)
     (collections               ^)       ;Chez compatible
+    (load-program              ^)       ;Chez compatible (one argument)
 
     ;; Procedures that cp0 can emit calls to
     (bitwise-lsr)

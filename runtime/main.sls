@@ -23,6 +23,7 @@
 
 (library (loko runtime main)
   (export
+    load-program
     main)
   (import
     (rnrs (6))
@@ -56,10 +57,11 @@
               (reverse codes)
               (lp (cons datum codes))))))))
 
-(define (run-program fn)
+(define (load-program fn)
   (let* ((top-level (read-code fn))
          (proc (compile-r6rs-top-level top-level)))
-    (proc)))
+    (proc)
+    (if #f #f)))
 
 (define (string-suffix? sfx str)
   (let ((strlen (string-length str))
@@ -89,14 +91,14 @@
        (match rest
          [(fn . rest)
           (init-set! 'command-line (cons fn rest))
-          (run-program fn)]
+          (load-program fn)]
          [()
           (display "Fatal: the Loko scheme-script program expects a filename.\n"
                    (current-error-port))
           (exit 1)])]
       [(exec-name (or "--script" "--program") fn . rest)
        (init-set! 'command-line (cons fn rest))
-       (run-program fn)
+       (load-program fn)
        (flush-output-port (current-output-port))
        (exit 0)]
 
