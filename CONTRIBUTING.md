@@ -4,15 +4,17 @@ No special guidelines out of the ordinary. Nobody will bite you.
 
 ## Submitting code
 
-Before working on something large, please reach out and discuss it
-first.
+If you want to share something smallish that doesn't really belong
+anywhere then you can add it to the `contrib/` directory. Before
+working on something large that you hope to get merged, please reach
+out and discuss it first.
 
 You retain ownership of the code you contribute. The code you
 contribute is assumed to be contributed under the same license as the
 project is already using, as is customary for open source and free
-software projects. Other AGPLv3-compatible licenses are also okay.
+software projects. Other AGPLv3+-compatible licenses are also okay.
 
-When you contribute code, use `git commit --signoff` or add the
+When you contribute code, use `git commit -s` or add the
 `Signed-off-by:` line yourself. This has the same meaning as in the
 Linux project, and refers to
 the
