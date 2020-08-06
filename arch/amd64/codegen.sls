@@ -1982,16 +1982,16 @@
        (emit `(mov rax (mem64+ boot-loader-data)))
        'rax)
 
-      (($procedure-entry)
-       ;; TODO: remove, no longer needed
-       (emit `(mov rax ,(cg (car operand*) 'value env #f))
-             `(mov rax (mem64+ rax ,(fx- (tag 'procedure))))
-             `(sal rax ,(shift 'fixnum)))
-       'rax)
       (($procedure-info)
        (emit `(mov rax ,(cg (car operand*) 'value env #f))
-             `(mov rax (mem64+ rax 8 ,(fx- (tag 'procedure)))))
+             `(mov rax (mem64+ rax ,(fx- 8 (tag 'procedure)))))
        'rax)
+      (($procedure-info-set!)
+       (let* ((proc (reg)) (info (reg)))
+         (emit `(mov ,proc ,(cg (car operand*) 'value env #f)))
+         (emit `(mov ,info ,(cg (cadr operand*) 'value env #f)))
+         (emit `(mov (mem64+ ,proc ,(fx- 8 (tag 'procedure))) ,info))
+         (cg-void ctxt)))
 
       ;; for call/cc
       (($copy-stack)
@@ -2786,7 +2786,8 @@
 
   (define (cg-closure x ctxt env)
     ;; Closures: label, info, free*.
-    ;; Info (box): 'info, length, # free vars, name, source.
+    ;; Info (box): 'info, length, # free vars, name, source,
+    ;; entry-label, end-label.
     (when debug
       (display (if (combinator? x) "A COMBINATOR: " "A CLOSURE: "))
       (write (record->sexpr x)) (newline)
@@ -2804,8 +2805,8 @@
                         ,(immediate 6)
                         ,(immediate (length (closure-free* x)))
                         ,name ,source
-                        (<< ,(proc-label (closure-code x)) ,(shift 'fixnum))
-                        (<< ,(proc-end-label (closure-code x)) ,(shift 'fixnum))))
+                        (<< ,(proc-label c) ,(shift 'fixnum))
+                        (<< ,(proc-end-label c) ,(shift 'fixnum))))
       (cond ((combinator? x)
              ;; There are no free variables, so all the necessary
              ;; information is available at compile time.
@@ -2813,14 +2814,14 @@
              (let ((ret (vector 'closure (const-value (proc-name c)))))
                (emit-data '(%align 16 0))
                (emit-data `(%label ,ret))
-               (emit-data `(%u64 ,(proc-label (closure-code x))
+               (emit-data `(%u64 ,(proc-label c)
                                  (+ ,info ,(tag 'box))))
                `(+ ,ret ,(tag 'procedure))))
             (else
              (unless (eq? ctxt 'fix)
                ;; The overflow check was already done by fix.
                (cg-allocation (closure-size x)))
-             (emit `(mov (mem64+ ,%alloc) ,(proc-label (closure-code x))))
+             (emit `(mov (mem64+ ,%alloc) ,(proc-label c)))
              (emit `(mov (mem64+ ,%alloc 8) (+ ,info ,(tag 'box))))
              ;; Store the free variables.
              (do ((free* (closure-free* x) (cdr free*))

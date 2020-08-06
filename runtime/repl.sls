@@ -17,7 +17,7 @@
 ;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #!r6rs
 
-;; REPL and related stuff.
+;;; REPL and related stuff.
 
 (library (loko runtime repl)
   (export
@@ -30,7 +30,8 @@
     (only (loko system $host) stack-trace)
     (only (psyntax expander) interaction-environment new-interaction-environment)
     (only (psyntax compat) make-parameter parameterize)
-    (only (loko) loko-version))
+    (only (loko) loko-version)
+    (only (loko runtime reader) read-annotated))
 
 (define (banner p)
   (display "Loko Scheme " p)
@@ -65,7 +66,7 @@ certain conditions.\n" p))
               (flush-output-port (current-error-port))
               (display "> ")
               (flush-output-port (current-output-port))
-              (let ((datum (read)))
+              (let ((datum (read-annotated (current-input-port) "<repl>")))
                 (cond ((eof-object? datum)
                        (display "\nEnd of file read.\n")
                        'exit)
@@ -98,7 +99,7 @@ certain conditions.\n" p))
   (call-with-input-file filename
     (lambda (p)
       (let lp ()
-        (let ((datum (read p)))
+        (let ((datum (read-annotated p filename)))
           (unless (eof-object? datum)
             (eval datum (env))
             (lp))))))))

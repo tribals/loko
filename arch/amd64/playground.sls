@@ -329,13 +329,17 @@
          (lp ins*)]
         [() (if #f #f)])))
   (assert (procedure? proc))
-  (print "Disassembly for " proc #\newline)
-  (let ((p (open-bytevector-input-port (copy-code proc))))
-    ;; TODO: might be interesting to use pass-optimize to analyze
-    ;; the code.
-    (let-values (((ins* w) (recover-local-labels (get-instructions p))))
-      (let ((entry (info-label ($procedure-info proc))))
-        (print-code/amd64 ins* w entry)))))
+  (cond
+    ((info-label ($procedure-info proc)) =>
+     (lambda (entry)
+       (print "Disassembly for " proc #\newline)
+       (let ((p (open-bytevector-input-port (copy-code proc))))
+         ;; TODO: might be interesting to use pass-optimize to analyze
+         ;; the code.
+         (let-values (((ins* w) (recover-local-labels (get-instructions p))))
+           (print-code/amd64 ins* w entry)))))
+    (else
+     (print "The procedure " proc " is interpreted\n"))))
 
 (define (stack-trace p)
   ;; This code is currently specific to amd64. This code will work

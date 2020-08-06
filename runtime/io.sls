@@ -1101,7 +1101,7 @@
          (cond
            ((fx<? count wend)
             ;; The data will fit in the buffer, possibly after
-            ;; flashing. Reduces calls to the sink.
+            ;; flushing. Reduces calls to the sink.
             (unless (fx<? count (fx- wend wpos))
               (flush-output-port p))
             (let ((wpos (port-buffer-wpos p)))
@@ -1472,8 +1472,7 @@
                 (display (vector-ref (info-source info) 2) p)))
              (else
               ;; really shouldn't happen
-              (display "#<procedure @ " p)
-              (display ($procedure-entry v) p))))
+              (display "#<procedure>" p))))
      (display ">" p))
     ((port? v)
      ;; [binary|textual]-[input|output|input/output]-port

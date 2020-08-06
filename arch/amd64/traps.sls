@@ -145,6 +145,11 @@
 
 ;; See invoke-error in (loko arch amd64 lib).
 (define (raise-trap category closure rip irritants)
+  (define (info? x) (and ($box? x) (eq? ($box-type x) 'info)))
+  (define (info-name x) ($box-ref x 2))
+  (define (info-source x) ($box-ref x 3))
+  (define (info-label x) ($box-ref x 4))
+  (define (info-end-label x) ($box-ref x 5))
   (define disasm-rip rip)
   (define (copy-inst addr)
     (and (fx<=? (* 2 1024 1024) addr (expt 2 32))
@@ -175,21 +180,27 @@
              (else
               (lp (cons inst window) (fx- i 1)))))))))
   (define (closure->who closure)
-    ;; Returns &who or #f.
+    ;; Returns a condition with zero, one or two &who conditions.
     (and (procedure? closure)
          (let ((info ($procedure-info closure)))
-           (define (info? x) (and ($box? x) (eq? ($box-type x) 'info)))
-           (define (info-name x) ($box-ref x 2))
-           (and (info? info)
-                (symbol? (info-name info))
-                (make-who-condition
-                 (string->symbol (symbol->string (info-name info))))))))
+           (if (not (info? info))
+               (condition)
+               (let ((name (info-name info))
+                     (source (info-source info)))
+                 (condition
+                  (if (symbol? name)
+                      (make-who-condition (string->symbol (symbol->string name)))
+                      (condition))
+                  (if (vector? source)
+                      (make-who-condition
+                       (string-append (vector-ref source 0) ":"
+                                      (number->string (vector-ref source 1)) ":"
+                                      (number->string (vector-ref source 2))))
+                      (condition))))))))
   (define (return c)
     (let ((who (closure->who closure)))
-      (if who
-          (let ((c* (simple-conditions c)))
-            (apply condition (car c*) who (cdr c*)))
-          c)))
+      (let ((c* (simple-conditions c)))
+        (apply condition (car c*) who (cdr c*)))))
   (define (generic type message . irritants)
     (return
      (condition type
@@ -201,8 +212,6 @@
       (('idiv . _) "Division by zero")
       (_ #f)))
   (define (translate-explicit-trap)
-    (define (info-label x) ($box-ref x 4))
-    (define (info-end-label x) ($box-ref x 5))
     ;; An explicitly inserted trap instruction has been found
     ;; (currently UD2, maybe INT1 or INT3 in the future). Look up the
     ;; address of the current closure and find the branch to the trap
@@ -240,8 +249,7 @@
       ((formals)
        (return (condition
                 (make-assertion-violation)
-                (make-message-condition
-                 "This procedure has been called with the wrong number of arguments")
+                (make-message-condition "Expected a different number of arguments")
                 (make-irritants-condition irritants))))
       ((undefined)
        ;; XXX: disassemble could result in an &invalid-opcode

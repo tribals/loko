@@ -295,7 +295,7 @@
 (define (lib-gc-procedure-sizer)
   `((%align 8)
     (%label procedure-sizer string-sizer)
-    ;; info is always outside the GC'd heaps
+    ;; info contains the closure size
     (mov rcx (mem+ rax 8 ,(fx- (tag 'procedure)))) ;get "info"
     (mov rcx (mem+ rcx 16 ,(fx- (tag 'box))))      ;free vars
     (add rcx 16)                        ;label and info field

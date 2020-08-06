@@ -240,6 +240,7 @@ class LokoProcedurePrinter(LokoPrinter):
         # FIXME: This should be returned as a linker symbol
         yield 'entry', hex(self.entry)
         yield 'source', self.source
+        yield 'num-free', self.freevars
         # FIXME: get all free variables
 
 
