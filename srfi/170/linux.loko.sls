@@ -24,6 +24,9 @@ Known non-conformance and extensions:
  * Certain file system operations can block all fibers. This is a
    general issue with Loko on Linux or *BSD and should be fixed.
 
+ * Binary output ports do not have a line buffering mode, so writing
+   #xA does not trigger a flush.
+
 |#
 
 (library (srfi :170 compat)
@@ -57,6 +60,7 @@ Known non-conformance and extensions:
     file-info:gid file-info:rdev file-info:size file-info:blksize file-info:blocks
     file-info:atime file-info:mtime file-info:ctime
     file-info-directory? file-info-fifo? file-info-regular? file-info-symlink?
+    file-info-socket? file-info-device?
 
     directory-files
     make-directory-files-generator
@@ -74,8 +78,6 @@ Known non-conformance and extensions:
     current-directory
     set-current-directory!
     pid
-    parent-pid
-    process-group
     nice
     user-uid
     user-gid
@@ -582,6 +584,12 @@ Known non-conformance and extensions:
 (define (file-info-symlink? file-info)
   (eqv? (fxand (file-info:mode file-info) S_IFMT) S_IFLNK))
 
+(define (file-info-socket? file-info)
+  (eqv? (fxand (file-info:mode file-info) S_IFIFO) S_IFIFO))
+
+(define (file-info-device? file-info)
+  (not (eqv? 0 (fxand (file-info:mode file-info) (fxior S_IFCHR S_IFBLK)))))
+
 (define-optional (open-directory dirname [(dot-files? #f)])
   (let* ((fn (filename->c-string 'open-directory dirname))
          (fd (with-restart
@@ -946,12 +954,6 @@ Known non-conformance and extensions:
 (define (pid)
   (sys_getpid))
 
-(define (parent-pid)
-  (sys_getppid))
-
-(define (process-group)
-  (sys_getpgid 0))
-
 (define-optional (nice [(delta 1)])
   (let ((current (fx- 20 (sys_getpriority PRIO_PROCESS 0))))
     (sys_setpriority PRIO_PROCESS 0 (fx+ current delta))))
@@ -993,7 +995,7 @@ Known non-conformance and extensions:
       (let lp ()
         (let ((line (get-line p)))
           (if (eof-object? line)
-              (error 'user-info "User not found in /etc/passwd" uid/name)
+              #f
               (let ((parts (string-split line #\:)))
                 (if (not (fx=? (length parts) 7))
                     (lp)
@@ -1041,7 +1043,7 @@ Known non-conformance and extensions:
       (let lp ()
         (let ((line (get-line p)))
           (if (eof-object? line)
-              (error 'group-info "Group not found in /etc/group" gid/name)
+              #f
               (let ((parts (string-split line #\:)))
                 (if (not (fx=? (length parts) 4))
                     (lp)

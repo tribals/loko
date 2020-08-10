@@ -35,6 +35,7 @@
     file-info:gid file-info:rdev file-info:size file-info:blksize file-info:blocks
     file-info:atime file-info:mtime file-info:ctime
     file-info-directory? file-info-fifo? file-info-regular? file-info-symlink?
+    file-info-socket? file-info-device?
 
     directory-files
     make-directory-files-generator
@@ -50,8 +51,6 @@
     current-directory
     set-current-directory!
     pid
-    parent-pid
-    process-group
     nice
     user-uid
     user-gid
