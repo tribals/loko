@@ -256,7 +256,7 @@
                (apply F 'eq? operand*)))
          (((? const? lhs) (? not-const? rhs))
           (f (list rhs lhs)))
-         (else #f)))
+         (_ #f)))
       ((fxbit-field)
        (match operand*
          ((n (? const? start) (? const? end))
@@ -280,7 +280,7 @@
                         (F 'fxarithmetic-shift-right
                            (F 'fxand n (C mask))
                            start))))))
-         (else #f)))
+         (_ #f)))
       ((fxbit-set?)
        (match operand*
          ((n (? const? bit))
@@ -294,7 +294,7 @@
                              (F 'fxzero?
                                 (F 'fxand n (C mask)))))))
                   (else #f))))
-         (else #f)))
+         (_ #f)))
       ((fx*)
        (match operand*
          ((a (? const? b))
@@ -303,7 +303,7 @@
             (else #f)))
          (((? const? a) (? not-const? b))
           (f (reverse operand*)))
-         (else #f)))
+         (_ #f)))
       ((fxarithmetic-shift)
        (match operand*
          ((a (? const? b))
@@ -313,7 +313,7 @@
                           (F 'fxarithmetic-shift-left a b)
                           (F 'fxarithmetic-shift-right a (C (- b^))))
                       ctxt env ec sc))))
-         (else #f)))
+         (_ #f)))
       ((fxarithmetic-shift-left)
        (match operand*
          ((a (? const? b))
@@ -321,7 +321,7 @@
             (and (target-fixnum? b^)
                  (< 1 b^ (fx- (target-fixnum-width) 1))
                  (F 'fx* a (C (expt 2 b^))))))
-         (else #f)))
+         (_ #f)))
       ((fxdiv-and-mod)
        ;; XXX: This is just to do constant folding with multiple values
        (match operand*
@@ -335,7 +335,7 @@
                                       (F 'fxdiv a% d)
                                       (F 'fxmod a% d)))
                         ctxt env ec sc)))))
-         (else #f)))
+         (_ #f)))
       ((bitwise-and)
        (match operand*
          [((? ref? a) (? funcall? b))
@@ -350,7 +350,17 @@
                             (F 'bitwise-lsr a))]
                       [else #f])]
                    [else #f])))]
-         [else #f]))
+         [_ #f]))
+      ((list)
+       (match operand*
+         [()
+          (make-const (list) #f)]
+         [_ #f]))
+      ((not)
+       (match operand*
+         [(op)
+          (cp0-not op source ctxt env ec sc)]
+         [_ #f]))
       ;; TODO: bytevector-[su]int-{ref,set!} can sometimes be
       ;; rewritten to better procedures.
       ;; TODO: fxior, remove 0 arguments
@@ -459,7 +469,8 @@
               vector-length vector? bytevector-u8-ref native-endianness
               car cdr cadr vector-ref string-ref list-ref
               fxlength fxdiv fxmod div mod ceiling floor
-              length string-length)))
+              length string-length
+              boolean?)))
 
 (define (result-true? p)
   (memq p '(+ - * / cons list void char->integer integer->char
@@ -485,7 +496,11 @@
                 flinteger? flzero? flpositive? flnegative?
                 flodd? fleven? flfinite? flinfinite? flnan?
                 char<? char<=? char>? char>=? char=?
-                boolean=?)))
+                integer? zero? positive? negative? real? rational?
+                boolean=?
+                $box-header?
+                $box-header-refs?
+                $box-header-type-eq?)))
 
 ;; TODO: here it would be nice if things like (null? (list x ...))
 ;; => #f were known. (vector-length (make-vector x ...)) => x.
@@ -949,7 +964,6 @@
          (make-test expr then else))))
 
 (define (cp0-not expr src ctxt env ec sc)
-  ;; FIXME: what about decrementing the effort counter?
   (cond ((seq? expr)
          ;; (not (begin ... p)) ==> (begin ... (not p))
          (make-sequence (seq-e0 expr)
@@ -963,10 +977,10 @@
          (let* ((conseq (cp0-not (test-then expr) src 'test env ec sc))
                 (altern (cp0-not (test-else expr) src 'test env ec sc)))
            (make-test* (test-expr expr) conseq altern ctxt env ec sc)))
+        ((const? expr)
+         (make-const (not (const-value expr)) #f))
         (else
-         (cp0-call (make-primref 'not)
-                   (list (make-operand expr env #f #f ec 0 #f #f))
-                   src ctxt env ec sc))))
+         (make-funcall (make-primref 'not) (list expr) #f src))))
 
 (define (cp0-bind lhs* rhs* body ctxt env ec sc)
   ;; Turns let into lambda + funcall again.
@@ -1082,22 +1096,6 @@
                                                operand* #f
                                                (funcall-source exp)))
                        ctxt env ec sc))
-
-                 ((and (primref? op)
-                       (eq? (primref-name op) 'not)
-                       (pair? operand*) (null? (cdr operand*)))
-                  (let ((e (cp0 (car operand*) 'test env ec sc)))
-                    (cond ((const? (result-exp e))
-                           ;; TODO: this never comes up, so this is untested :/
-                           (make-sequence e (make-const (not (const-value (result-exp e)))
-                                                        #f)))
-                          (else
-                           (decrement sc 1)
-                           (cp0-not e (funcall-source exp) ctxt env ec sc)))))
-                 ((and (primref? op) (eq? (primref-name op) 'list) (null? operand*))
-                  ;; TODO: do this in a more systematic way
-                  ;; (list) ==> '()
-                  (make-const (list) #f))
                  (else
                   (cp0-call op
                             (map (lambda (opnd)
