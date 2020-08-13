@@ -23,14 +23,15 @@
 (library (psyntax compat)
   (export make-parameter parameterize define-record pretty-print
           gensym void eval-core symbol-value set-symbol-value!
-          file-options-spec read-library-source-file
+          file-options-spec read-library-source-file case-sensitive
           annotation? annotation-expression annotation-stripped
           read-annotated annotation-source annotation-source->condition
           library-version-mismatch-warning
           library-stale-warning
           file-locator-resolution-error
           label-binding set-label-binding! remove-location
-          format)
+          format
+          features)
   (import
     (only (laesare reader)
           make-reader annotation? annotation-expression
@@ -45,7 +46,11 @@
                   format port-id)
             (gensym gensym*)))
 
+(define (features) '())
+
 (define *LABELS* (make-eq-hashtable))
+
+(define case-sensitive (make-parameter #t))
 
 (define (label-binding x)
   (hashtable-ref *LABELS* x #f))

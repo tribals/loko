@@ -824,7 +824,8 @@
                ((lexical core-prim macro macro! global local-macro
                  local-macro! global-macro global-macro!
                  displaced-lexical syntax import export $module
-                 $core-rtd library mutable ctv local-ctv global-ctv)
+                 $core-rtd library mutable ctv local-ctv global-ctv
+                 define-library)
                 (values type (binding-value b) id))
                (else (values 'other #f #f))))))
         ((syntax-pair? e)
@@ -841,7 +842,7 @@
                       global-macro! module library set! let-syntax
                       letrec-syntax import export $core-rtd
                       ctv local-ctv global-ctv stale-when
-                      define-fluid-syntax)
+                      define-fluid-syntax define-library)
                     (values type (binding-value b) id))
                    (else
                     (values 'call #f #f))))
@@ -2953,6 +2954,7 @@
                  ((define-fluid-syntax) "a define-fluid-syntax")
                  ((module)        "a module definition")
                  ((library)       "a library definition")
+                 ((define-library) "a define-library definition")
                  ((import)        "an import declaration")
                  ((export)        "an export declaration")
                  (else            "a non-expression"))
@@ -3336,7 +3338,7 @@
                       m-exp-id* m-exp-lab*)
                     (chi-body* (cdr e*) r mr lex* rhs* mod** kwd*
                                exp* rib mix? sd?)))
-                 ((library)
+                 ((library define-library)
                   (library-expander (stx->datum e))
                   (chi-body* (cdr e*) r mr lex* rhs* mod** kwd* exp*
                              rib mix? sd?))
@@ -3434,7 +3436,7 @@
   ;;; given a library name, like (foo bar (1 2 3)),
   ;;; returns the identifiers and the version of the library
   ;;; as (foo bar) (1 2 3).
-  (define (parse-library-name spec)
+  (define (parse-library-name spec numeric-ok?)
     (define (parse x)
       (syntax-match x ()
         (((v* ...))
@@ -3444,7 +3446,10 @@
                (and (integer? x) (exact? x))))
            v*)
          (values '() (map syntax->datum v*)))
-        ((x . rest) (symbol? (syntax->datum x))
+        ((x . rest)
+         (let ((x^ (syntax->datum x)))
+           (or (symbol? x^)
+               (and numeric-ok? (and (integer? x) (exact? x) (>= x 0)))))
          (let-values (((x* v*) (parse rest)))
            (values (cons (syntax->datum x) x*) v*)))
         (() (values '() '()))
@@ -3453,10 +3458,142 @@
       (when (null? name*) (stx-error spec "empty library name"))
       (values name* ver*)))
 
-  ;;; given a library form, returns the name part, the export
-  ;;; specs, import specs and the body of the library.
+  ;;; given an R7RS library declaration, recursively parse
+  ;;; declarations, returning exports, imports and body.
+  (define (parse-r7-library-decl e library-fn)
+    (define (path-directory filename)
+      ;; Assumes the system uses POSIX-compatible paths (included
+      ;; filenames use /, so they would need to be translated either
+      ;; way).
+      (list->string (reverse (or (memv #\/ (reverse (string->list library-fn))) '()))))
+    (define (parse-include e filename case-fold b*)
+      (let ((filename (syntax->datum filename)))
+        (unless (string? filename)
+          (stx-error e))
+        (let ((dir (if (not library-fn) "" (path-directory library-fn))))
+          (parameterize ((case-sensitive (not case-fold)))
+            (call-with-input-file (string-append dir filename)
+              (lambda (p)
+                (let f ((b* b*))
+                  (let ((x (read-annotated p)))
+                    (if (eof-object? x) b* (f (cons x b*)))))))))))
+    (define (parse-include-for-decls filename exp* imp* body*)
+      (call-with-input-file filename
+        (lambda (p)
+          (let lp* ((exp* '()) (imp* '()) (body* '()))
+            (let ((x (read-annotated p)))
+              (if (eof-object? x)
+                  (values exp* imp* body*)
+                  (let-values (((e* i* b*) (parse-r7-library-decl x library-fn)))
+                    (lp* (append e* exp*) (append i* imp*) (append b* body*)))))))))
+    (define (name-component? x)
+      (let ((x (syntax->datum x)))
+        (or (symbol? x) (and (integer? x) (exact? x) (>= x 0)))))
+    (syntax-match e ()
+      ((export e* ...)
+       (eq? (syntax->datum export) 'export)
+       (let ((e* (map (lambda (e)
+                        (syntax-match e ()
+                          ((rename from to)
+                           (eq? (syntax->datum rename) 'rename)
+                           `(rename (,from , to)))
+                          (name name)))
+                      e*)))
+         (values e* '() '())))
+      ((import i* ...)
+       (eq? (syntax->datum import) 'import)
+       (letrec ((cvt (lambda (e)
+                       (syntax-match e ()
+                         ((modifier set x* ...)
+                          (memq (syntax->datum modifier) '(only except prefix rename))
+                          `(,modifier ,(cvt set) ,@x*))
+                         ((srfi number x* ...)
+                          (and (eq? (syntax->datum srfi) 'srfi)
+                               (integer? (syntax->datum number))
+                               (name-component? (syntax->datum number)))
+                          (let ((srfi-number (number->string (syntax->datum number))))
+                            ;; Rewrite to the SRFI 97-compatible name.
+                            `(srfi ,(string->symbol (string-append ":" srfi-number)) . ,x*)))
+                         ((library/for x* ...)
+                          (memq (syntax->datum library/for) '(for library))
+                          `(library ,e))
+                         (name name)))))
+         (let ((i* (map cvt i*)))
+           (values '() i* '()))))
+      ((begin b* ...)
+       (eq? (syntax->datum begin) 'begin)
+       (values '() '() b*))
+      ((include filename* ...)
+       (memq (syntax->datum include) '(include include-ci))
+       (let ((case-fold (eq? (syntax->datum include) 'include-ci)))
+         (let lp ((filename* filename*) (b* '()))
+           (if (null? filename*)
+               (values '() '() (reverse b*))
+               (let ((b* (parse-include e (car filename*) case-fold b*)))
+                 (lp (cdr filename*) b*))))))
+      ((include-library-declarations filename* ...)
+       (eq? (syntax->datum include-library-declarations)
+            'include-library-declarations)
+       (let lp ((filename* filename*) (exp* '()) (imp* '()) (body* '()))
+         (if (null? filename*)
+             (values (reverse exp*) (reverse imp*) (reverse body*))
+             (let ((filename (syntax->datum (car filename*))))
+               (unless (string? filename)
+                 (stx-error e))
+               (let-values (((exp* imp* body*)
+                             (parse-include-for-decls filename exp* imp* body*)))
+                 (lp (cdr filename*) exp* imp* body*))))))
+      ((cond-expand (req* decl** ...) ...)
+       (eq? (syntax->datum 'cond-expand) 'cond-expand)
+       (let ((feature-list (features)))
+         (letrec ((ev (lambda (req)
+                        (syntax-match req ()
+                          [feature
+                           (symbol? (syntax->datum feature))
+                           (memq feature feature-list)]
+                          [(library (name* ...))
+                           (and (eq? (syntax->datum library) 'library)
+                                (for-all name-component? name*))
+                           (and (or (library-exists? name*)
+                                    ((file-locator) name*))
+                                #t)]
+                          [(and req* ...)
+                           (eq? (syntax->datum and) 'and)
+                           (for-all ev req*)]
+                          [(or req* ...)
+                           (eq? (syntax->datum or) 'or)
+                           (exists ev req*)]
+                          [(not_ req)
+                           (eq? (syntax->datum not_) 'not)
+                           (not (ev req))]))))
+           (let lp ((req* req*) (decl** decl**))
+             (if (null? req*)
+                 ;;; the correct behavior is not specified, but erroring out
+                 ;;; seems more expressive than ignoring the error
+                 (stx-error e "no cond-expand clause is satisfied")
+                 (let ((req (syntax->datum (car req*))))
+                   (cond ((eq? req 'else)
+                          (if (null? (cdr req*))
+                              (parse-r7-library-declarations (car decl**) library-fn)
+                              (stx-error e "misplaced else clause")))
+                         ((ev req)
+                          (parse-r7-library-declarations (car decl**) library-fn))
+                         (else
+                          (lp (cdr req*) (cdr decl**))))))))))
+      (_ (stx-error e "malformed library declaration"))))
+
+  ;;; parse a list of r7rs library declarations
+  (define (parse-r7-library-declarations decl* library-fn)
+    (let lp ((decl* decl*) (exp* '()) (imp* '()) (body* '()))
+      (if (null? decl*)
+          (values exp* imp* body*)
+          (let-values ([(e* i* b*) (parse-r7-library-decl (car decl*) library-fn)])
+            (lp (cdr decl*) (append e* exp*) (append i* imp*) (append b* body*))))))
+
+  ;;; given a library or define-library form, returns the name part,
+  ;;; the export specs, import specs and the body of the library.
   (define parse-library
-    (lambda (e)
+    (lambda (e filename)
       (syntax-match e ()
         ((library (name* ...)
             (export exp* ...)
@@ -3465,7 +3602,12 @@
          (and (eq? (syntax->datum export) 'export)
               (eq? (syntax->datum import) 'import)
               (eq? (syntax->datum library) 'library))
-         (values name* exp* imp* b*))
+         (values name* exp* imp* b* #f))
+        ((define-library (name* ...)
+           decl* ...)
+         (and (eq? (syntax->datum define-library) 'define-library))
+         (let-values (((exp* imp* body*) (parse-r7-library-declarations decl* filename)))
+           (values name* exp* imp* body* #t)))
         (_ (stx-error e "malformed library")))))
 
   ;;; given a list of import-specs, return a subst and the list of
@@ -3584,7 +3726,7 @@
         (syntax-match x ()
           (((version-spec* ...))
            (values '() (version-pred version-spec*)))
-          ((x . x*) (idsyn? x)
+          ((x . x*) (or (idsyn? x) (subversion? x))
            (let-values (((name pred) (f x*)))
              (values (cons (syntax->datum x) name) pred)))
           (() (values '() (lambda (x) #t)))
@@ -3834,10 +3976,11 @@
 
   (define core-library-expander
     (case-lambda
-      ((e) (core-library-expander e (lambda (x) values)))
-      ((e verify-name)
-       (let-values (((name* exp* imp* b*) (parse-library e)))
-         (let-values (((name ver) (parse-library-name name*)))
+      ((e) (core-library-expander e #f (lambda (x) values)))
+      ((e filename) (core-library-expander e filename (lambda (x) values)))
+      ((e filename verify-name)
+       (let-values (((name* exp* imp* b* numeric-ok?) (parse-library e filename)))
+         (let-values (((name ver) (parse-library-name name* numeric-ok?)))
            (verify-name name)
            (let ([c (make-stale-collector)])
            (let-values (((imp* invoke-req* visit-req* invoke-code
@@ -4013,7 +4156,7 @@
        (let-values (((name ver imp* inv* vis*
                       invoke-code macro* export-subst export-env
                       guard-code guard-req*)
-                     (core-library-expander x verify-name)))
+                     (core-library-expander x filename verify-name)))
          (let ((id (gensym))
                (name name)
                (ver ver)

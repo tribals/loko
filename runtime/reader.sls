@@ -23,6 +23,7 @@
   (export
     read get-datum
 
+    case-sensitive
     read-annotated
     annotation? annotation-expression annotation-stripped
     annotation-source annotation-source->condition)
@@ -30,12 +31,18 @@
     (except (rnrs) read get-datum)
     (only (loko runtime io) port-reader port-reader-set! port-id)
     (except (laesare reader) read-annotated)
-    (prefix (only (laesare reader) read-annotated) laesare:))
+    (prefix (only (laesare reader) read-annotated) laesare:)
+    (loko runtime parameters))
+
+(define case-sensitive
+  (make-parameter #t))
 
 (define (get-port-reader p fn)
   (cond ((port-reader p))
         (else
          (let ((reader (make-reader p (or fn (port-id p)))))
+           (when (not (case-sensitive))
+             (reader-fold-case?-set! reader #t))
            (port-reader-set! p reader)
            reader))))
 

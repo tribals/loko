@@ -40,7 +40,9 @@
 
     init
     init-set!
-    install-vfs make-vfs)
+    install-vfs make-vfs
+
+    features)
   (import
     (except (rnrs) command-line exit
             file-exists? delete-file
@@ -267,4 +269,11 @@
               ((open-file) (lp (cddr op*) delete-file file-exists? proc set-file-mode))
               ((set-file-mode) (lp (cddr op*) delete-file file-exists? open-file proc))
               (else (lp (cddr op*) delete-file file-exists?
-                        open-file set-file-mode)))))))))
+                        open-file set-file-mode))))))))
+
+;; TODO: SRFI-138
+(define (features)
+  '(r6rs
+    syntax-case r7rs exact-closed exact-complex ieee-float full-unicode ratios
+    loko
+    x86-64 little-endian)))

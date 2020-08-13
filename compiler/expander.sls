@@ -70,6 +70,7 @@
     (define-syntax       (define-syntax))
     (module              (module))
     (library             (library))
+    (define-library      (define-library))
     (begin               (begin))
     (import              (import))
     (set!                (set!))
@@ -1067,6 +1068,7 @@
 
     ;;; Loko
     (library                   ^)
+    (define-library            ^)
     (export                    ^)
     (import                    ^)
     (include                   ^)
@@ -1097,6 +1099,8 @@
     (putenv                    ^)
     (collections               ^)       ;Chez compatible
     (load-program              ^)       ;Chez compatible (one argument)
+    (case-sensitive            ^)       ;almost Chez compatible (should be fixed)
+    (features                  ^)       ;for R7RS
 
     ;; Procedures that cp0 can emit calls to
     (bitwise-lsr)

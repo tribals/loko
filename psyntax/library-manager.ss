@@ -138,7 +138,7 @@
         (for-each
          (lambda (x)
            (write-char #\/ p)
-           (let ([name (symbol->string x)])
+           (let ([name (if (symbol? x) (symbol->string x) (number->string x))])
              (for-each
               (lambda (n)
                 (let ([c (integer->char n)])

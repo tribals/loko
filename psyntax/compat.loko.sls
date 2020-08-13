@@ -21,20 +21,21 @@
 (library (psyntax compat)
   (export make-parameter parameterize define-record pretty-print
           gensym void eval-core symbol-value set-symbol-value!
-          file-options-spec read-library-source-file
+          file-options-spec read-library-source-file case-sensitive
           annotation? annotation-expression annotation-stripped
           read-annotated annotation-source annotation-source->condition
           library-version-mismatch-warning
           library-stale-warning
           file-locator-resolution-error
-          label-binding set-label-binding! remove-location)
+          label-binding set-label-binding! remove-location
+          features)
   (import
     (only (loko runtime reader)
           read-annotated annotation? annotation-expression
           annotation-stripped annotation-source
           annotation-source->condition)
     (loko runtime utils)
-    (only (loko) make-parameter parameterize record-writer)
+    (only (loko) make-parameter parameterize record-writer case-sensitive features)
     (rnrs)
     (only (psyntax system $bootstrap)
           gensym void eval-core symbol-value set-symbol-value!
