@@ -28,7 +28,7 @@
   (import
     (rnrs (6))
     (rnrs mutable-strings (6))
-    (only (loko) compile-program)
+    (only (loko) compile-program print-dialects)
     (only (loko compiler cp0) cp0-size-limit cp0-effort-limit)
     (loko config)
     (only (loko runtime init) init-set! set-file-mode)
@@ -132,7 +132,9 @@
        (repl)
        (flush-output-port (current-output-port))
        ;; All polite Schemes say good bye
-       (display "Sabbaṁ pahāya gamanīyaṁ.\n")
+       (display (if (memq 'r7rs (print-dialects))
+                    "Yaṅ-kiñci samudaya-dhammaṁ sabban-taṁ nirodha-dhammanti.\n"
+                    "Sabbaṁ pahāya gamanīyaṁ.\n"))
        (exit 0)]
       [args
        (display "Fatal: unrecognized Loko command line:\n" (current-error-port))

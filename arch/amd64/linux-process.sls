@@ -177,6 +177,15 @@
     (fx+ (fx* seconds 1000)
          (fxdiv nanoseconds #e1e+6))))
 
+(define (linux-current-second)
+  (let* ((x (make-bytevector sizeof-timespec))
+         (_ (sys_clock_gettime CLOCK_TAI (bytevector-address x)))
+         (seconds (bytevector-u64-native-ref x offsetof-timespec-tv_sec))
+         (nanoseconds (bytevector-u64-native-ref x offsetof-timespec-tv_nsec)))
+    ;; FIXME: Once IEEE doubles are implemented, this should be inexact
+    (+ seconds
+       (/ nanoseconds #e1e+9))))
+
 (define (linux-listen-signals)
   (define NULL 0)
   (let ((fd (let ((buf (make-bytevector sizeof-sigset_t 0))
@@ -243,10 +252,12 @@
   (time-init-set! 'current-time (lambda () (posix-clock_gettime CLOCK_REALTIME)))
   (time-init-set! 'current-time-resolution (lambda () (posix-clock_getres CLOCK_REALTIME)))
   (time-init-set! 'current-ticks linux-current-ticks)
+  (time-init-set! 'current-second linux-current-second)
   (spawn-fiber linux-listen-signals))
 
 (define (linux-process-init)
   (init-set! 'exit process-exit)
+  (init-set! 'emergency-exit process-exit)
   (init-set! 'command-line (get-command-line))
   (init-set! 'environment-variables (get-environment))
   (init-set! 'machine-type '#(amd64 linux))

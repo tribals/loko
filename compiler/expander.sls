@@ -1101,6 +1101,12 @@
     (load-program              ^)       ;Chez compatible (one argument)
     (case-sensitive            ^)       ;almost Chez compatible (should be fixed)
     (features                  ^)       ;for R7RS
+    (emergency-exit            ^)       ;for R7RS
+    (input-port-open?          ^)       ;for R7RS
+    (output-port-open?         ^)       ;for R7RS
+    (write-shared              ^)       ;for R7RS
+    (write-simple              ^)       ;for R7RS
+    (print-dialects            ^)
 
     ;; Procedures that cp0 can emit calls to
     (bitwise-lsr)
@@ -1119,6 +1125,7 @@
     (time-nanosecond          time)
     (time-resolution          time)
     (current-ticks            time)
+    (current-second           time)
 
     ;; The (loko system unsafe) library
     (get-i/o-u8    lsu) (get-i/o-u16    lsu) (get-i/o-u32    lsu)

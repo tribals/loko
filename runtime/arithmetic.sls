@@ -1548,8 +1548,10 @@
                (fl- a b))
               ((fixnum? b)
                (fl- a (fixnum->flonum b)))
-              ((or (int? b) (ratnum? b) (rcompnum? b) (pcompnum? b))
+              ((or (int? b) (ratnum? b))
                (fl- a (inexact b)))
+              ((or (rcompnum? b) (pcompnum? b))
+               (- (make-rectangular a 0.0) b))
               (else (err a b))))
        ((ratnum? a)
         (cond ((rcompnum? b) (sys:+ a (- b)))
@@ -1912,7 +1914,7 @@
         ((fixnum? x) x)
         ((int? x) x)
         ((flonum? x)
-         (numerator (exact x)))
+         (inexact (numerator (exact x))))
         ((real? x)
          (error 'numerator "TODO" x))
         (else
@@ -2116,15 +2118,25 @@
       (/ (sin z) (cos z))))
 
 (define (asin z)
-  (if (flonum? z)
-      (flasin z)
-      (* -i (log (+ (* +i z)
-                    (sqrt (- 1 (expt z 2))))))))
+  (cond
+    ((eqv? z 0) 0)
+    ((and (flonum? z) (fl<=? -1.0 z 1.0))
+     (flasin z))
+    ((eqv? z -1) (- pi/2))
+    ((eqv? z 1) pi/2)
+    ((and (real? z) (< -1 z 1))
+     (atan (/ z (sqrt (- 1 (expt z 2))))))
+    (else
+     (* -i (log (+ (* +i z)
+                   (sqrt (- 1 (expt z 2)))))))))
 
 (define (acos z)
-  (if (flonum? z)
-      (flacos z)
-      (- pi/2 (asin z))))
+  (cond
+    ((eqv? z 1) 0)
+    ((and (flonum? z) (fl<=? -1.0 z 1.0))
+     (flacos z))
+    (else
+     (- pi/2 (asin z)))))
 
 (define atan
   (case-lambda

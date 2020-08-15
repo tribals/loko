@@ -243,6 +243,7 @@
 
 (define (netbsd-process-init)
   (init-set! 'exit process-exit)
+  (init-set! 'emergency-exit process-exit)
   (init-set! 'command-line (get-command-line))
   (init-set! 'environment-variables (get-environment))
   (init-set! 'machine-type '#(amd64 netbsd))

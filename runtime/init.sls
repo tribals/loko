@@ -27,6 +27,7 @@
     get-environment-variables get-environment-variable
     putenv
     exit
+    emergency-exit
     file-exists? delete-file
     open-file-input-port
     open-file-output-port
@@ -98,6 +99,18 @@
      ;; FIXME: run winders, in all fibers...
      (*exit* status))))
 
+(define *emergency-exit*
+  (lambda status
+    (apply error 'emergency-exit
+           "No emergency-exit procedure has been installed" status)))
+
+(define emergency-exit
+  (case-lambda
+    (()
+     (*emergency-exit* #t))
+    ((status)
+     (*emergency-exit* status))))
+
 (define *open-i/o-poller*
   (lambda x
     (apply error 'open-i/o-poller
@@ -127,6 +140,7 @@
     ((command-line) (set! *command-line* value))
     ((environment-variables) (set! *environment-variables* value))
     ((exit) (set! *exit* value))
+    ((emergency-exit) (set! *emergency-exit* value))
     ((init) (set! *init* value))
     ((machine-type) (set! *machine-type* value))
     ((open-i/o-poller) (set! *open-i/o-poller* value))

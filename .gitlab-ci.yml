@@ -42,7 +42,7 @@ build_linux:
     paths:
       - loko
 
-# Self-compilation for NetBSD/amd64
+# Self-cross-compilation for NetBSD/amd64
 build_netbsd:
   stage: build
   before_script:
@@ -76,6 +76,7 @@ test:
     - (cd tests/r6rs; akku install; .akku/env ../../loko -feval --compile run-via-eval.sps --output run-via-eval.bin)
     - tests/r6rs/run-via-eval.bin
     - .akku/env ./loko --program tests/test-unicode.sps
+    - ".akku/env ./loko --script tests/r7rs/r7rs-tests.scm || true"
 
 build_samples:
   stage: test

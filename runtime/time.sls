@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -26,6 +26,7 @@
   (export
     cumulative-process-time
     current-time
+    current-second
     time?
     make-time
     time-second
@@ -52,6 +53,12 @@
   (let-values ([(s ns) (*current-time*)])
     (make-time s ns *current-time-resolution*)))
 
+(define *current-second*
+  (lambda () (error 'current-second
+                    "No current-second procedure installed")))
+(define (current-second)
+  (*current-second*))
+
 (define *current-ticks*
   (lambda () (error 'current-ticks
                     "No current-ticks procedure installed")))
@@ -75,6 +82,7 @@
              (set! *cumulative-process-time-resolution* res)))))
     ((cumulative-process-time) (set! *cumulative-process-time* value))
     ((current-time) (set! *current-time* value))
+    ((current-second) (set! *current-second* value))
     ((current-ticks) (set! *current-ticks* value))
     ((nanosleep) (set! *nanosleep* value))
     (else

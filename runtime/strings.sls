@@ -121,7 +121,7 @@
     ((x1 x2 . x*)
      (let lp ((x x2) (x* x*) (ret (string>? x1 x2)))
        (if (null? x*)
-           #f
+           ret
            (lp (car x*) (cdr x*) (and (string>? x (car x*)) ret)))))))
 
 (define string>=?

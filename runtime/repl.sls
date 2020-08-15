@@ -92,14 +92,17 @@ certain conditions.\n" p))
         ((restart) (lp))
         (else #f)))))
 
-;; FIXME: This is really a bad implementation
-(define (load filename)
-  (unless (env)
-    (error 'load "Load can only be called from a repl" filename))
-  (call-with-input-file filename
-    (lambda (p)
-      (let lp ()
-        (let ((datum (read-annotated p filename)))
-          (unless (eof-object? datum)
-            (eval datum (env))
-            (lp))))))))
+(define load
+  (case-lambda
+    ((filename)
+     (unless (env)
+       (error 'load "Load can only be called from a repl" filename))
+     (load filename (env)))
+    ((filename environ)
+     (call-with-input-file filename
+       (lambda (p)
+         (let lp ()
+           (let ((datum (read-annotated p filename)))
+             (unless (eof-object? datum)
+               (eval datum environ)
+               (lp))))))))))

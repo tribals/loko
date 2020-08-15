@@ -79,7 +79,11 @@
     port-reader-set!
     port-id
     add-fdes-finalizer!
-    call-fd-finalizer)
+    call-fd-finalizer
+    input-port-open? output-port-open?
+    write-shared
+    write-simple
+    print-dialects)
   (import
     (except (rnrs)
             buffer-mode? latin-1-codec utf-8-codec utf-16-codec
@@ -122,6 +126,7 @@
     (only (loko runtime symbols) $gensym-generate-names!)
     (only (loko runtime records) record-writer)
     (only (loko system fibers) make-cvar signal-cvar! wait)
+    (only (loko) make-parameter)
     (loko system $primitives)
     (loko compiler compat))
 
@@ -205,6 +210,12 @@
               (for-each (lambda (finalizer)
                           (finalizer fd))
                         finalizer*)))))
+
+(define print-dialects
+  (make-parameter '()
+                  (lambda (new)
+                    (assert (for-all symbol? new))
+                    new)))
 
 ;;; Port data type
 
@@ -1348,7 +1359,9 @@
            (else
             (put-char p v))))
     ((bytevector? v)
-     (display "#vu8(" p)
+     (if (memq 'r7rs (print-dialects))
+         (display "#u8(" p)
+         (display "#vu8(" p))
      (let ((len (bytevector-length v)))
        (unless (eqv? len 0)
          (display (bytevector-u8-ref v 0) p)
@@ -1542,6 +1555,22 @@
      (write v (current-output-port)))
     ((v p)
      (let ((counter -1)
+           (shared (find-cycles v)))
+       (if (eqv? 0 (hashtable-size shared))
+           (display* v p #t)
+           (letrec ((increment!
+                     (lambda ()
+                       (set! counter (fx+ counter 1))
+                       counter)))
+             ;; Cycles were detected.
+             (write/c v p shared increment!)))))))
+
+(define write-shared
+  (case-lambda
+    ((v)
+     (write-shared v (current-output-port)))
+    ((v p)
+     (let ((counter -1)
            (shared (find-shared v)))
        (if (eqv? 0 (hashtable-size shared))
            (display* v p #t)
@@ -1551,6 +1580,13 @@
                        counter)))
              ;; Cycles were detected.
              (write/c v p shared increment!)))))))
+
+(define write-simple
+  (case-lambda
+    ((v)
+     (write-simple v (current-output-port)))
+    ((v p)
+     (display* v p #t))))
 
 ;; Print with cycles in pairs, vectors and records.
 (define (write/c v p shared increment!)
@@ -1633,12 +1669,12 @@
   (define (read! _buf _start _count) 0)
   (make-custom-textual-input/output-port "*null*" read! write! #f #f #f))
 
-;; Build a hashtable that maps objects to 'must-assign if they
-;; appear more than once in the structure.
-(define (find-shared v)
+;; Build a hashtable that maps objects to 'must-assign if they appear
+;; inside themselves.
+(define (find-cycles v)
   (define dummy (open-textual-null-port))
   (let ((s (make-eq-hashtable)))
-    (let lp ((v v))
+    (let f ((v v))
       (when (or (pair? v) (vector? v) (record? v))
         (cond ((hashtable-ref s v #f) =>
                (lambda (id)
@@ -1646,20 +1682,51 @@
                    (hashtable-set! s v 'must-assign))))
               ((pair? v)
                (hashtable-set! s v 'unassigned)
-               (lp (car v))
-               (lp (cdr v)))
+               (f (car v))
+               (f (cdr v)))
               ((vector? v)
                (when (fxpositive? (vector-length v))
                  (hashtable-set! s v 'unassigned)
-                 (vector-for-each lp v)))
+                 (vector-for-each f v)))
               ((record? v)
                (hashtable-set! s v 'unassigned)
                (let* ((t ($box-type v))
                       (writer (record-writer t)))
-                 (writer v dummy (lambda (v _) (lp v))))))
+                 (writer v dummy (lambda (v _) (f v))))))
         (when (eq? (hashtable-ref s v #f) 'unassigned)
           ;; The object does not contain a reference to itself.
           (hashtable-set! s v #f))))
+    s))
+
+;; Build a hashtable that maps (some) objects to 'must-assign if they
+;; appear more than once in the structure.
+(define (find-shared v)
+  (define dummy (open-textual-null-port))
+  (let ((s (make-eq-hashtable)))
+    (let f ((v v))
+      (when (or (pair? v)
+                (and (vector? v) (not (eqv? 0 (vector-length v))))
+                (record? v)
+                (and (string? v) (not (eqv? 0 (string-length v)))))
+        (cond ((hashtable-ref s v #f) =>
+               (lambda (id)
+                 (when (eq? id 'unassigned)
+                   (hashtable-set! s v 'must-assign))))
+              ((pair? v)
+               (hashtable-set! s v 'unassigned)
+               (f (car v))
+               (f (cdr v)))
+              ((vector? v)
+               (when (fxpositive? (vector-length v))
+                 (hashtable-set! s v 'unassigned)
+                 (vector-for-each f v)))
+              ((record? v)
+               (hashtable-set! s v 'unassigned)
+               (let* ((t ($box-type v))
+                      (writer (record-writer t)))
+                 (writer v dummy (lambda (v _) (f v)))))
+              ((string? v)
+               (hashtable-set! s v 'unassigned)))))
     s))
 
 ;;; File system
