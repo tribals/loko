@@ -233,10 +233,6 @@
     ($x86        (loko system $x86)                    #f    #t)
     ($host       (loko system $host)                   #f    #t)
 
-    ;; Hack for self-compiling a bit faster
-    (compiler    (loko compiler main)                  #t    #f)
-    (cp0         (loko compiler cp0)                   #t    #f)
-
     ))
 
 ;;; required? flag means that said library is required for
@@ -1083,8 +1079,8 @@
     (time                      ^)
     (time-it                   ^)
     (time-it*                  ^)
-    (cp0-size-limit            ^ cp0)
-    (cp0-effort-limit          ^ cp0)
+    (cp0-size-limit            ^)
+    (cp0-effort-limit          ^)
     (expand                    ^)
     (expand/optimize           ^)
     (disassemble               ^)
@@ -1250,10 +1246,6 @@
     ($syscall/carry!          $p)     ;FIXME: should use multiple values instead
     ($disable-interrupts      $p)
     ($enable-interrupts       $p)
-
-    ;; Hack for speeding up self-compilation
-    (compiler-passes     compiler)
-    (assemble-text-file  compiler)
 
     ))
 
