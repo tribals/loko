@@ -15,7 +15,7 @@
 
 @copying
 This manual is for Loko Scheme @value{VERSION}, an
-optimizing R6RS Scheme compiler.
+optimizing Scheme compiler.
 
 Copyright @copyright{} 2019-2020 G@"oran Weinholt
 

@@ -1,6 +1,6 @@
 @c -*-texinfo-*-
 @c Loko Scheme Developer's Manual.
-@c Copyright © 2019 Göran Weinholt
+@c Copyright © 2019, 2020 Göran Weinholt
 @c See loko.texi for the license.
 
 @section Loko Scheme website
@@ -29,7 +29,7 @@ There is also a community-wide Scheme Wiki at
 
 In my opinion it would be better for the Scheme community if it was
 not as fragmented as it is. For that reason there will not be any
-Loko-specific mailing lists.
+Loko-specific mailing lists (until there are).
 
 @section Issue tracker
 
@@ -51,6 +51,6 @@ with R6RS implementations.
 
 @item
 @url{http://snow-fort.org/, Snow} -- an R7RS package manager. These
-packages are also included in Akku's repository.
+packages (or snowballs) are also included in Akku's repository.
 
 @end itemize

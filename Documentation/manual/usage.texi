@@ -5,6 +5,8 @@
 @node Building
 @section Building Loko
 
+(If you are using Arch Linux then Loko should be available in AUR).
+
 Download a release tarball from @url{https://scheme.fail} or clone the
 git repository: @code{git clone https://scheme.fail/git/loko.git/}.
 Release tarballs, git commits and tags are signed with the OpenPGP key
@@ -66,9 +68,11 @@ rlwrap when running Loko: @code{rlwrap loko}. The rlwrap program adds
 readline on top of any program, providing line editing and history.
 
 Loko uses the environment variable @env{LOKO_LIBRARY_PATH} to find
-libraries. This is a colon-separated list of directories. It uses the
-file extensions @code{.loko.sls} and @code{.sls}. This is
-automatically handled by the package manager Akku.
+libraries. This is a colon-separated list of directories. If you're
+using the package manager Akku then this variable is set when you
+active your project environment. The default list of file extensions
+are @code{.loko.sls}, @code{.sls} and @code{.sld}. They can be changed
+by setting @env{LOKO_LIBRARY_FILE_EXTENSIONS}.
 
 R6RS top-level programs can be run from the command line with
 @code{loko --program program.sps}.
@@ -210,7 +214,7 @@ Loko can be run in a Docker container. There is sometimes no need to
 provide any other files in the container; Loko Scheme is
 self-sufficient.
 
-These Docker images are already available:
+These Docker images are provided:
 
 @itemize
 @item

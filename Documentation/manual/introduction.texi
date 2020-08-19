@@ -1,6 +1,6 @@
 @c -*-texinfo-*-
 @c Loko Scheme Developer's Manual.
-@c Copyright © 2019 Göran Weinholt
+@c Copyright © 2019, 2020 Göran Weinholt
 @c See loko.texi for the license.
 
 @node Introduction
@@ -13,8 +13,9 @@
 Scheme has many implementations. Every known way to implement a
 programming language has probably been tried with Scheme. There are
 Scheme implementations for basically all operating systems and all
-types of machines. Some even say there are more implementations than
-applications. And Loko Scheme is one of those implementations.
+types of machines. There have even been Scheme CPUs. Some say there
+are more implementations than applications. And Loko Scheme is one of
+those implementations.
 
 Every Scheme implementation has something that makes it unique. This
 is what is peculiar about Loko:
@@ -31,9 +32,10 @@ language implementation.
 Loko Scheme's runtime is concurrent throughout.
 
 @item
-Loko Scheme is incompatible with C and does not use any libc.
+Loko Scheme is incompatible with C and does not use it, not even
+as a bottom layer.
 @end itemize
 
 Due to some of the above, Loko is not suitable for every use case.
 There are plenty of other Scheme implementations available if Loko
-can't work for your application.
+cannot work for your application.

@@ -12,8 +12,15 @@ versions. Unofficial versions of
 @url{https://weinholt.se/scheme/r6rs/, R6RS updated with errata} are
 also available online.
 
+The standard @url{http://r7rs.org, R7RS-small} libraries are provided
+as well. They are not available by default in the REPL and need to be
+imported with e.g.@: @code{(import (scheme base))}.
+
 @node SRFI implementations
 @subsection SRFI implementations
+
+See the package @url{https://akkuscm.org/packages/chez-srfi/,
+chez-srfi} for many SRFIs that work with Loko.
 
 These following SRFIs are provided with Loko.
 
@@ -46,9 +53,6 @@ This is up to date with draft #3.
 Documented at @url{https://srfi.schemers.org/srfi-198/srfi-198.html}.
 
 @end itemize
-
-See the package @url{https://akkuscm.org/packages/chez-srfi/,
-chez-srfi} for many other SRFIs that work with Loko.
 
 The package @url{https://akkuscm.org/packages/loko-srfi/, loko-srfi}
 also provides SRFIs. This package is for SRFIs that create too much
