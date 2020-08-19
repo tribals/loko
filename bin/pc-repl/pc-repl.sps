@@ -18,6 +18,7 @@
 
   (only (loko system $primitives) $void?)
   (only (loko runtime repl) banner)
+  (only (loko system r7rs) current-output-port* current-error-port*)
 
   (only (psyntax expander) interaction-environment new-interaction-environment)
 
@@ -381,8 +382,8 @@
           (call-with-values
             ;; TODO: should redirect input to console and use parameters
             (lambda ()
-              (current-output-port (make-console-output-port Default))
-              (current-error-port (make-console-output-port LightRed))
+              (current-output-port* (make-console-output-port Default))
+              (current-error-port* (make-console-output-port LightRed))
               (let-values ((v* (eval datum (env))))
                 (flush-output-port (current-output-port))
                 (flush-output-port (current-error-port))
