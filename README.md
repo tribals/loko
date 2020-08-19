@@ -1,24 +1,27 @@
 # Loko Scheme
 
-Loko Scheme is an implementation of the algorithmic language R6RS
-Scheme. It runs on Linux/amd64, NetBSD/amd64 and on bare amd64
-hardware.
+Loko Scheme is an implementation of the algorithmic language Scheme.
+It runs on Linux/amd64, NetBSD/amd64 and on bare amd64 hardware.
+Both the R6RS and the R7RS standards are supported.
 
 Loko Scheme is intended to be a platform for application and operating
-system development. It is written purely in Scheme and some assembler.
+system development. It is written purely in Scheme and some assembler
+(i.e. no C code at the bottom).
 
 ## Current status
 
-It works surprisingly well, failing just a single test from Racket's
-R6RS test suite.
+Loko fails just a single test from Racket's R6RS test suite. A handful
+of tests from Chibi's R7RS test suite fail, mostly having to do with
+floating point. R7RS support is newer and is more likely to be lacking
+some feature.
 
-It also uses a reader that supports R7RS lexical syntax, but R7RS
-support is for now only indirectly via Akku's translator.
+Memory management is limited. Processes can use at most 1 GB of RAM
+(half of which is usable). The limit can be increased, but the memory
+manager needs some arbitrary limit.
 
-Memory management is limited. Processes can use at most 1 GB of RAM.
-
-The packages in [Akku](https://akkuscm.org) should be working, but
-Loko is still very new and needs to be battle tested.
+The packages in [Akku](https://akkuscm.org) work for the most part,
+but Loko is still new and packages using non-standard features are
+less likely to have been ported yet.
 
 ## Documentation
 
