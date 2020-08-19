@@ -998,8 +998,6 @@
          (assertion-violation 'real->flonum "Expected a real number" x))))
 
 (define (exact x)
-  (define (err x)
-    (assertion-violation 'exact "Expected a number" x))
   (cond ((fixnum? x) x)
         ((int? x) x)
         ((ratnum? x) x)
@@ -1016,7 +1014,8 @@
                            (T (fxbit-field bits 0 23)))
                        (cond
                          ((and (fx=? E (- (expt 2 w) 1)))
-                          (err x))
+                          (assertion-violation 'exact
+                                               "No exact representation" x))
                          ((fx<=? 1 E (- (expt 2 w) 2))
                           (* (expt -1 S) (expt 2 (- E bias))
                              (+ 1 (* (expt 2 (- 1 p))
@@ -1034,7 +1033,7 @@
                          (bytevector-u32-native-ref bv 0))))
              (ieee-single-exact bits))))
         (else
-         (err x))))
+         (assertion-violation 'exact "Expected a number" x))))
 
 (define-syntax define-comparator
   (lambda (x)
