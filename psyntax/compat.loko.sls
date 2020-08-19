@@ -35,7 +35,8 @@
           annotation-stripped annotation-source
           annotation-source->condition)
     (loko runtime utils)
-    (only (loko) make-parameter parameterize record-writer case-sensitive features)
+    (only (loko) make-parameter parameterize record-writer case-sensitive)
+    (only (loko system r7rs) features)
     (rnrs)
     (only (psyntax system $bootstrap)
           gensym void eval-core symbol-value set-symbol-value!

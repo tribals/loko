@@ -226,6 +226,7 @@
     (lsu         (loko system unsafe)                  #t    #t)
     (fibers      (loko system fibers)                  #t    #t)
     (fs          (loko system file-system)             #t    #t)
+    (r7          (loko system r7rs)                    #t    #t)
 
     ($compat     (loko compiler compat)                #t    #t)
     ($p          (loko system $primitives)             #f    #t)
@@ -1100,18 +1101,23 @@
     (collections               ^)       ;Chez compatible
     (load-program              ^)       ;Chez compatible (one argument)
     (case-sensitive            ^)       ;almost Chez compatible (should be fixed)
-    (features                  ^)       ;for R7RS
-    (emergency-exit            ^)       ;for R7RS
-    (input-port-open?          ^)       ;for R7RS
-    (output-port-open?         ^)       ;for R7RS
-    (write-shared              ^)       ;for R7RS
-    (write-simple              ^)       ;for R7RS
     (print-dialects            ^)
 
     ;; Procedures that cp0 can emit calls to
     (bitwise-lsr)
 
-    ;; The (loko compiler compat) library for self-compilation
+    ;; The (loko system r7rs) library
+    (features                  r7)
+    (emergency-exit            r7)
+    (input-port-open?          r7)
+    (output-port-open?         r7)
+    (write-shared              r7)
+    (write-simple              r7)
+    (current-output-port*      r7)
+    (current-error-port*       r7)
+    (current-input-port*       r7)
+
+    ;; The (loko compiler compat) library
     (gensym?                  $compat)
     (gensym->unique-string    $compat)
     (gensym-prefix            $compat)

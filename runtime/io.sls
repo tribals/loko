@@ -83,7 +83,10 @@
     input-port-open? output-port-open?
     write-shared
     write-simple
-    print-dialects)
+    print-dialects
+    current-output-port*
+    current-error-port*
+    current-input-port*)
   (import
     (except (rnrs)
             buffer-mode? latin-1-codec utf-8-codec utf-16-codec
@@ -126,7 +129,7 @@
     (only (loko runtime symbols) $gensym-generate-names!)
     (only (loko runtime records) record-writer)
     (only (loko system fibers) make-cvar signal-cvar! wait)
-    (only (loko) make-parameter)
+    (only (loko) make-parameter parameterize)
     (loko system $primitives)
     (loko compiler compat))
 
@@ -698,7 +701,7 @@
              (else
               ($port-buffer-rpos-set! p (fx+ r 1))
               (bytevector-u8-ref ($port-buffer p) r)))))
-    (() (sys:get-u8 (current-input-port)))))
+    (() (sys:get-u8 (current-input-port*)))))
 
 (define lookahead-u8
   (case-lambda
@@ -710,7 +713,7 @@
               (port-fill-buffer p 'lookahead-u8 #f))
              (else
               (bytevector-u8-ref ($port-buffer p) r)))))
-    (() (sys:lookahead-u8 (current-input-port)))))
+    (() (sys:lookahead-u8 (current-input-port*)))))
 
 (define (bytevector-shrink! src n)
   ;; TODO: do this without copying
@@ -836,7 +839,7 @@
              (else
               ($port-buffer-rpos-set! p (fx+ rpos 1))
               (string-ref ($port-buffer p) rpos)))))
-    (() (sys:get-char (current-input-port)))))
+    (() (sys:get-char (current-input-port*)))))
 
 (define lookahead-char
   (case-lambda
@@ -848,7 +851,7 @@
               (port-fill-buffer p 'lookahead-char #f))
              (else
               (string-ref ($port-buffer p) rpos)))))
-    (() (sys:lookahead-char (current-input-port)))))
+    (() (sys:lookahead-char (current-input-port*)))))
 
 (define (get-string-n port n)
   ;; TODO: optimize the same as get-bytevector-n
@@ -1198,24 +1201,16 @@
       (apply values ret))))
 
 (define (with-input-from-file filename thunk)
-  (let ((p (open-input-file filename)))
-    (define (swap-handler!)
-      (let ((temp p))
-        (set! p *curin*)
-        (set! *curin* temp)))
-    (let-values ((ret (dynamic-wind swap-handler! thunk swap-handler!)))
-      (close-input-port p)
-      (apply values ret))))
+  (call-with-port (open-input-file filename)
+    (lambda (p)
+      (parameterize ([current-input-port* p])
+        (thunk)))))
 
 (define (with-output-to-file filename thunk)
-  (let ((p (open-output-file filename)))
-    (define (swap-handler!)
-      (let ((temp p))
-        (set! p *curout*)
-        (set! *curout* temp)))
-    (let-values ((ret (dynamic-wind swap-handler! thunk swap-handler!)))
-      (close-output-port p)
-      (apply values ret))))
+  (call-with-port (open-output-file filename)
+    (lambda (p)
+      (parameterize ([current-output-port* p])
+        (thunk)))))
 
 (define (open-input-file filename)
   (open-file-input-port filename
@@ -1239,17 +1234,17 @@
 
 (define read-char
   (case-lambda
-    (() (get-char (current-input-port)))
+    (() (get-char (current-input-port*)))
     ((tp) (get-char tp))))
 
 (define peek-char
   (case-lambda
-    (() (lookahead-char (current-input-port)))
+    (() (lookahead-char (current-input-port*)))
     ((tp) (lookahead-char tp))))
 
 (define write-char
   (case-lambda
-    ((ch) (put-char (current-output-port) ch))
+    ((ch) (put-char (current-output-port*) ch))
     ((ch tp) (put-char tp ch))))
 
 (define newline
@@ -1546,13 +1541,13 @@
 
 (define display
   (case-lambda
-    ((v) (display* v (current-output-port) #f))
+    ((v) (display* v (current-output-port*) #f))
     ((v p) (display* v p #f))))
 
 (define write
   (case-lambda
     ((v)
-     (write v (current-output-port)))
+     (write v (current-output-port*)))
     ((v p)
      (let ((counter -1)
            (shared (find-cycles v)))
@@ -1568,7 +1563,7 @@
 (define write-shared
   (case-lambda
     ((v)
-     (write-shared v (current-output-port)))
+     (write-shared v (current-output-port*)))
     ((v p)
      (let ((counter -1)
            (shared (find-shared v)))
@@ -1584,7 +1579,7 @@
 (define write-simple
   (case-lambda
     ((v)
-     (write-simple v (current-output-port)))
+     (write-simple v (current-output-port*)))
     ((v p)
      (display* v p #t))))
 
@@ -1759,33 +1754,27 @@
     ($port-buffer-mode-set! p (buffer-mode line))
     p))
 
-(define *curin*)
-(define *curout*)
-(define *curerr*)
+(define current-output-port*
+  (make-parameter (open-textual-null-port)
+                  (lambda (p)
+                    (assert (textual-output-port? p))
+                    p)))
 
-;; XXX: the one-argument version of these is an extension. A better
-;; extension is to make them proper parameters.
+(define current-error-port*
+  (make-parameter (open-textual-null-port)
+                  (lambda (p)
+                    (assert (textual-output-port? p))
+                    p)))
 
-(define current-output-port
-  (case-lambda
-    (() *curout*)
-    ((p)
-     (assert (and (textual-port? p) (output-port? p)))
-     (set! *curout* p))))
+(define current-input-port*
+  (make-parameter (open-textual-null-port)
+                  (lambda (p)
+                    (assert (textual-input-port? p))
+                    p)))
 
-(define current-error-port
-  (case-lambda
-    (() *curerr*)
-    ((p)
-     (assert (and (textual-port? p) (output-port? p)))
-     (set! *curerr* p))))
-
-(define current-input-port
-  (case-lambda
-    (() *curin*)
-    ((p)
-     (assert (and (textual-port? p) (input-port? p)))
-     (set! *curin* p))))
+(define (current-output-port) (current-output-port*))
+(define (current-error-port) (current-error-port*))
+(define (current-input-port) (current-input-port*))
 
 (define ($init-standard-ports stdin-read stdout-write stderr-write
                               stdout-bufmode eolstyle)
@@ -1794,9 +1783,9 @@
   (set! *stderr-write* stderr-write)
   (set! *stdout-bufmode* stdout-bufmode)
   (let ((tc (make-transcoder (utf-8-codec) eolstyle (error-handling-mode replace))))
-    (set! *curin* (transcoded-port (standard-input-port) tc))
-    (set! *curout* (transcoded-port (standard-output-port) tc))
-    (set! *curerr* (transcoded-port (standard-error-port) tc))))
+    (current-input-port* (transcoded-port (standard-input-port) tc))
+    (current-output-port* (transcoded-port (standard-output-port) tc))
+    (current-error-port* (transcoded-port (standard-error-port) tc))))
 
 ($init-standard-ports (lambda _ 0)
                       (lambda (bv start count)

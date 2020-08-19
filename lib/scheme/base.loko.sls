@@ -77,21 +77,32 @@
                     let-syntax
                     expt flush-output-port
                     string-for-each
-                    vector-for-each)
+                    vector-for-each
+                    current-output-port
+                    current-error-port
+                    current-input-port)
             (open-string-input-port open-input-string))
     (prefix (rnrs) r6:)
     (only (rnrs bytevectors) u8-list->bytevector)
     (only (rnrs control) case-lambda)
     (rnrs conditions)
-    (except (rnrs io ports) flush-output-port)
+    (except (rnrs io ports) flush-output-port
+            current-output-port current-error-port current-input-port)
     (rnrs mutable-pairs)
     (prefix (rnrs mutable-strings) r6:)
     (only (rnrs mutable-strings) string-set!)
     (rnrs syntax-case)
     (rnrs r5rs)
-    (only (loko) features
+    (rename (only (loko system r7rs) features
+                  input-port-open? output-port-open?
+                  current-output-port*
+                  current-error-port*
+                  current-input-port*)
+            (current-output-port* current-output-port)
+            (current-error-port* current-error-port)
+            (current-input-port* current-input-port))
+    (only (loko)
           open-output-string get-output-string
-          input-port-open? output-port-open?
           ;; FIXME: These are not SRFI 39 parameters!
           parameterize make-parameter))
 

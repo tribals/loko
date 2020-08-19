@@ -25,7 +25,8 @@
   (import
     (except (rnrs) display write)
     (only (loko) parameterize print-dialects)
-    (prefix (only (loko) display write write-shared write-simple) loko:))
+    (prefix (only (loko) display write) loko:)
+    (prefix (only (loko system r7rs) write-shared write-simple) loko:))
 
 (define display
   (case-lambda

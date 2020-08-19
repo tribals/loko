@@ -27,7 +27,7 @@
   (import
     (rnrs)
     (srfi :98 os-environment-variables)
-    (only (loko) emergency-exit))
+    (only (loko system r7rs) emergency-exit))
 
 (define (translate-status status)
   (case status
