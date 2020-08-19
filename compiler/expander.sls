@@ -1078,6 +1078,8 @@
     (uninstall-library         ^)
     (library-directories       ^)
     (library-extensions        ^)
+    (library-symbols           ^)
+    (environment-symbols       ^)
     (time                      ^)
     (time-it                   ^)
     (time-it*                  ^)

@@ -61,6 +61,10 @@ For use in the repl. Returns a list of libraries.
 For use in the repl. Uninstalls the @var{name} library.
 @end deffn
 
+@deffn Prrocedure environment-symbols env
+The list of symbols defined in the environment @var{env}.
+@end deffn
+
 @deffn Procedure expand expr
 Expands the expression, returning core forms. The format of the
 returned forms should not be relied on.
