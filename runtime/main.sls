@@ -28,12 +28,13 @@
   (import
     (rnrs (6))
     (rnrs mutable-strings (6))
-    (only (loko) compile-program print-dialects)
+    (only (loko) compile-program print-dialects load
+          interaction-environment)
     (only (loko compiler cp0) cp0-size-limit cp0-effort-limit)
     (loko config)
     (only (loko runtime init) init-set! set-file-mode)
     (only (loko runtime repl) banner repl)
-    (only (psyntax expander) compile-r6rs-top-level)
+    (only (psyntax expander) compile-r6rs-top-level new-interaction-environment)
     (only (loko runtime reader) read-annotated)
     (loko runtime fibers)
     (loko match))
@@ -91,14 +92,22 @@
        (match rest
          [(fn . rest)
           (init-set! 'command-line (cons fn rest))
-          (load-program fn)]
+          (load-program fn)
+          (flush-output-port (current-output-port))
+          (exit 0)]
          [()
           (display "Fatal: the Loko scheme-script program expects a filename.\n"
                    (current-error-port))
           (exit 1)])]
-      [(exec-name (or "--script" "--program") fn . rest)
+      [(exec-name "--program" fn . rest)
        (init-set! 'command-line (cons fn rest))
        (load-program fn)
+       (flush-output-port (current-output-port))
+       (exit 0)]
+      [(exec-name "--script" fn . rest)
+       (init-set! 'command-line (cons fn rest))
+       (interaction-environment (new-interaction-environment))
+       (load fn (interaction-environment))
        (flush-output-port (current-output-port))
        (exit 0)]
 
