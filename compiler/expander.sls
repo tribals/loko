@@ -92,6 +92,7 @@
     (define-struct       (macro . define-struct))
     (include             (macro . include))
     (include/resolve     (macro . include/resolve))
+    (include/r7rs        (macro . include/r7rs))
     (syntax-rules        (macro . syntax-rules))
     (quasiquote          (macro . quasiquote))
     (quasisyntax         (macro . quasisyntax))
@@ -1074,7 +1075,7 @@
     (uninstall-library         ^)
     (library-directories       ^)
     (library-extensions        ^)
-    (library-symbols           ^)
+    (library-available?        ^)
     (environment-symbols       ^)
     (time                      ^)
     (time-it                   ^)
@@ -1104,7 +1105,8 @@
     ;; Procedures that cp0 can emit calls to
     (bitwise-lsr)
 
-    ;; The (loko system r7rs) library
+    ;; The (loko system r7rs) library.
+    ;; Users should use these via (scheme base) or (scheme write).
     (features                  r7)
     (emergency-exit            r7)
     (input-port-open?          r7)
@@ -1114,6 +1116,7 @@
     (current-output-port*      r7)
     (current-error-port*       r7)
     (current-input-port*       r7)
+    (include/r7rs              r7)
 
     ;; The (loko compiler compat) library
     (gensym?                  $compat)

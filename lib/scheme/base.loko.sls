@@ -97,12 +97,14 @@
                   input-port-open? output-port-open?
                   current-output-port*
                   current-error-port*
-                  current-input-port*)
+                  current-input-port*
+                  include/r7rs)
             (current-output-port* current-output-port)
             (current-error-port* current-error-port)
             (current-input-port* current-input-port))
     (only (loko)
           open-output-string get-output-string
+          library-available?
           ;; FIXME: These are not SRFI 39 parameters!
           parameterize make-parameter))
 
@@ -168,14 +170,11 @@
                     more-clauses ...)
        (memq (syntax->datum #'id) (features))
        #'(begin body ...))
-      ;; TODO: implement this
       ((_ ((library lib-name)
            body ...)
           more-clauses ...)
-       (syntax-violation 'cond-expand "TODO: not yet implemented in Loko" x)
-       ;; (library-available? (syntax->datum #'lib-name))
-       ;; #'(begin body ...)
-       )
+       (library-available? (syntax->datum #'lib-name))
+       #'(begin body ...))
       ;; Fallthrough
       ((_ (feature-id body ...)
           more-clauses ...)
@@ -189,17 +188,17 @@
   (lambda (x)
     (syntax-case x ()
       ((k fn* ...)
-       (syntax-violation 'include "TODO: not yet implemented in Loko" x)
-       #;
-       (include-helper 'include #'k #f (syntax->datum #'(fn* ...)))))))
+       #'(begin
+           (include/r7rs k #f fn*)
+           ...)))))
 
 (define-syntax include-ci
   (lambda (x)
     (syntax-case x ()
       ((k fn* ...)
-       (syntax-violation 'include "TODO: not yet implemented in Loko" x)
-       #;
-       (include-helper 'include-ci #'k #f (syntax->datum #'(fn* ...)))))))
+       #'(begin
+           (include/r7rs k #t fn*)
+           ...)))))
 
 (define-syntax syntax-error
   (lambda (x)

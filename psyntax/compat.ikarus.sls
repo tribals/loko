@@ -110,7 +110,7 @@
 
 (define (file-locator-resolution-error libname failed-list pending)
   ;;; please override this in your production implementation
-  (error 'file-location "cannot find library" libname failed-list pending))
+  (error 'file-locator "cannot find library" libname failed-list pending))
 
 (define-syntax define-record
   (syntax-rules ()

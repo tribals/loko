@@ -77,7 +77,7 @@
 
   (define (file-locator-resolution-error libname failed-list y)
     ;;; please override this in your production implementation
-    (error 'file-location "cannot find library" libname failed-list y))
+    (error 'file-locator "cannot find library" libname failed-list y))
 
   ;;; we represent records as vectors for portability but this is
   ;;; not nice.  If your system supports compile-time generative

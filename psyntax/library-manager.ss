@@ -26,7 +26,8 @@
     current-library-collection library-path library-extensions alternative-file-locator
     serialize-all current-precompiled-library-loader allow-library-redefinition
     library-invoke-dependencies library-invoke-code
-    library-directories include-path)
+    library-directories include-path
+    library-available?)
   (import (rnrs) (psyntax compat) (rnrs r5rs))
 
   (define (make-collection)
@@ -166,19 +167,21 @@
 
   (define file-locator
     (make-parameter
-      (lambda (x)
+      (lambda (x missing-ok)
         (let ((str (library-name->file-name x)))
           (let f ((ls (library-path))
                   (exts (library-extensions))
                   (failed-list '()))
             (cond
               ((null? ls)
-               (file-locator-resolution-error x
-                 (reverse failed-list)
-                 (let ([ls (external-pending-libraries)])
-                   (if (null? ls)
-                       (error 'library-manager "BUG")
-                       (cdr ls)))))
+               (if missing-ok
+                   #f
+                   (file-locator-resolution-error x
+                     (reverse failed-list)
+                     (let ([ls (external-pending-libraries)])
+                       (if (null? ls)
+                           (error 'library-manager "BUG")
+                           (cdr ls))))))
               ((null? exts)
                (f (cdr ls) (library-extensions) failed-list))
               (else
@@ -300,9 +303,10 @@
   (define library-loader
     (make-parameter
       (lambda (x)
-        (let ((file-name ((file-locator) x)))
+        (let ((file-name ((file-locator) x #f)))
           (cond
             ((not file-name)
+             ;; FIXME: get the list of tried libraries and so into there?
              (assertion-violation #f "cannot find library" x))
             ((try-load-from-file x file-name))
             (else
@@ -479,6 +483,11 @@
             (cons (library-name (car ls)) (f (cdr ls))))
            (else (f (cdr ls))))))
       (() (installed-libraries #f))))
+
+  (define (library-available? name)
+    (and (or (library-exists? name)
+             ((file-locator) name #t))
+         #t))
 
   (define library-spec
     (lambda (x)

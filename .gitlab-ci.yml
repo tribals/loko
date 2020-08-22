@@ -77,6 +77,7 @@ test:
     - tests/r6rs/run-via-eval.bin
     - .akku/env ./loko --program tests/test-unicode.sps
     - ".akku/env ./loko --script tests/r7rs/r7rs-tests.scm || true"
+    - (cd tests/r7rs; ../../loko --program include-order.sps)
 
 build_samples:
   stage: test
