@@ -2,13 +2,12 @@
 # Loko Scheme - an R6RS Scheme compiler
 # Copyright © 2019-2020 Göran Weinholt
 
-# XXX: This Makefile requires GNU make
-
 DESTDIR =
 PREFIX = /usr/local
 INSTALL = install
 INSTALLINFO = install-info
 VERSION = $(shell awk -F'"' '/akku-package/ {print $$4}' Akku.manifest)
+DIST_TREEISH = HEAD
 
 DEFAULT_TARGET = pc+linux
 GDB_AUTOLOAD_PATH = /usr/share/gdb/auto-load
@@ -32,22 +31,24 @@ all: loko scheme-script
 
 config.sls: config.sls.in Akku.manifest
 	$(do_subst) < config.sls.in > config.sls
+	ln -sf ../../../config.sls .akku/lib/loko/config.sls
 
-.akku/env: config.sls
+.akku/env:
 	akku install
 
-loko: .akku/env
+bootstrap: config.sls loko-prebuilt
+loko-prebuilt:
 	LOKO_SOURCE=.akku/lib .akku/env $(BOOTSTRAPSCHEME) compile-loko.sps
-	chmod +x loko.out
+	chmod +x loko-prebuilt.out
+	if [ -f loko-prebuilt ]; then mv -f loko-prebuilt loko-prebuilt.old; fi
+	mv -f loko-prebuilt.out loko-prebuilt
+
+loko: .akku/env config.sls loko-prebuilt
+	LOKO_SOURCE=.akku/lib .akku/env ./loko-prebuilt -feval -fcp0-effort-limit=1000 --compile loko.sps --output loko.out
 	if [ -f loko ]; then mv -f loko loko.old; fi
 	mv -f loko.out loko
 
-selfcompile: .akku/env loko
-	LOKO_SOURCE=.akku/lib .akku/env ./loko -feval -fcp0-effort-limit=1000 --compile loko.sps --output loko.out
-	if [ -f loko ]; then mv -f loko loko.old; fi
-	mv -f loko.out loko
-
-munchausen: .akku/env loko
+munchausen: .akku/env config.sls loko
 	LOKO_SOURCE=.akku/lib .akku/env ./loko --program compile-loko.sps
 	chmod +x loko.out
 	if [ -f loko ]; then mv -f loko loko.old; fi
@@ -102,8 +103,35 @@ fonts:
 	.akku/env loko --program tools/bdf2sls.sps lib/font/8x13.bdf '(loko font font-8x13)' > lib/font/font-8x13.sls
 	.akku/env loko --program tools/bdf2sls.sps lib/font/6x13.bdf '(loko font font-6x13)' > lib/font/font-6x13.sls
 
+dist: loko-$(VERSION).tar.gz
+
+loko-$(VERSION).tar:
+	git archive --format=tar --prefix=loko-$(VERSION)/ $(DIST_TREEISH) > loko-$(VERSION).tar
+	rm -rf dist
+	mkdir dist
+	(cd dist && \
+	 tar -xf ../loko-$(VERSION).tar && \
+	 cd loko-$(VERSION) && \
+	 akku install && \
+	 make bootstrap loko; \
+	 mv -f loko loko-prebuilt )
+	(cd dist && \
+	 tar --group=0 --owner=0 -rf ../loko-$(VERSION).tar \
+	   loko-$(VERSION)/loko-prebuilt \
+	   loko-$(VERSION)/.akku/env \
+	   loko-$(VERSION)/.akku/bin/activate \
+	   loko-$(VERSION)/.akku/list \
+	   loko-$(VERSION)/.akku/notices \
+	   loko-$(VERSION)/.akku/lib )
+	rm -rf dist
+
+loko-$(VERSION).tar.gz: loko-$(VERSION).tar
+	gzip -v9 < $< > $@
+
+.INTERMEDIATE: loko-$(VERSION).tar
+
 clean:
-	rm -f loko loko.out loko.old
+	rm -f loko loko.out loko.old loko-prebuilt.old
 	rm -f scheme-script scheme-script.old
 	rm -f config.sls
 	rm -f Documentation/manual/version.texi Documentation/manual/loko*.info Documentation/manual/loko.pdf

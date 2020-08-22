@@ -11,82 +11,95 @@ cache:
     - .cache/akku
 
 stages:
-  - bootstrap
   - build
   - test
 
 # Bootstrap from Chez Scheme
-bootbuild:
-  stage: bootstrap
+dist:
+  stage: build
+  interruptible: true
   before_script:
-    - apk add --no-cache make
+    - apk add --no-cache make tar
   script:
+    - make dist
+  artifacts:
+    paths:
+      - loko-*.tar.gz
+
+# Self-compilation for Linux/amd64
+test_linux:
+  stage: test
+  image: "debian:buster"
+  interruptible: true
+  variables:
+    GIT_STRATEGY: none
+  needs: ["dist"]
+  before_script:
+    - apt update && apt -y --no-install-recommends install make
+  script:
+    - tar -xzf loko-*.tar.gz && rm loko-*.tar.gz && cd loko-*
     - make
     - make install
-    - mv loko loko.bootstrap
+    - .akku/env loko --compile tests/test-buddy.sps --output tests/test-buddy
+    - tests/test-buddy
   artifacts:
     paths:
-      - loko.bootstrap
-
-# Self-compilation for pc+linux
-build_linux:
-  stage: build
-  before_script:
-    - apk add --no-cache make
-  script:
-    - make .akku/env
-    - mv loko.bootstrap loko
-    - touch loko
-    - make selfcompile
-  artifacts:
-    paths:
-      - loko
+      - loko.linux-amd64
 
 # Self-cross-compilation for NetBSD/amd64
-build_netbsd:
-  stage: build
+test_netbsd:
+  stage: test
+  interruptible: true
+  image: "debian:buster-slim"
+  variables:
+    GIT_STRATEGY: none
+  needs: ["dist"]
   before_script:
-    - apk add --no-cache make
+    - apt update && apt -y --no-install-recommends install make
   script:
-    - make .akku/env
-    - mv loko.bootstrap loko
-    - touch loko
-    - make selfcompile DEFAULT_TARGET=netbsd GDB_AUTOLOAD_PATH=/usr/pkg/share/gdb/auto-load
-    - mv loko loko.netbsd
+    - tar -xzf loko-*.tar.gz && rm loko-*.tar.gz && cd loko-*
+    - make config.sls DEFAULT_TARGET=netbsd GDB_AUTOLOAD_PATH=/usr/pkg/share/gdb/auto-load
+    - make loko
+    - mv loko ../loko.netbsd-amd64
   artifacts:
     paths:
-      - loko.netbsd
+      - loko.netbsd-amd64
 
-test:
+test_built:
   stage: test
+  interruptible: true
+  needs: ["dist"]
   before_script:
-    - apk add --no-cache make
+    - apk add --no-cache make mtools sfdisk
+    - akku update
   script:
-    - make .akku/env
-    - touch loko
-    - echo '(exit 0)' | ./loko
-    - .akku/env ./loko --program tests/test-fibers.sps
-    - LOKO_SOURCE=.akku/lib .akku/env ./loko --compile tests/test-buddy.sps --output tests/test-buddy
+    - akku install
+    - (tar -xzf loko-*.tar.gz && rm loko-*.tar.gz && cd loko-* && make && make install)
+    - .akku/env loko --program tests/test-fibers.sps
+    - .akku/env loko --compile tests/test-buddy.sps --output tests/test-buddy
     - tests/test-buddy
-    - .akku/env ./loko --program tests/test-drivers-ps2-keyboard.sps
-    - (cd tests/r6rs; akku install; .akku/env ../../loko --program run.sps)
+    - .akku/env loko --program tests/test-drivers-ps2-keyboard.sps
+    - (cd tests/r6rs; akku install; .akku/env loko --program run.sps)
     - make install
-    - (cd tests/r6rs; akku install; .akku/env ../../loko -feval --compile run.sps --output run.bin)
+    - (cd tests/r6rs; akku install; .akku/env loko -feval --compile run.sps --output run.bin)
     - tests/r6rs/run.bin
-    - (cd tests/r6rs; akku install; .akku/env ../../loko -feval --compile run-via-eval.sps --output run-via-eval.bin)
+    - (cd tests/r6rs; akku install; .akku/env loko -feval --compile run-via-eval.sps --output run-via-eval.bin)
     - tests/r6rs/run-via-eval.bin
-    - .akku/env ./loko --program tests/test-unicode.sps
-    - ".akku/env ./loko --script tests/r7rs/r7rs-tests.scm || true"
-    - (cd tests/r7rs; ../../loko --program include-order.sps)
+    - .akku/env loko --program tests/test-unicode.sps
+    - loko --script tests/r7rs/r7rs-tests.scm
+    - (cd tests/r7rs; loko --program include-order.sps)
+    - (cd bin/pc-repl; make)
 
-build_samples:
+# Check that the samples can be build
+test_samples:
   stage: test
+  interruptible: true
+  needs: []
   before_script:
     - apk add --no-cache make
     - akku update
   script:
-    - make .akku/env
-    - touch loko
+    - make
     - make install
     - make -j$(nproc) samples
     - samples/hello/hello

@@ -49,7 +49,7 @@ polyglot-asm:visit
 (include-path '(".akku/lib"))
 (library-directories '())
 
-(let ((filename "loko.out"))
+(let ((filename "loko-prebuilt.out"))
   (compile-program filename "loko.sps" '(eval main use-primlocs))
   (display "Build finished and written to ")
   (display filename)
