@@ -3530,13 +3530,6 @@
                          ((modifier set x* ...)
                           (memq (syntax->datum modifier) '(only except prefix rename))
                           `(,modifier ,(cvt set) ,@x*))
-                         ((srfi number x* ...)
-                          (and (eq? (syntax->datum srfi) 'srfi)
-                               (integer? (syntax->datum number))
-                               (name-component? (syntax->datum number)))
-                          (let ((srfi-number (number->string (syntax->datum number))))
-                            ;; Rewrite to the SRFI 97-compatible name.
-                            `(srfi ,(string->symbol (string-append ":" srfi-number)) . ,x*)))
                          ((library/for x* ...)
                           (memq (syntax->datum library/for) '(for library))
                           `(library ,e))
