@@ -23,13 +23,12 @@
   (export
     read)
   (import
-    (except (rnrs) read)
-    (laesare reader))
+    (except (rnrs) read))
 
 (define read
   (case-lambda
     (() (read (current-input-port)))
     ((port)
-     (let ((reader (make-reader port #f)))
-       (reader-mode-set! reader 'r7rs)
-       (read-datum reader))))))
+     ;; TODO: Set the reader mode to 'r7rs. The default is permissive
+     ;; mode.
+     (get-datum port)))))
