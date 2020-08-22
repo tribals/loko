@@ -216,13 +216,13 @@ install: all
 	                                                 $(DESTDIR)$(PREFIX)/share/r6rs/pre-srfi/processes/compat.loko.sls
 
 # Libraries needed when compiling programs
-	(cd .akku/lib; find * -type d | \
+	(cd .akku/lib; find * -type d -a ! -name scheme | \
 	  while read fn; do \
 	    $(INSTALL) -m 0755 -d $(DESTDIR)$(PREFIX)/lib/loko/$$fn; \
 	  done)
 # FIXME: Install only those libraries used by (loko compiler static).
 	(cd .akku/lib; find * ! -type d -a \
-            ! \( -name '*.chezscheme.sls' -o -name '*.ikarus.sls' \) | \
+            ! \( -name '*.chezscheme.sls' -o -name '*.ikarus.sls' -o -wholename 'scheme/*' \) | \
 	  while read fn; do \
 	    $(INSTALL) -m 0644 $$fn $(DESTDIR)$(PREFIX)/lib/loko/$$fn; \
 	  done)
