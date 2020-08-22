@@ -468,7 +468,7 @@
               char? bytevector-length bytevector? pair?
               vector-length vector? bytevector-u8-ref native-endianness
               car cdr cadr vector-ref string-ref list-ref
-              fxlength fxdiv fxmod div mod ceiling floor
+              fxlength fxdiv fxmod div mod ceiling floor log
               length string-length
               boolean?)))
 
@@ -483,7 +483,7 @@
               greatest-fixnum least-fixnum fixnum-width
               string->utf8 vector-length bytevector-length
               make-bytevector bytevector-u8-ref native-endianness
-              fxlength div mod ceiling floor
+              fxlength div mod ceiling floor log
               length string-length)))
 
 (define (result-boolean? p)

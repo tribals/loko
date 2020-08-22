@@ -242,32 +242,42 @@
                   (do-positive (fx- n) p))))
           (else
            (do-positive n p))))
-  (define (display-flonum n p)
-    (define (expand bits)
-      (define bias 127)
-      (define p 24)
-      (define w 8)
-      (let ((S (fxbit-field bits 31 32))
-            (E (fxbit-field bits 23 31))
-            (T (fxbit-field bits 0 23)))
-        ;; Based on the definition from IEEE 754. It's not wrong, or
-        ;; is it? It's so bad that it's good.
+  (define (display-flonum n port)
+    (define (expand n negative bits port)
+      (define bias 1023)
+      (define p 53)
+      (define w 11)
+      (let ((E (bitwise-bit-field bits 52 63))
+            (T (bitwise-bit-field bits 0 52)))
+        ;; Based on the definition from IEEE 754.
         (cond
           ((and (fx=? E (- (expt 2 w) 1)))
-           (cond ((not (eqv? T 0)) "+nan.0")
-                 ((eqv? S 0) "+inf.0")
-                 (else "-inf.0")))
+           (put-char port (if negative #\- #\+))
+           (put-string port (if (not (eqv? T 0)) "nan.0" "inf.0")))
           ((and (eqv? E 0) (eqv? T 0))
-           (if (eqv? S 1) "-0.0" "0.0"))
+           (if negative "-0.0" "0.0"))
           (else
-           (exact n)))))
-    (let* ((bits (let ((bv (make-bytevector 4)))
-                   (bytevector-ieee-single-native-set! bv 0 n)
-                   (bytevector-u32-native-ref bv 0)))
-           (x (expand bits)))
-      (unless (or (string? x) (not show-prefix?))
-        (display "#i" p))
-      (display x p)))
+           (when (negative? n)
+             (put-char port #\-))
+           (let ((e (if (eqv? E 0) E (- E bias 52)))
+                 (f (if (eqv? E 0) T (bitwise-ior T (fxarithmetic-shift-left 1 (- p 1))))))
+             ;; FIXME: This just prints 0.de-k
+             (let ((x* (flonum->digits n f e)))
+               (let ((k (car x*)) (digits (cdr x*)))
+                 (put-string port "0.")
+                 (for-each (lambda (digit)
+                             (display digit port))
+                           digits)
+                 (display "e" port)
+                 (display k port))))))))
+    (let* ((negative (negative? n))
+           (n (abs n))
+           (bits (let ((bv (make-bytevector 8)))
+                   (bytevector-ieee-double-native-set! bv 0 n)
+                   (bytevector-u64-native-ref bv 0))))
+      ;; TODO: Show mantissa width when it's less than the full
+      ;; precision of a flonum.
+      (expand n negative bits port)))
   (cond ((fixnum? n)
          (display-fixnum10 n p))
         ((int? n)
@@ -3674,4 +3684,115 @@
                (do ((i 0 (fx+ i 1)))
                    ((fx=? i n))
                  (digit-set! dst* i (fxand (digit-ref src1* i) (digit-ref src2* i))))
-               (bnsimplify! dst))))))))
+               (bnsimplify! dst)))))))
+
+;;; Floating point to string
+
+;; An adaptation of "fp-free10.ss" until Dragon4 or something is
+;; implemented in its place. This code originally carried the notice
+;; below. It has been modified.
+
+;; © 1996 Robert G. Burger. Permission is hereby granted, free of
+;; charge, to any person obtaining a copy of this software, to deal in
+;; the software without restriction, including without limitation the
+;; rights to use, copy, modify, merge, publish, distribute,
+;; sublicense, and/or sell copies of the software.
+
+;; The software is provided "as is," without warranty of any kind,
+;; express or implied, including but not limited to the warranties of
+;; merchantability, fitness for a particular purpose and
+;; noninfringement. In no event shall the author be liable for any
+;; claim, damages or other liability, whether in an action of
+;; contract, tort or otherwise, arising from, out of or in connection
+;; with the software or the use or other dealings in the software.
+
+
+;; Free-format algorithm for printing IEEE double-precision positive
+;; floating-point numbers in base 10
+
+;; It uses the floating-point logarithm to estimate the scaling factor
+;; and a table to look up powers of ten.
+
+;; Input to flonum->digits:
+;;       v -- a positive floating-point number, f x 2^e
+;;       f -- mantissa of v
+;;       e -- exponent of v
+
+;; Output: (k d_1 d_2 ... d_n),
+;;   where 0.d_1...d_n x 10^k is the shortest correctly rounded base-10
+;;   number that rounds to v when input (it assumes the input
+;;   routine rounds to even)
+
+;; See also "Printing Floating-Point Numbers Quickly and Accurately"
+;; in Proceedings of the SIGPLAN '96 Conference on Programming Language
+;; Design and Implementation.
+
+;; Author: Bob Burger  Date: March 1996
+
+(define flonum->digits
+  (let ([min-e -1074]
+        [bp-1 (expt 2 52)])
+    (lambda (v f e)
+      (let ([round? (even? f)])
+        (if (>= e 0)
+            (if (not (= f bp-1))
+                (let ([be (expt 2 e)])
+                  (scale (* f be 2) 2 be be 0 round? round? v))
+                (let ([be (expt 2 e)])
+                  (scale (* f be 4) 4 (* be 2) be 0 round? round? v)))
+            (if (or (= e min-e) (not (= f bp-1)))
+                (scale (* f 2) (expt 2 (- 1 e)) 1 1 0 round? round? v)
+                (scale (* f 4) (expt 2 (- 2 e)) 2 1 0 round? round? v)))))))
+
+(define scale
+  (lambda (r s m+ m- k low-ok? high-ok? v)
+    (let ([est (exact (ceiling (- (log10 v) 1e-10)))])
+      (if (>= est 0)
+          (fixup r (* s (expt10 est)) m+ m- est low-ok? high-ok?)
+          (let ([scale (expt10 (- est))])
+            (fixup (* r scale) s (* m+ scale) (* m- scale)
+                   est low-ok? high-ok?))))))
+
+(define fixup
+  (lambda (r s m+ m- k low-ok? high-ok?)
+    (if ((if high-ok? >= >) (+ r m+) s) ; too low?
+        (cons (+ k 1) (generate r s m+ m- low-ok? high-ok?))
+        (cons k
+              (generate (* r 10) s (* m+ 10) (* m- 10) low-ok? high-ok?)))))
+
+(define generate
+  (lambda (r s m+ m- low-ok? high-ok?)
+    (let ([d (quotient r s)]
+          [r (remainder r s)])
+      (let ([tc1 ((if low-ok? <= <) r m-)]
+            [tc2 ((if high-ok? >= >) (+ r m+) s)])
+        (if (not tc1)
+            (if (not tc2)
+                (cons d (generate (* r 10) s (* m+ 10) (* m- 10)
+                                  low-ok? high-ok?))
+                (list (+ d 1)))
+            (if (not tc2)
+                (list d)
+                (if (< (* r 2) s)
+                    (list d)
+                    (list (+ d 1)))))))))
+
+(define expt10
+  (let-syntax ((expt10-table
+                (lambda (x)
+                  (syntax-case x ()
+                    ((_)
+                     (let ([table (make-vector 326)])
+                       (do ([k 0 (sys:+ k 1)]
+                            [v 1 (sys:* v 10)])
+                           ((sys:= k 326))
+                         (vector-set! table k v))
+                       (with-syntax ((t table))
+                         #''t)))))))
+    (let ([table (expt10-table)])
+      (lambda (k)
+        (vector-ref table k)))))
+
+(define log10
+  (lambda (x)
+    (* (log x) (/ (log 10))))))
