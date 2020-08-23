@@ -1518,7 +1518,7 @@
            (display* (vector-ref v i) p write?))))
      (put-char p #\)))
     ((number? v)
-     ($display-number v p #t))
+     ($display-number v p))
     ((procedure? v)
      (let ((info ($procedure-info v)))
        (define (info? x) (and ($box? x) (eq? ($box-type x) 'info)))

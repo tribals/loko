@@ -12,8 +12,7 @@ system development. It is written purely in Scheme and some assembler
 
 Loko fails just a single test from Racket's R6RS test suite. A handful
 of tests from Chibi's R7RS test suite fail, mostly having to do with
-floating point. R7RS support is newer and is more likely to be lacking
-some feature.
+floating point. R7RS support is newer and less well tested.
 
 Memory management is limited. Processes can use at most 1 GB of RAM
 (half of which is usable). The limit can be increased, but the memory
