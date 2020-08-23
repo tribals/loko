@@ -1117,6 +1117,8 @@
     (current-error-port*       r7)
     (current-input-port*       r7)
     (include/r7rs              r7)
+    (u8-ready?                 r7)
+    (char-ready?               r7)
 
     ;; The (loko compiler compat) library
     (gensym?                  $compat)

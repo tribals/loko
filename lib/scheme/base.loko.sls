@@ -98,7 +98,8 @@
                   current-output-port*
                   current-error-port*
                   current-input-port*
-                  include/r7rs)
+                  include/r7rs
+                  u8-ready? char-ready?)
             (current-output-port* current-output-port)
             (current-error-port* current-error-port)
             (current-input-port* current-input-port))
@@ -788,14 +789,4 @@
 (define (expt x y)
   (if (eqv? x 0.0)
       (inexact (r6:expt x y))
-      (r6:expt x y)))
-
-;;; TODO
-
-(define (u8-ready? port)
-  #t)
-
-(define (char-ready? port)
-  #t)
-
-)
+      (r6:expt x y))))

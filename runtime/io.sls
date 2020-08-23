@@ -86,7 +86,9 @@
     print-dialects
     current-output-port*
     current-error-port*
-    current-input-port*)
+    current-input-port*
+    u8-ready?
+    char-ready?)
   (import
     (except (rnrs)
             buffer-mode? latin-1-codec utf-8-codec utf-16-codec
@@ -131,7 +133,8 @@
     (only (loko system fibers) make-cvar signal-cvar! wait)
     (only (loko) make-parameter parameterize)
     (loko system $primitives)
-    (loko compiler compat))
+    (loko compiler compat)
+    (loko system fibers))
 
 ;; Tracing this only works when $debug-put-u8 is used directly.
 (define-syntax trace
@@ -488,7 +491,7 @@
   (let* ((id (port-id binp))
          (binp (clone/close-port binp tc)))
     (let ((p (transcode-port id binp tc)))
-      ;; (port-file-descriptor-set! p (port-file-descriptor binp))
+      (port-file-descriptor-set! p (port-file-descriptor binp))
       ($port-buffer-mode-set! p (port-buffer-mode binp))
       p)))
 
@@ -715,6 +718,56 @@
               (bytevector-u8-ref ($port-buffer p) r)))))
     (() (sys:lookahead-u8 (current-input-port*)))))
 
+(define ($input-port-ready? p)
+  (let ((r ($port-buffer-rpos p)))
+    (cond ((eq? r ($port-buffer-rend p))
+           ;; R7RS does not have custom ports, so it should be ok if
+           ;; this only works on ports with file descriptors. And then
+           ;; not even SRFI-181 (custom ports) has char- & u8-ready?.
+           ;;
+           ;; A complication is that transcoded ports might have extra
+           ;; data buffered, so maybe this isn't foolproof.
+           (cond
+             ((port-file-descriptor p) =>
+              (lambda (fd)
+                ;; Trickery. The way that wait-for-readable was
+                ;; designed isn't really in line with CML principles,
+                ;; so it's not actually composable. This uses a trick
+                ;; to have cvar-not-readable be signalled only after
+                ;; wait-for-readable has had time to check the fd.
+                (let ((cvar-readable (make-cvar))
+                      (cvar-not-readable (make-cvar)))
+                  (spawn-fiber (lambda ()
+                                 ;; TODO: This can probably be
+                                 ;; lookahead-{char,u8} if the
+                                 ;; concurrent access problem is
+                                 ;; fixed.
+                                 (wait-for-readable fd)
+                                 (signal-cvar! cvar-readable)))
+                  (spawn-fiber (lambda ()
+                                 (let ((next-step (make-cvar)))
+                                   (spawn-fiber (lambda ()
+                                                  (signal-cvar! next-step)))
+                                   (wait next-step)
+                                   (signal-cvar! cvar-not-readable))))
+                  (perform-operation
+                   (choice-operation (wrap-operation
+                                      (wait-operation cvar-readable)
+                                      (lambda _ #t))
+                                     (wrap-operation
+                                      (wait-operation cvar-not-readable)
+                                      (lambda _ #f)))))))
+             (else #t)))
+          (else #t))))
+
+(define u8-ready?
+  (case-lambda
+    ((p)
+     (unless (binary-input-port? p)
+       (assertion-violation 'u8-ready? "Expected an open binary input port" p))
+     ($input-port-ready? p))
+    (() (u8-ready? (current-input-port*)))))
+
 (define (bytevector-shrink! src n)
   ;; TODO: do this without copying
   (if (fx=? n (bytevector-length src))
@@ -852,6 +905,14 @@
              (else
               (string-ref ($port-buffer p) rpos)))))
     (() (sys:lookahead-char (current-input-port*)))))
+
+(define char-ready?
+  (case-lambda
+    ((p)
+     (unless (textual-input-port? p)
+       (assertion-violation 'char-ready? "Expected an open textual input port" p))
+     ($input-port-ready? p))
+    (() (char-ready? (current-input-port*)))))
 
 (define (get-string-n port n)
   ;; TODO: optimize the same as get-bytevector-n
