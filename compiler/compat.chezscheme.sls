@@ -83,6 +83,7 @@
       void
       config-target-kernel
       make-eq-hashtable hashtable-ref hashtable-set! hashtable-delete!
+      make-bytevector bytevector-u32-native-set! bytevector-ieee-single-native-ref
       bitwise-ior bitwise-arithmetic-shift-left
       qcons qlist qappend qvector qlist->vector
       )))

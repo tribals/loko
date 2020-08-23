@@ -243,26 +243,29 @@
           (else
            (do-positive n p))))
   (define (display-flonum n port)
-    (define (expand n negative bits port)
+    (define (expand n bits port)
       (define bias 1023)
       (define p 53)
       (define w 11)
-      (let ((E (bitwise-bit-field bits 52 63))
+      (let ((S (bitwise-bit-field bits 63 64))
+            (E (bitwise-bit-field bits 52 63))
             (T (bitwise-bit-field bits 0 52)))
         ;; Based on the definition from IEEE 754.
         (cond
           ((and (fx=? E (- (expt 2 w) 1)))
-           (put-char port (if negative #\- #\+))
+           (put-char port (if (eqv? S 1) #\- #\+))
            (put-string port (if (not (eqv? T 0)) "nan.0" "inf.0")))
           ((and (eqv? E 0) (eqv? T 0))
-           (if negative "-0.0" "0.0"))
+           (when (eqv? S 1)
+             (put-char port #\-))
+           (put-string port "0.0"))
           (else
-           (when (negative? n)
+           (when (eqv? S 1)
              (put-char port #\-))
            (let ((e (if (eqv? E 0) E (- E bias 52)))
                  (f (if (eqv? E 0) T (bitwise-ior T (fxarithmetic-shift-left 1 (- p 1))))))
              ;; FIXME: This just prints 0.de-k
-             (let ((x* (flonum->digits n f e)))
+             (let ((x* (flonum->digits (flabs n) f e)))
                (let ((k (car x*)) (digits (cdr x*)))
                  (put-string port "0.")
                  (for-each (lambda (digit)
@@ -270,14 +273,12 @@
                            digits)
                  (display "e" port)
                  (display k port))))))))
-    (let* ((negative (negative? n))
-           (n (abs n))
-           (bits (let ((bv (make-bytevector 8)))
-                   (bytevector-ieee-double-native-set! bv 0 n)
-                   (bytevector-u64-native-ref bv 0))))
+    (let ((bits (let ((bv (make-bytevector 8)))
+                  (bytevector-ieee-double-native-set! bv 0 n)
+                  (bytevector-u64-native-ref bv 0))))
       ;; TODO: Show mantissa width when it's less than the full
       ;; precision of a flonum.
-      (expand n negative bits port)))
+      (expand n bits port)))
   (cond ((fixnum? n)
          (display-fixnum10 n p))
         ((int? n)
@@ -387,6 +388,19 @@
      (string->number s 10))
     ;; TODO: shortcut when the first character is a digit?
     ((s *radix*)
+     (define-syntax const-nan
+       (lambda (x)
+         (syntax-case x ()
+           ((_ sign)
+            (let ((bv (make-bytevector 4)))
+              (bytevector-u32-native-set! bv 0
+                                          (sys:bitwise-ior
+                                           (sys:bitwise-arithmetic-shift-left (syntax->datum #'sign) 31)
+                                           (sys:bitwise-arithmetic-shift-left #xff 23)
+                                           (sys:bitwise-arithmetic-shift-left #b1 22)))
+              (bytevector-ieee-single-native-ref bv 0))))))
+     (define c-nan.0 (const-nan 1))
+     (define c+nan.0 (const-nan 0))
      (define *idx* 0)
      (define (get-char)
        (cond ((fx=? (string-length s) *idx*)
@@ -553,8 +567,8 @@
                     (case r
                       ((nan)
                        (case sign
-                         ((+) (expect-i +nan.0))
-                         ((-) (expect-i -nan.0))
+                         ((+) (expect-i c+nan.0))
+                         ((-) (expect-i c-nan.0))
                          (else #f)))
                       ((inf)
                        (case sign
@@ -583,8 +597,8 @@
                  (case t
                    ((nan)
                     (case sign
-                      ((+) +nan.0)
-                      ((-) -nan.0)
+                      ((+) c+nan.0)
+                      ((-) c-nan.0)
                       (else
                        (unget-token sign)
                        #f)))
