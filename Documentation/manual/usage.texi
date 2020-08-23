@@ -1,67 +1,83 @@
 @node Using Loko
 @chapter Using Loko
 
-
 @node Building
 @section Building Loko
-
-(If you are using Arch Linux then Loko should be available in AUR).
 
 Download a release tarball from @url{https://scheme.fail} or clone the
 git repository: @code{git clone https://scheme.fail/git/loko.git/}.
 Release tarballs, git commits and tags are signed with the OpenPGP key
 0xE33E61A2E9B8C3A2.
 
-Loko Scheme needs an R6RS Scheme implementation for bootstrapping. It
-can currently be bootstrapped with Chez Scheme. It also depends on
-some packages from Akku. Follow these steps to compile Loko:
+The release tarball has everything needed for building Loko Scheme
+from GNU/Linux. It comes with the required Akku packages and a
+pre-built binary.
 
 @itemize
 @item
+@emph{(Optional if you have the release tarball).}
+
+Loko Scheme needs an R6RS
+Scheme implementation for bootstrapping. It can currently be
+bootstrapped with Chez Scheme.
+
 Install @url{https://cisco.github.io/ChezScheme/, Chez Scheme},
-version 9.5 or later, as a bootstrap compiler. You can skip this step
-if you have a pre-built @file{loko} binary (see below).
+version 9.5 or later, as a bootstrap compiler.
 
 @item
-Install the package manager @url{https://akkuscm.org, Akku.scm},
-version 1.0.0 or later.
+@emph{(Optional if you have the release tarball, but highly
+recommended and required for the samples).}
+
+Install the package manager
+@url{https://akkuscm.org, Akku.scm}, version 1.0.0 or later.
 
 @item
-Run @code{make} to compile Loko.
+Run @code{make} to compile Loko. GNU make is required.
 
 @item
 Install with @code{make install}.
 
 @item
-(Optional) Build and install the manual with @code{make install-info}.
+@emph{(Optional)} Build and install the manual with @code{make
+install-info}.
 @end itemize
-
-Once Loko is bootstrapped you can optionally build it with itself
-using `make selfcompile`.
-
-You can get the pre-compiled binary from the GitLab CI system. Go to
-@url{https://gitlab.com/weinholt/loko/-/tags}, click the download
-drop-down on the right, and select the ``build'' artifact under
-``Download artifacts'' (not one of the links on the top of the
-drop-down).
 
 The binaries tend toward being reproducible. There are some minor
 differences between the results from Chez Scheme and Loko Scheme due
 to different gensym implementations. This is fixable.
 
+@node Cross-compiling
+@subsection Cross-compiling
+
+Loko Scheme can run on NetBSD/amd64 and you can get such a binary
+by cross-compilation.
+
+Ensure that you have a working @code{loko-prebuilt} binary, e.g.@: by
+using the bootstrap target, or copy a working @code{loko} binary.
+Remove config.sls and uncomment the lines in the makefile for your
+target environment. (You can also pass them as arguments to make).
+Build the @code{loko} target as usual. You should now have a working
+binary for the target environment.
+
+@node Loko from a distribution
+@subsection Loko from a distribution
+
+If you are using Arch Linux then Loko should be available in AUR.
+
+(Please get in touch if you're packaging Loko for a distribution so
+your package can appear here).
+
 @node Running
 @section Running
 
 Loko Scheme runs either under an existing operating system kernel
-(currently only Linux), as a hardware virtual machine or directly on
-bare hardware. The same binary can be loaded on all three
-environments.
+(currently Linux and NetBSD), under a hardware virtual machine or
+directly on bare hardware.
 
-@subsection Running under Linux
+@subsection Running under Linux or NetBSD
 
-The @file{loko} binary is a statically linked ELF binary that Linux
-can load directly. It needs to be marked executable (@code{chmod 755
-loko}).
+The @file{loko} binary is a statically linked ELF binary that the
+kernel can load directly.
 
 Loko doesn't come with a built-in line editor. It is convenient to use
 rlwrap when running Loko: @code{rlwrap loko}. The rlwrap program adds
