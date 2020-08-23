@@ -102,6 +102,13 @@ The implementation of multiple values is based on @emph{An Efficient
 Implementation of Multiple Return Values in Scheme} by J.@: Michael
 Ashley and R.@: Kent Dybvig. Advice contained wherein not heeded.
 
+The R7RS-small standard library is based on code originally written by
+OKUMURA Yuki for the Yuni project.
+
+The floating point to string conversion is based on Bob Burger's code
+described in the paper @emph{Printing Floating-Point Numbers Quickly
+and Accurately}. Any bugs are our own.
+
 Thanks also to Abdulaziz Ghuloum for @emph{An Incremental Approach to
 Compiler Construction}, which helped me consolidate the Scheme
 compiler experience I had already accumulated through experimentation.
