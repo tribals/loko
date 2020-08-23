@@ -3468,7 +3468,7 @@
         ((x . rest)
          (let ((x^ (syntax->datum x)))
            (or (symbol? x^)
-               (and numeric-ok? (and (integer? x) (exact? x) (>= x 0)))))
+               (and numeric-ok? (and (integer? x^) (exact? x^) (>= x^ 0)))))
          (let-values (((x* v*) (parse rest)))
            (values (cons (syntax->datum x) x*) v*)))
         (() (values '() '()))
