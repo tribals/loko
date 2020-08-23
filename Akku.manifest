@@ -1,8 +1,8 @@
 #!r6rs ; -*- mode: scheme; coding: utf-8 -*-
 (import (akku format manifest))
 
-(akku-package ("loko-scheme" "0.5.1-beta.0")
-  (synopsis "R6RS Scheme compiler for Linux and PCs")
+(akku-package ("loko-scheme" "0.6.0-beta.0")
+  (synopsis "Scheme compiler for Linux, NetBSD/amd64 and PCs")
   (authors "Göran Weinholt")
   (license "AGPL-3.0-or-later")
   (depends ("laesare" "^1.0.0") ("pfds" "^0.3.0") ("machine-code" "^2.1.0"))
