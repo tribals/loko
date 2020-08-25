@@ -80,6 +80,7 @@
   (define (display . x) x)
   (define (tail? b) (fx=? (fxand b #b11000000) #b10000000))
   (define fxasl fxarithmetic-shift-left)
+  (define at-start #t)
   (define (decoder str stri0 strc buf bufi bufc)
     ;; If bufc is zero then we have an eof
     (let ((stre (fx+ stri0 strc))
@@ -103,6 +104,7 @@
                             (values stri bufi))))))))))
         (cond
           ((or (fx=? stri stre) (fx=? bufi bufe))
+           (set! at-start #f)
            (values stri bufi))
           (else
            (display "\n")
@@ -150,6 +152,8 @@
                                ((not (tail? b3))
                                 (display " error 3c\n")
                                 (err 2))
+                               ((and (eqv? v #xFEFF) (eqv? stri 0) at-start) ;skip BOM
+                                (lp stri (fx+ bufi 3)))
                                (else
                                 (string-set! str stri (integer->char v))
                                 (lp (fx+ stri 1) (fx+ bufi 3))))))
