@@ -39,8 +39,9 @@
     (only (psyntax compat) pretty-print)
     (rnrs))
 
-(define (assemble-text-file filename code primlocs)
-  (define (print . x) (for-each display x) (newline))
+(define (assemble-text-file filename code primlocs verbose)
+  (define (print . x)
+    (when verbose (for-each display x) (newline)))
   (define (generate-assembler code)
     ;; Returns text and data.
     (print "Generating code...")
@@ -73,9 +74,9 @@
           ;; (for-each (lambda (x) (write x) (newline)) asm)
           (let-values ([(binary symbols)
                         (assemble (config-target-cpu) asm)])
-            (print "Writing " filename)
+            (display filename)
+            (newline)
             (put-bytevector p binary)
-            (display "Done.\n")
             #;
             (let-values (((syms addrs) (hashtable-entries symbols)))
               (display "Symbol table:\n")
@@ -83,7 +84,9 @@
                (lambda (label addr)
                  (print (number->string addr 16) " - " label))
                syms addrs)
-              (newline))))))))
+              (newline))))))
+    (when verbose
+      (display "Done.\n"))))
 
 ;; The input to compiler-passes comes from psyntax. The output goes
 ;; to a code generator.

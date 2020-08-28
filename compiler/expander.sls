@@ -1403,14 +1403,15 @@
     ((not (assq (cdar subst) env)) (prune-subst (cdr subst) env))
     (else (cons (car subst) (prune-subst (cdr subst) env)))))
 
-(define (expand-all files top-level-file use-primlocs freestanding)
+(define (expand-all files top-level-file use-primlocs freestanding verbose)
   (define ls '())
   (let-values (((name* code* subst env) (make-init-code)))
     (for-each
      (lambda (file)
-       (display " ")
-       (display file)
-       (newline)
+       (when verbose
+         (display " ")
+         (display file)
+         (newline))
        (load file
              (lambda (x)
                (let-values (((name code export-subst export-env)
@@ -1437,9 +1438,10 @@
                   (set! name* (cons name name*))
                   (set! code* (cons exp code*))))))
       (cond (top-level-file
-             (display " ")
-             (display top-level-file)
-             (newline)
+             (when verbose
+               (display " ")
+               (display top-level-file)
+               (newline))
              (expand-top-level '(*main*) (read-code top-level-file)))
             (else
              (expand-top-level '(*main*) '((import)))))
@@ -1517,13 +1519,13 @@
 ;; Expand an a list of .sls files followed by an optional .sps file.
 ;; The .sps file can pull in additional libraries. Returns a list of
 ;; names, a list of core forms and export locations.
-(define (expand-files scheme-library-files scheme-program-file use-primlocs freestanding)
+(define (expand-files scheme-library-files scheme-program-file use-primlocs freestanding verbose)
   (initialize)
   (let-values (((name* core* locs)
                 (parameterize ((current-library-collection (copy-collection bootstrap-collection)))
                   (expand-all scheme-library-files
                               scheme-program-file
-                              use-primlocs freestanding))))
+                              use-primlocs freestanding verbose))))
     #;
     (current-primitive-locations
      (lambda (x)
