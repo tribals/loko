@@ -28,7 +28,8 @@
           library-stale-warning
           file-locator-resolution-error
           label-binding set-label-binding! remove-location
-          features)
+          features
+          top-level-language)
   (import
     (only (loko runtime reader)
           read-annotated annotation? annotation-expression
@@ -41,6 +42,9 @@
     (only (psyntax system $bootstrap)
           gensym void eval-core symbol-value set-symbol-value!
           pretty-print))
+
+  (define top-level-language
+    (make-parameter 'r6rs))
 
   (define *LABELS* (make-eq-hashtable))
 
@@ -79,31 +83,6 @@
     ;;; please override this in your production implementation
     (error 'file-locator "cannot find library" libname failed-list y))
 
-  ;;; we represent records as vectors for portability but this is
-  ;;; not nice.  If your system supports compile-time generative
-  ;;; records, replace the definition of define-record with your
-  ;;; system supplied definition (which you should support in the
-  ;;; expander first of course).
-  ;;; if your system allows associating printers with records,
-  ;;; a printer procedure is provided (so you can use it in the
-  ;;; output of the macro).  The printers provided take two
-  ;;; arguments, a record instance and an output port.  They
-  ;;; output something like #<stx (foo bar)> or #<library (rnrs)>
-  ;;; to the port.
-  ;;;
-  ;;; The following should be good for full R6RS implementations.
-  ;;;
-  ;;;   (define-syntax define-record
-  ;;;     (syntax-rules ()
-  ;;;       ((_ name (field* ...) printer)
-  ;;;        (define-record name (field* ...)))
-  ;;;       ((_ name (field* ...))
-  ;;;        (define-record-type name
-  ;;;           (sealed #t)     ; for better performance
-  ;;;           (opaque #t)     ; for security
-  ;;;           (nongenerative) ; for sanity
-  ;;;           (fields field* ...)))))
-
   ;; borrowed from mosh
   (define-syntax define-record
     (lambda (x)
@@ -124,9 +103,7 @@
         [(_ name (field* ...) printer)
          #`(begin
              (define-record name (field* ...))
-             (define rp (record-writer (record-type-descriptor name) printer))
-             #;
-             (define rp (make-record-printer 'name printer)))]
+             (define rp (record-writer (record-type-descriptor name) printer)))]
         [(_ name (field* ...))
          (with-syntax ([(getter* ...)
                         (map (gen-getter #'name) #'(field* ...))]

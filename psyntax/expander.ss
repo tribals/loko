@@ -4010,7 +4010,17 @@
     (syntax-match e* ()
       (((import imp* ...) b* ...)
        (eq? (syntax->datum import) 'import)
-       (values imp* b*))
+       (case (top-level-language)
+         ((r6rs)
+          (values imp* b*))
+         (else
+          (let lp ((imp* imp*) (b* b*))
+            (syntax-match b* ()
+              (((import imp^* ...) b^* ...)
+               (eq? (syntax->datum import) 'import)
+               (lp (append imp* imp^*) b^*))
+              (_
+               (values imp* b*)))))))
       (((import . x) . y)
        (eq? (syntax->datum import) 'import)
        (syntax-violation 'expander

@@ -37,13 +37,27 @@ rlwrap or perhaps emacs.
 The interactive and script modes use an interpreter, which should be
 functionally equivalent to compiled code, but slower.
 .PP
-The compiler takes an R6RS top-level program and compiles it to a
-statically linked binary. The Loko Scheme runtime is embedded in the
-binary, along with any required libraries. A caveat is that
-the linked libraries are not available to eval.
+The compiler takes a top-level program and compiles it to a statically
+linked binary. The Loko Scheme runtime is embedded in the binary,
+along with any required libraries. A caveat is that the linked
+libraries are not available to eval, so they need to be available as
+source code in the library path.
 .
 .
 .SH OPTIONS
+The following options are recognized:
+.TP
+.B \-std=\fIlang\fR
+Select the language that will be supported. This currently only affects
+the semantics for top-level programs. These languages are supported:
+.I r6rs
+and
+.IR r7rs .
+R7RS programs can have multiple import declarations at the start of
+the program. In R6RS only the first is a declaration and the following
+ones are normal expressions that may be assigned a meaning through an
+imported library.
+.PP
 The following options are recognized when Loko is invoked as a compiler.
 .TP
 .B \-ftarget=\fItarget\fR

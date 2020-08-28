@@ -31,7 +31,8 @@
           file-locator-resolution-error
           label-binding set-label-binding! remove-location
           format
-          features)
+          features
+          top-level-language)
   (import
     (only (laesare reader)
           make-reader annotation? annotation-expression
@@ -47,6 +48,8 @@
             (gensym gensym*)))
 
 (define (features) '())
+
+(define (top-level-language) 'r6rs)
 
 (define *LABELS* (make-eq-hashtable))
 

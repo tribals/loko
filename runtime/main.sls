@@ -35,6 +35,7 @@
     (only (loko runtime init) init-set! set-file-mode)
     (only (loko runtime repl) banner repl)
     (only (psyntax expander) compile-r6rs-top-level new-interaction-environment)
+    (only (psyntax compat) top-level-language)
     (only (loko runtime reader) read-annotated)
     (loko runtime fibers)
     (loko match))
@@ -132,6 +133,15 @@
        (loop-args (cons exec-name rest) '(eval use-primlocs))]
       [(exec-name "-ffreestanding" . rest)
        (loop-args (cons exec-name rest) '(freestanding))]
+      [(exec-name (? (lambda (x) (string-prefix? "-std=" x)) std) . rest)
+       (let ((std (string->symbol (substring std (string-length "-std=") (string-length std)))))
+         (unless (memq std '(r6rs r7rs))
+           (display "Unknown language standard: " (current-error-port))
+           (write std (current-error-port))
+           (newline (current-error-port))
+           (exit 1))
+         (top-level-language std)
+         (loop-args (cons exec-name rest) options))]
 
       [(exec-name "--compile" sps-fn "--output" out-fn)
        (compile-program out-fn sps-fn options)
@@ -141,7 +151,7 @@
        (repl)
        (flush-output-port (current-output-port))
        ;; All polite Schemes say good bye
-       (display (if (memq 'r7rs (print-dialects))
+       (display (if (eq? 'r7rs (top-level-language))
                     "Yaṅ-kiñci samudaya-dhammaṁ sabban-taṁ nirodha-dhammanti.\n"
                     "Sabbaṁ pahāya gamanīyaṁ.\n"))
        (exit 0)]
