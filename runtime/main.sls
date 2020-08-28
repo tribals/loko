@@ -77,6 +77,15 @@
     (and (fx>=? strlen pfxlen)
          (string=? pfx (substring str 0 pfxlen)))))
 
+;; Takes a filename and returns the default executable filename.
+;; "foo/bar.sps" => "foo/bar", "foo/bar" => "foo/bar.exe"
+(define (executable-name sps-fn)
+  (cond ((memv #\. (reverse (string->list sps-fn)))
+         => (lambda (c*)
+              (list->string (reverse (cdr c*)))))
+        (else
+         (string-append sps-fn ".exec"))))
+
 (define (main)
   ;; Sanity check
   (guard (exn (else #f))
@@ -146,6 +155,11 @@
       [(exec-name "--compile" sps-fn "--output" out-fn)
        (compile-program out-fn sps-fn options)
        (set-file-mode out-fn #o755)]
+      [(exec-name "--compile" sps-fn)
+       (let ((out-fn (executable-name sps-fn)))
+         (assert (not (equal? sps-fn out-fn)))
+         (compile-program out-fn sps-fn options)
+         (set-file-mode out-fn #o755))]
       [(exec-name)
        (banner (current-output-port))
        (repl)
