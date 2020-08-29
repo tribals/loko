@@ -1,4 +1,4 @@
-Subject: ANN: Loko Scheme version 0.6.9
+Subject: ANN: Loko Scheme version 0.6.0
 
 Loko Scheme 0.6.0 is now available from:
 
