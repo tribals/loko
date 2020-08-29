@@ -95,9 +95,9 @@ Indices
 
 @include lib-std.texi
 @include lib-base.texi
+@include lib-apropos.texi
 @include lib-fibers.texi
 @include lib-unsafe.texi
-@include lib-apropos.texi
 @include lib-target.texi
 
 @node Repair instructions
