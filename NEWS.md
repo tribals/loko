@@ -1,3 +1,43 @@
+# Version 0.6.0
+
+Loko Scheme 0.6.0 introduces support for R7RS-small. The release
+tarballs now include a pre-built compiler and all dependencies needed
+for building Loko.
+
+This version also introduces new features, bug fixes and other
+changes:
+
+* Floating point numbers are now printed in decimal or scientific
+  format (depending on the exponent).
+
+* Improved tracking of source code location and reporting of arity
+  assertions.
+
+* Updated SRFI 170 to draft #10.
+
+* Added SRFI 174 and SRFI 198 (draft #3).
+
+* New `load-program` procedure that can be used to load and run
+  top-level programs.
+
+* The `--script` argument now uses script semantics (similar to
+  `load`) instead of top-level semantics.
+
+* The new `(loko apropos)` library lets you look up exported names in
+  environments and libraries.
+
+* The compiler no longer prints every file and library it is working
+  with.
+
+* Fixed an infinite loop in cp0's handling of `not`.
+
+Please be aware that as part of introducing R7RS support, a small
+inconsistency with R6RS has been introduced. Vectors are currently
+self-evaluating even in R6RS code. This will be fixed in a later
+version.
+
+See git for a full list of changes.
+
 # Version 0.5.0
 
 With this version only a single test in the Racket R6RS test suite
