@@ -58,6 +58,7 @@
 
     (srfi :98)
     (srfi :170)
+    (srfi :198 private)
 
     (only (loko system $host) enable-signal acknowledge-signal wait-signal-operation))
 
