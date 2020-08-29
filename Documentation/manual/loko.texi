@@ -86,16 +86,18 @@ Indices
 
 @menu
 * Standard libraries::          The @code{(rnrs)} and @code{(srfi :NNN)} libraries
-* Base library::                The @code{(loko)} library.
-* Fibers::                      Lightweight concurrency, @code{(loko system fibers)}.
-* Unsafe procedures::           Ways out of the box with @code{(loko system unsafe)}.
-* Target libraries::            Libraries that don't work everywhere.
+* Base library::                The @code{(loko)} library
+* Apropos::                     Symbol name lookup, @code{(loko apropos)}
+* Fibers::                      Lightweight concurrency, @code{(loko system fibers)}
+* Unsafe procedures::           Ways out of the box with @code{(loko system unsafe)}
+* Target libraries::            Libraries that don't work everywhere
 @end menu
 
 @include lib-std.texi
 @include lib-base.texi
 @include lib-fibers.texi
 @include lib-unsafe.texi
+@include lib-apropos.texi
 @include lib-target.texi
 
 @node Repair instructions

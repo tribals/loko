@@ -251,12 +251,18 @@ package manager Akku.
 Loko can compile R6RS top-level programs:
 
 @example
-loko --compile hello.sps --output hello
+loko --compile hello.sps
 @end example
 
-The above will compiler the R6RS top-level program @file{hello.sps}
+The above will compile the R6RS top-level program @file{hello.sps}
 and create the binary @file{hello}, which will run on Linux and bare
 metal.
+
+To compile an R7RS program:
+
+@example
+loko -std=r7rs --compile hello.sps
+@end example
 
 Libraries are looked up from the @env{LOKO_LIBRARY_PATH} environment
 variable (which is automatically set by the package manager Akku). The
@@ -264,7 +270,7 @@ use of @code{eval} is disabled by default to speed up builds, but can
 be enabled with @code{-feval}:
 
 @example
-loko -feval --compile hello.sps --output hello
+loko -feval --compile hello.sps
 @end example
 
 The supported targets can be changed with @code{-ftarget=TARGET}. The
@@ -274,7 +280,7 @@ metal.
 
 An additional weird target is provided. It is called @code{polyglot}
 and creates binaries that run on Linux, NetBSD and bare metal. This is
-even less useful than it seems.
+even less useful than it seems and may be removed in the future.
 
 You can also omit the normal Scheme libraries. If you use
 @code{-ffreestanding} then only the assembler based runtime is added

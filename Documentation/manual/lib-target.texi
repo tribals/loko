@@ -1,6 +1,6 @@
 @c -*-texinfo-*-
 @c Loko Scheme Developer's Manual.
-@c Copyright © 2019 Göran Weinholt
+@c Copyright © 2019, 2020 Göran Weinholt
 @c See loko.texi for the license.
 
 @node Target libraries
@@ -17,6 +17,14 @@ syscall interface (UAPI).
 @item
 @code{(loko arch amd64 linux-syscalls)} -- thin wrappers around Linux
 syscalls.
+
+@item
+@code{(loko arch amd64 netbsd-numbers)} -- constants used in the
+NetBSD syscall interface.
+
+@item
+@code{(loko arch amd64 netbsd-syscalls)} -- thin wrappers around
+NetBSD/amd64 syscalls.
 
 @end itemize
 

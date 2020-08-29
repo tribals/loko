@@ -272,6 +272,10 @@ your code non-portable. It is provided for compatibility with other
 Scheme implementations.
 @end deffn
 
+@deffn Procedure load-program filename
+Load and run the R6RS program @var{filename}.
+@end deffn
+
 @c Local Variables:
 @c TeX-master: "loko.texi"
 @c End:
