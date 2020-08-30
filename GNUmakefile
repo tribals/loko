@@ -144,22 +144,22 @@ install: all
 # Libraries for users
 	$(INSTALL) -m 0755 -d                                  $(DESTDIR)$(PREFIX)/share/r6rs/scheme
 	$(INSTALL) -m 0644 lib/scheme/base.loko.sls            $(DESTDIR)$(PREFIX)/share/r6rs/scheme
-	$(INSTALL) -m 0644 lib/scheme/base.loko.sls            $(DISTDIR)$(PREFIX)/share/r6rs/scheme
-	$(INSTALL) -m 0644 lib/scheme/case-lambda.loko.sls     $(DISTDIR)$(PREFIX)/share/r6rs/scheme
-	$(INSTALL) -m 0644 lib/scheme/char.loko.sls	       $(DISTDIR)$(PREFIX)/share/r6rs/scheme
-	$(INSTALL) -m 0644 lib/scheme/complex.loko.sls	       $(DISTDIR)$(PREFIX)/share/r6rs/scheme
-	$(INSTALL) -m 0644 lib/scheme/cxr.loko.sls	       $(DISTDIR)$(PREFIX)/share/r6rs/scheme
-	$(INSTALL) -m 0644 lib/scheme/eval.loko.sls	       $(DISTDIR)$(PREFIX)/share/r6rs/scheme
-	$(INSTALL) -m 0644 lib/scheme/file.loko.sls	       $(DISTDIR)$(PREFIX)/share/r6rs/scheme
-	$(INSTALL) -m 0644 lib/scheme/inexact.loko.sls	       $(DISTDIR)$(PREFIX)/share/r6rs/scheme
-	$(INSTALL) -m 0644 lib/scheme/lazy.loko.sls	       $(DISTDIR)$(PREFIX)/share/r6rs/scheme
-	$(INSTALL) -m 0644 lib/scheme/load.loko.sls	       $(DISTDIR)$(PREFIX)/share/r6rs/scheme
-	$(INSTALL) -m 0644 lib/scheme/process-context.loko.sls $(DISTDIR)$(PREFIX)/share/r6rs/scheme
-	$(INSTALL) -m 0644 lib/scheme/r5rs.loko.sls	       $(DISTDIR)$(PREFIX)/share/r6rs/scheme
-	$(INSTALL) -m 0644 lib/scheme/read.loko.sls	       $(DISTDIR)$(PREFIX)/share/r6rs/scheme
-	$(INSTALL) -m 0644 lib/scheme/repl.loko.sls	       $(DISTDIR)$(PREFIX)/share/r6rs/scheme
-	$(INSTALL) -m 0644 lib/scheme/time.loko.sls	       $(DISTDIR)$(PREFIX)/share/r6rs/scheme
-	$(INSTALL) -m 0644 lib/scheme/write.loko.sls           $(DISTDIR)$(PREFIX)/share/r6rs/scheme
+	$(INSTALL) -m 0644 lib/scheme/base.loko.sls            $(DESTDIR)$(PREFIX)/share/r6rs/scheme
+	$(INSTALL) -m 0644 lib/scheme/case-lambda.loko.sls     $(DESTDIR)$(PREFIX)/share/r6rs/scheme
+	$(INSTALL) -m 0644 lib/scheme/char.loko.sls	       $(DESTDIR)$(PREFIX)/share/r6rs/scheme
+	$(INSTALL) -m 0644 lib/scheme/complex.loko.sls	       $(DESTDIR)$(PREFIX)/share/r6rs/scheme
+	$(INSTALL) -m 0644 lib/scheme/cxr.loko.sls	       $(DESTDIR)$(PREFIX)/share/r6rs/scheme
+	$(INSTALL) -m 0644 lib/scheme/eval.loko.sls	       $(DESTDIR)$(PREFIX)/share/r6rs/scheme
+	$(INSTALL) -m 0644 lib/scheme/file.loko.sls	       $(DESTDIR)$(PREFIX)/share/r6rs/scheme
+	$(INSTALL) -m 0644 lib/scheme/inexact.loko.sls	       $(DESTDIR)$(PREFIX)/share/r6rs/scheme
+	$(INSTALL) -m 0644 lib/scheme/lazy.loko.sls	       $(DESTDIR)$(PREFIX)/share/r6rs/scheme
+	$(INSTALL) -m 0644 lib/scheme/load.loko.sls	       $(DESTDIR)$(PREFIX)/share/r6rs/scheme
+	$(INSTALL) -m 0644 lib/scheme/process-context.loko.sls $(DESTDIR)$(PREFIX)/share/r6rs/scheme
+	$(INSTALL) -m 0644 lib/scheme/r5rs.loko.sls	       $(DESTDIR)$(PREFIX)/share/r6rs/scheme
+	$(INSTALL) -m 0644 lib/scheme/read.loko.sls	       $(DESTDIR)$(PREFIX)/share/r6rs/scheme
+	$(INSTALL) -m 0644 lib/scheme/repl.loko.sls	       $(DESTDIR)$(PREFIX)/share/r6rs/scheme
+	$(INSTALL) -m 0644 lib/scheme/time.loko.sls	       $(DESTDIR)$(PREFIX)/share/r6rs/scheme
+	$(INSTALL) -m 0644 lib/scheme/write.loko.sls           $(DESTDIR)$(PREFIX)/share/r6rs/scheme
 
 	$(INSTALL) -m 0755 -d                             $(DESTDIR)$(PREFIX)/share/r6rs/loko/arch/amd64
 	$(INSTALL) -m 0644 arch/amd64/linux-numbers.sls   $(DESTDIR)$(PREFIX)/share/r6rs/loko/arch/amd64
