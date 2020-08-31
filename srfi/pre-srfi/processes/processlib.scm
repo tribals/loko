@@ -169,7 +169,9 @@
 (define (setup-ports plist)
   (let lp ((plist plist))
     (cond ((null? plist) '())
-          ((fixnum? (car plist)) (cons (cons (car plist) (cadr plist)) (lp)))
+          ((fixnum? (car plist))
+           (cons (cons (car plist) (cadr plist))
+                 (lp (cddr plist))))
           (else (lp (cddr plist))))))
 
 (define (setup-validate setup ports cmd args)
