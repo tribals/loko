@@ -151,7 +151,7 @@
                    (make-process-exception)
                    (make-who-condition 'make-process)
                    (make-message-condition "Failed to exec program")
-                   (make-irritants-condition (list setup cmd args))
+                   (make-irritants-condition (cons* setup cmd args))
                    (make-syscall-error function errno))))
                (else
                 (if (setup-ref setup 'wait #f)
@@ -404,9 +404,13 @@
           (let ((dirs (cond ((get-environment-variable "PATH")
                              => (lambda (s) (string-split s #\:)))
                             (else '("")))))
-            (for-all (lambda (dir)
-                       (execve (string->utf8z (path-join dir cmd)) args^ env^))
-                     dirs))
+            (let lp ((dirs dirs))
+              (guard (exn
+                      ((and (not (null? (cdr dirs)))
+                            (syscall-errno-condition? exn))
+                       (lp (cdr dirs))))
+                (let ((dir (car dirs)))
+                  (execve (string->utf8z (path-join dir cmd)) args^ env^)))))
           (execve (string->utf8z cmd) args^ env^)))))
 
 (define (process-exec setup cmd . args)
