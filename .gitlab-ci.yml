@@ -65,6 +65,17 @@ test_netbsd:
     paths:
       - loko.netbsd-amd64
 
+# Bootstrap from Chez Scheme and then rebootstrap from Loko
+test_rebootstrap:
+  stage: test
+  interruptible: true
+  needs: []
+  before_script:
+    - apk add --no-cache make tar
+  script:
+    - make
+    - make rebootstrap
+
 test_built:
   stage: test
   interruptible: true

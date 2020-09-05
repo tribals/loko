@@ -48,11 +48,12 @@ loko: .akku/env config.sls loko-prebuilt
 	if [ -f loko ]; then mv -f loko loko.old; fi
 	mv -f loko.out loko
 
-munchausen: .akku/env config.sls loko
+# Bootstrap Loko using Loko's interpreter. Very slow.
+rebootstrap: .akku/env config.sls loko
 	LOKO_SOURCE=.akku/lib .akku/env ./loko --program compile-loko.sps
-	chmod +x loko.out
-	if [ -f loko ]; then mv -f loko loko.old; fi
-	mv -f loko.out loko
+	chmod +x loko-prebuilt.out
+	if [ -f loko-prebuilt ]; then mv -f loko-prebuilt loko-prebuilt.old; fi
+	mv -f loko-prebuilt.out loko-prebuilt
 
 scheme-script: loko
 	if [ -f scheme-script ]; then mv -f scheme-script scheme-script.old; fi

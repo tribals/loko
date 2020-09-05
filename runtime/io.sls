@@ -163,7 +163,9 @@
 
 (define-record-type transcoder
   (fields codec eol-style error-handling-mode)
-  (sealed #t) (opaque #f) #;(nongenerative)
+  (sealed #t)
+  (opaque #f)
+  (nongenerative transcoder-56083a04-ec39-49a3-9a4e-a1891ed48f72)
   (protocol
    (lambda (p)
      (define make-transcoder

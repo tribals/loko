@@ -100,4 +100,10 @@
        (else
         (error '$box-header-type-eq? "Not implemented" obj type))))
     ((obj type mask test)
-     (error '$box-header-type-eq? "Not implemented" obj type mask test)))))
+     (case type
+       ((port)
+        (and (sys:$box-header-type-eq? obj 'port)
+             (let ((t ($box-header-value obj)))
+               (fx=? test (fxand t mask)))))
+       (else
+        (error '$box-header-type-eq? "Not implemented" obj type mask test)))))))
