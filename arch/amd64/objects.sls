@@ -280,7 +280,6 @@
     (cond
       ((immediate v))
 
-      ;; TODO: check that shared structures work.
       ((pair? v)
        (with-interning-table (objs v)
          (generate (tag 'pair) v (encode (car v)) (encode (cdr v)))))
@@ -309,8 +308,8 @@
          (let* ((name (symbol->string v))
                 (unique (gensym->unique-string v))
                 (hash (string-hash* unique))
-                (ret (generate (tag 'box) v (box-header 'symbol #t #b11 4)
-                               (encode (string->utf8 name))
+                (ret (generate (tag 'box) v (box-header 'symbol #t #b111 4)
+                               (encode name)
                                (immediate hash)
                                (encode (string->utf8 unique)))))
            ;; This makes the assembler line for the gensym index
@@ -324,8 +323,8 @@
        (with-interning-table (symbols v)
          (let* ((name (symbol->string v))
                 (hash (string-hash* name)))
-           (generate (tag 'box) v (box-header 'symbol #t #b00 2)
-                     (encode (string->utf8 name))
+           (generate (tag 'box) v (box-header 'symbol #t #b100 2)
+                     (encode name)
                      (immediate hash)))))
 
       ((and (integer? v) (exact? v)

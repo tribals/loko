@@ -36,18 +36,6 @@
     (except (rnrs) map)
     (only (rnrs mutable-pairs) set-car!))
 
-(define (bytevector<? x y)
-  (let* ((xlen (bytevector-length x))
-         (ylen (bytevector-length y))
-         (end (fxmin xlen ylen)))
-    (let lp ((i 0))
-      (if (fx=? i end)
-          (fx<? xlen ylen)
-          (let ((diff (fx- (bytevector-u8-ref x i) (bytevector-u8-ref y i))))
-            (if (eqv? diff 0)
-                (lp (fx+ i 1))
-                (fxnegative? diff)))))))
-
 (define hashtable->minimal-perfect-hashtable
   ;; Algorithm from http://stevehanov.ca/blog/index.php?id=119
   (let ((EMPTY (vector 'empty)))
@@ -59,9 +47,9 @@
              (V (make-vector size EMPTY)))
         (vector-for-each
          (lambda (key)
-           (let ((idx (fxmod (bytevector-hash key) size)))
+           (let ((idx (fxmod (string-hash* key) size)))
              (vector-set! buckets idx (cons key (vector-ref buckets idx)))))
-         (vector-sort bytevector<? (hashtable-keys dict))) ;reproducability
+         (vector-sort string<? (hashtable-keys dict))) ;reproducability
         ;; Longest bucket first
         (vector-sort! (lambda (x y) (> (length x) (length y)))
                       buckets)
@@ -71,13 +59,13 @@
               (if (and (pair? bucket) (pair? (cdr bucket)))
                   (let lp ((d 1) (b* bucket) (slots '()))
                     (cond ((pair? b*)
-                           (let ((slot (fxmod (bytevector-hash (car b*) d) size)))
+                           (let ((slot (fxmod (string-hash* (car b*) d) size)))
                              (if (or (not (eq? (vector-ref V slot) EMPTY))
                                      (memv slot slots))
                                  (lp (+ d 1) bucket '())
                                  (lp d (cdr b*) (cons slot slots)))))
                           (else
-                           (vector-set! G (fxmod (bytevector-hash (car bucket)) size) d)
+                           (vector-set! G (fxmod (string-hash* (car bucket)) size) d)
                            (for-each (lambda (slot key)
                                        (vector-set! V slot (hashtable-ref dict key #f))
                                        (vector-set! K slot key))
@@ -100,7 +88,7 @@
                           (cond ((pair? bucket)
                                  (let ((slot (car free))
                                        (key (car bucket)))
-                                   (vector-set! G (fxmod (bytevector-hash key) size)
+                                   (vector-set! G (fxmod (string-hash* key) size)
                                                 (- -1 slot))
                                    (vector-set! V slot (hashtable-ref dict key #f))
                                    (vector-set! K slot key)
@@ -3043,17 +3031,17 @@
     (emit-data `(%label bootstrap-symbols))
     ;; k* is a vector of host symbols and v* is a vector of assembler
     ;; labels for those symbols. Things like (+ #(const ...) 1).
-    (let ((bv->sym (make-hashtable bytevector-hash equal?)))
+    (let ((str->sym (make-hashtable string-hash string=?)))
       (let-values (((k* v*) (hashtable-entries symbols)))
         (vector-for-each
          (lambda (k v)
-           (hashtable-set! bv->sym (string->utf8 (symbol->string k)) v))
+           (hashtable-set! str->sym (symbol->string k) v))
          k* v*)
-        ;; The perfect hashtable can take any bytevector and find the
+        ;; The perfect hashtable can take any string and find the
         ;; symbol that matches it, if there is such a symbol. You
         ;; always gets some symbol, but you must verify that it's the
         ;; right one.
-        (let-values (((G K V) (hashtable->minimal-perfect-hashtable bv->sym)))
+        (let-values (((G K V) (hashtable->minimal-perfect-hashtable str->sym)))
           ;; TODO: G could be a vector of integers that can fit the
           ;; length of the vector * 2, maybe an s16.
           (let ((G-label (vector 'G)) (V-label (vector 'V)))

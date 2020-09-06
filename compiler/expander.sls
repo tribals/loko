@@ -1104,6 +1104,7 @@
 
     ;; Procedures that cp0 can emit calls to
     (bitwise-lsr)
+    (symbol-ref)
 
     ;; The (loko system r7rs) library.
     ;; Users should use these via (scheme base) or (scheme write).

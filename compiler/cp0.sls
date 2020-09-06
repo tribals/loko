@@ -361,6 +361,20 @@
          [(op)
           (cp0-not op source ctxt env ec sc)]
          [_ #f]))
+      ((string-ref)
+       (match operand*
+         [((? funcall? v) k)
+          (let ([op (funcall-operator v)])
+            (and (primref? op)
+                 (case (primref-name op)
+                   [(symbol->string)
+                    ;; (string-ref (symbol->string sym) k) => (symbol-ref sym k)
+                    (match (funcall-operand* v)
+                      [(sym)
+                       (F 'symbol-ref sym k)]
+                      [else #f])]
+                   [else #f])))]
+         [_ #f]))
       ;; TODO: bytevector-[su]int-{ref,set!} can sometimes be
       ;; rewritten to better procedures.
       ;; TODO: fxior, remove 0 arguments
