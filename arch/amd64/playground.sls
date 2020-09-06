@@ -91,10 +91,21 @@
   ;; A good reference on this is "How to Benchmark Code Execution
   ;; Times on Intel® IA-32 and IA-64 Instruction Set Architectures
   ;; (324264-001)." This should preferably run without interrupts.
+  ;;
   ;; Under Linux the thread should be pinned to a CPU (see taskset).
+  ;;
   ;; Any sort of power optimizations and core boosting should really
-  ;; be turned off. TODO: add a complexity count, as in the paper?
-  ;; TODO: read the cycle count with RDPMC
+  ;; be turned off.
+  ;;
+  ;; Recent CPUs have a lower-resolution TSC. Increments are either 1
+  ;; or 20—36. See Appendix A of "Take A Way: Exploring the Security
+  ;; Implications of AMD's Cache Way Predictors" (Lipp, et al.) 2020.
+  ;; 10.1145/3320269.3384746.
+  ;; <https://hal.inria.fr/hal-02866777/document>.
+  ;;
+  ;; TODO: add a complexity count, as in the paper?
+  ;; TODO: read the cycle count with RDPMC.
+  (define-syntax tsc-resolution (identifier-syntax 100))
   (define (print . x) (for-each display x) (newline))
   (define (fmt v)
     (let* ((s (number->string (exact (round (* v 100)))))
@@ -110,51 +121,61 @@
       ((fx=? i 3))
     ;; Warm up the code.
     (thunk))
-  (let lp ((least (expt 2 60))
-           (greatest 0)
-           (i iterations)
-           (n 0)
-           (sum 0)
-           (sumsq 0))
-    (cond ((fxzero? i)
-           (let* ((µ (/ sum n))
-                  (σ² (/ (- sumsq (/ (* sum sum) n))
-                         n))          ;For s² use (/ ... (- n 1))
-                  (σ (sqrt σ²)))
-             ;; I use the population variance, because the whole
-             ;; population was sampled. Outliers were discarded, but
-             ;; they are not wanted anyway.
-             (print "\n  The cycle count varied between " least " and " greatest)
-             (print "  (Arithmetic mean)      µ  = " (fmt µ))
-             (print "  (Standard deviation)   σ  = " (fmt σ))
-             (print "  (Population variance)  σ² = " (fmt σ²))
-             (display "                    min x_i = µ")
-             (let ((devs (/ (- least µ) σ)))
-               (cond ((positive? devs) (print "+" (fmt devs) "σ"))
-                     ((negative? devs) (print (fmt devs) "σ")))
-               (print "  Used " n " samples ("
-                      (- iterations n) " outliers discarded).")
-               (when (> (abs devs) 1)
-                 (print "\n  You might have a bad test setup. Disable frequency scaling, etc.\n"
-                        "  Do not simply rerun the test until this message disappears.\n")))
-             least))
-          (else
-           (let ((tsc0 (rdtsc 'start)))
-             (thunk)
-             (let ((cycles (fx- (rdtsc 'stop) tsc0)))
-               (assert (fx>=? cycles 0))
-               (when (< cycles least)
-                 (print "New minimum is " cycles " cycles with " i " iterations to go."))
-               (let ((least (min cycles least))
-                     (greatest (max cycles greatest))
-                     (i (fx- i 1)))
-                 ;; Discard outliers. Doing this seems questionable.
-                 (if (> cycles (* least 2))
-                     (lp least greatest i n sum sumsq)
-                     (lp least greatest i
-                         (+ n 1)
-                         (+ sum cycles)
-                         (+ sumsq (* cycles cycles)))))))))))
+  (let ((iterations (fxdiv (fx+ iterations (fx- tsc-resolution 1)) tsc-resolution)))
+    (let lp ((least (greatest-fixnum))
+             (greatest 0)
+             (i iterations)
+             (n 0)
+             (sum 0)
+             (sumsq 0))
+      (cond ((fxzero? i)
+             (let* ((µ (/ sum n))
+                    (σ² (/ (- sumsq (/ (* sum sum) n))
+                           n))          ;For s² use (/ ... (- n 1))
+                    (σ (sqrt σ²)))
+               ;; We use the population variance, because the whole
+               ;; population was sampled. Outliers were discarded, but
+               ;; they are not wanted anyway.
+               (print "\n  The cycle count varied between " least " and " greatest)
+               (print "  (Arithmetic mean)      µ  = " (fmt µ))
+               (print "  (Standard deviation)   σ  = " (fmt σ))
+               (print "  (Population variance)  σ² = " (fmt σ²))
+               (display "                    min x_i = µ")
+               (let ((devs (/ (- least µ) σ)))
+                 (cond ((positive? devs) (print "+" (fmt devs) "σ"))
+                       ((negative? devs) (print (fmt devs) "σ")))
+                 (print "  Used " n " samples ("
+                        (- iterations n) " outliers discarded).")
+                 (when (> (abs devs) 1)
+                   (print "\n  You might have a bad test setup. Disable frequency scaling, etc.\n"
+                          "  Do not simply rerun the test until this message disappears.\n")))
+               least))
+            (else
+             (let* ((gc0 (collections))
+                    (tsc0 (rdtsc 'start)))
+               (let-syntax ((repeat
+                             (lambda (x)
+                               (syntax-case x ()
+                                 ((_ expr)
+                                  (with-syntax (((r ...) (vector->list (make-vector tsc-resolution #'expr))))
+                                    #'(begin r ...)))))))
+                 (repeat (thunk)))
+               (let* ((tsc1 (rdtsc 'stop))
+                      (cycles (fxdiv (fx- tsc1 tsc0) tsc-resolution))
+                      (gc1 (collections)))
+                 (assert (fx>=? cycles 0))
+                 (when (fx<? cycles least)
+                   (print "New minimum is " cycles " cycles with " i " iterations to go."))
+                 (let ((least (fxmin cycles least))
+                       (greatest (fxmax cycles greatest)))
+                   ;; Discard outliers. Doing this seems questionable.
+                   (if (or (not (= gc0 gc1))
+                           (fx>? (fxarithmetic-shift-right cycles 1) least))
+                       (lp least greatest (fx- i 1) n sum sumsq)
+                       (lp least greatest (fx- i 1)
+                           (fx+ n 1)
+                           (+ sum cycles)
+                           (+ sumsq (* cycles cycles))))))))))))
 
 ;; XXX: this should basically be like fcdisasm, but better. It
 ;; should be able to mark the "current" instruction. It should

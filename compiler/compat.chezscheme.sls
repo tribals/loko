@@ -76,7 +76,7 @@
       open-string-output-port identifier? free-identifier=? exists
       values call-with-values for-all ellipsis-map assertion-violation
       assertion-error null? car cdr pair? bound-identifier=? vector make-vector vector-set!
-      not eq? eqv? reverse list->vector memq memv <= exact? number?
+      not eq? eqv? reverse list->vector vector->list memq memv <= exact? number?
       syntax-violation string->utf8 string? integer? boolean? char?
       char->integer char-whitespace? char<=? string-ref string-length bitwise-and
       make-variable-transformer

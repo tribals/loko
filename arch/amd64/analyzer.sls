@@ -1380,6 +1380,20 @@
                (list #b11 a
                      `(cmp ,(reg8l r2) ,n))))
 
+         ;; 4C8B7C2418                     (mov r15 (mem64+ rsp #x18))
+         ;; 4C8B7C2410                     (mov r15 (mem64+ rsp #x10))
+         ([('mov 'r15 . _)
+           ('mov 'r15 . _)
+           . _]
+          ;; Writes to r15, the closure register, are not eliminated
+          ;; by the optimizer since the value is needed if there's an
+          ;; error. In this case it doesn't matter.
+          (let-values ([(_info _sets uses) (instruction-analyzer (line-inst bl) #f)])
+            ;; Checks that r15 isn't used in the second line. Liveness
+            ;; is special for r15.
+            (and (not (bitwise-bit-set? uses (register-index 'r15)))
+                 (list #b11 #f b))))
+
          (else #f))))))
 
 ;;   (assembler-case (a b c d)

@@ -127,6 +127,15 @@ Run @var{thunk} repeatedly @var{iterations} times and print some bogus
 statistics. The aim is that this procedure should be the best way to
 do micro benchmarks.
 
+Please note that @var{iterations} is rounded upwards to some multiple
+close to the time stamp counter resolution. This procedure is not meant
+to be used for long-running procedures, the typical case is something
+that takes at most a few dozen cycles, at most a few thousand.
+
+The code under test should also be compiled ahead of time for the
+results to reflect more than the interpreter's overhead. In the
+example below, code is not compiled.
+
 @example
 > (time-it* "fx+" 10000000 (lambda () (fx+ x 1)))
 Timing fx+ to find the minimum cycle time:
