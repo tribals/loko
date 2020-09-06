@@ -43,7 +43,7 @@ License AGPLv3+: GNU Affero GPL version 3 or later
   <https://www.gnu.org/licenses/agpl.html>
 There is NO WARRANTY, to the extent permitted by law. This is
 free software: you are free to change and redistribute it under
-certain conditions.\n" p))
+certain conditions.\n\n" p))
 
 (define env (make-parameter #f))
 
