@@ -181,22 +181,23 @@
               (lp (cons inst window) (fx- i 1)))))))))
   (define (closure->who closure)
     ;; Returns a condition with zero, one or two &who conditions.
-    (and (procedure? closure)
-         (let ((info ($procedure-info closure)))
-           (if (not (info? info))
-               (condition)
-               (let ((name (info-name info))
-                     (source (info-source info)))
-                 (condition
-                  (if (symbol? name)
-                      (make-who-condition (string->symbol (symbol->string name)))
-                      (condition))
-                  (if (vector? source)
-                      (make-who-condition
-                       (string-append (vector-ref source 0) ":"
-                                      (number->string (vector-ref source 1)) ":"
-                                      (number->string (vector-ref source 2))))
-                      (condition))))))))
+    (if (not (procedure? closure))
+        (condition)
+        (let ((info ($procedure-info closure)))
+          (if (not (info? info))
+              (condition)
+              (let ((name (info-name info))
+                    (source (info-source info)))
+                (condition
+                 (if (symbol? name)
+                     (make-who-condition (string->symbol (symbol->string name)))
+                     (condition))
+                 (if (vector? source)
+                     (make-who-condition
+                      (string-append (vector-ref source 0) ":"
+                                     (number->string (vector-ref source 1)) ":"
+                                     (number->string (vector-ref source 2))))
+                     (condition))))))))
   (define (return c)
     (let ((who (closure->who closure)))
       (let ((c* (simple-conditions c)))
