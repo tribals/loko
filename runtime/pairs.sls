@@ -291,18 +291,23 @@
            (else
             (f (car x*))
             (lp (sys:cdr x*)))))))
-    ((f x y)
-     (if (null? x)
-         (unless (null? y)
-           (assertion-violation 'for-each "Expected lists of the same length" f x y))
-         (let lp ((t (cdr/f x)) (h (cddr/f x)) (la x) (lb y))
-           (cond ((eq? t h)
-                  (assertion-violation 'for-each "Expected a proper list" x y))
-                 ((null? (cdr la))
-                  (f (car la) (car lb)))
-                 (else
-                  (f (car la) (car lb))
-                  (lp (cdr/f t) (cddr/f h) (cdr la) (cdr lb)))))))
+    ((f x* y*)
+     (check-list x* 'for-each)
+     (cond
+       ((null? x*)
+        (unless (null? y*)
+          (assertion-violation 'for-each "Expected lists of the same length" f x* y*)))
+       (else
+        (let lp ((x* x*) (y* y*))
+          (cond ((null? (cdr x*))
+                 (unless (null? (cdr y*))
+                   (assertion-violation 'for-each "Expected lists of the same length" f x* y*))
+                 (f (car x*) (car y*)))
+                (else
+                 (unless (pair? y*)
+                   (assertion-violation 'for-each "Expected lists of the same length" f x* y*))
+                 (f (car x*) (car y*))
+                 (lp (sys:cdr x*) (sys:cdr y*))))))))
     ;; TODO: add checks
     ((f l1 . ls)
      (cond ((null? l1)
@@ -564,17 +569,28 @@
     (syntax-case x ()
       ((_ name obj return found?)
        #'(define (name obj list)
-           ;; FIXME: partially unroll so cddr/f is not needed
-           (if (null? list)
-               #f
-               (let lp ((x list) (t (cdr/f list)) (h (cddr/f list)))
-                 (cond ((eq? t h)
-                        (assertion-violation 'name
-                                             "This is not a proper list" list))
-                       ((found? (car x)) (return x))
-                       ((null? t) #f)
-                       (else
-                        (lp t (cdr/f t) (cddr/f h)))))))))))
+           (let lp ((t list) (h list))
+             (cond
+               ((pair? h)
+                (let ((x (car h)))
+                  (if (found? x)
+                      (return h)
+                      (let ((h (cdr h)))
+                        ;; Матрёшка
+                        (cond
+                          ((pair? h)
+                           (let ((x (car h)))
+                             (if (found? x)
+                                 (return h)
+                                 (if (eq? t h)
+                                     (assertion-violation 'name "Expected a list (found a circular list)" obj list)
+                                     (lp (cdr t) (cdr h))))))
+                          ((null? h) #f)
+                          (else
+                           (assertion-violation 'name "Expected a list (found an improper list)" obj list)))))))
+               ((null? h) #f)
+               (else
+                (assertion-violation 'name "Expected a list (found an improper list)" obj list)))))))))
 
 (define-member find proc (lambda (x) (car x)) proc)
 (define-member memp proc (lambda (x) x) proc)
@@ -587,18 +603,32 @@
     (syntax-case x ()
       ((_ name obj found?)
        #'(define (name obj alist)
-           ;; FIXME: partially unroll so cddr/f is not needed
-           (if (null? alist)
-               #f
-               (let lp ((x alist) (t (cdr/f alist)) (h (cddr/f alist)))
-                 (cond ((or (eq? t h) (not (pair? (car x))))
-                        (assertion-violation 'name
-                                             "This is not a proper association list"
-                                             alist))
-                       ((found? (caar x)) (car x))
-                       ((null? t) #f)
-                       (else
-                        (lp t (cdr/f t) (cddr/f h)))))))))))
+           (let lp ((t alist) (h alist))
+             (cond
+               ((pair? h)
+                (let ((x (car h)))
+                  (if (pair? x)
+                      (if (found? (car x))
+                          x
+                          (let ((h (cdr h)))
+                            ;; Матрёшка
+                            (cond
+                              ((pair? h)
+                               (let ((x (car h)))
+                                 (if (pair? x)
+                                     (if (found? (car x))
+                                         x
+                                         (if (eq? t h)
+                                             (assertion-violation 'name "Expected an association list (found a circular list)" obj alist)
+                                             (lp (cdr t) (cdr h))))
+                                     (assertion-violation 'name "Expected an association list" obj alist))))
+                              ((null? h) #f)
+                              (else
+                               (assertion-violation 'name "Expected an association list (found an improper list)" obj alist)))))
+                      (assertion-violation 'name "Expected an association list" obj alist))))
+               ((null? h) #f)
+               (else
+                (assertion-violation 'name "Expected an association list (found an improper list)" obj alist)))))))))
 
 (define-assoc assp proc proc)
 (define-assoc assoc obj (lambda (x) (equal? obj x)))
