@@ -179,7 +179,7 @@
        (proc (string-ref s1 n))))
     ((proc s1 . s*)
      (let ((length (string-length s1)))
-       (assert (apply = length (map string-length s*)))
+       (assert (apply = length (map sys:string-length s*)))
        (do ((n 0 (fx+ n 1)))
            ((fx=? n length))
          (apply proc (string-ref s1 n)

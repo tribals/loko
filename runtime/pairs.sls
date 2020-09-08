@@ -130,7 +130,7 @@
       ((_ v)
        #'(let ((t v))
            (and (sys:pair? t) (cdr t)))))))
-(define-syntax cddr/f
+(define-syntax cddr/f                   ;TODO: don't use; wasteful
   (lambda (x)
     (syntax-case x ()
       ((_ v)
@@ -154,6 +154,9 @@
 (define (length x0)
   (define (err x)
     (assertion-violation 'length "Expected a proper list" x))
+  ;; TODO: this is expected to be receive a list, so it could start
+  ;; out under that assumption and switch to the tortoise-and-hare if
+  ;; the list turns out to be very long
   (let lp ((x x0) (lag x0) (len 0))
     (if (pair? x)
         (let ((x (cdr x))
@@ -169,43 +172,44 @@
               (if (null? x) len (err x0))))
         (if (null? x) len (err x0)))))
 
+(define (check-list x0 who)
+  (let lp ((x x0) (i 0))
+    (cond ((fx=? i 1000)
+           (unless (sys:list? x)
+             (assertion-violation who "Expected a proper list" x0)))
+          ((pair? x)
+           (lp (cdr x) (fx+ i 1)))
+          ((null? x))
+          (else
+           (assertion-violation who "Expected a proper list" x0)))))
+
 (define append
   (case-lambda
     ((x obj)
-     (if (null? x)
-         obj
-         (let lp ((x x) (t (cdr/f x)) (h (cddr/f x)))
-           (cond ((eq? t h)
-                  (assertion-violation 'append "Expected a proper list" x obj))
-                 ((null? t) (cons (car x) obj))
-                 (else
-                  (cons (car x) (lp (cdr x) (cdr/f t) (cddr/f h))))))))
-    (xs0
-     (let f ((xs xs0))
-       (cond ((null? xs)
-              '())
-             ((null? (cdr xs))
-              (car xs))
-             (else
-              (let ((x (car xs)) (xs (cdr xs)))
-                (if (null? x)
-                    (f xs)
-                    (let lp ((x x) (t (cdr/f x)) (h (cddr/f x)))
-                      (cond ((eq? t h)
-                             (assertion-violation 'append "Expected a proper list" xs0))
-                            ((null? t) (cons (car x) (f xs)))
-                            (else
-                             (cons (car x) (lp (cdr x) (cdr/f t) (cddr/f h))))))))))))))
+     (check-list x 'append)
+     (let lp ((x x))
+       (if (null? x)
+           obj
+           (cons (car x) (lp (cdr x))))))
+    ((x . x*)
+     (let lp* ((x x) (x* x*))
+       (cond
+         ((null? x*)
+          x)
+         (else
+          (check-list x 'append)
+          (let lp ((x x) (x* x*))
+            (if (null? x)
+                (lp* (car x*) (cdr x*))
+                (cons (car x) (lp (cdr x) x*))))))))
+    (() '())))
 
 (define (reverse x)
-  (if (null? x)
-      '()
-      (let lp ((t (cdr/f x)) (h (cddr/f x)) (l x) (r '()))
-        (cond ((eq? t h)
-               (assertion-violation 'reverse "Expected a proper list" x))
-              ((null? t) (cons (car l) r))
-              (else
-               (lp (cdr/f t) (cddr/f h) (cdr l) (cons (car l) r)))))))
+  (check-list x 'reverse)
+  (let lp ((x x) (r '()))
+    (if (null? x)
+        r
+        (lp (cdr x) (cons (car x) r)))))
 
 (define (%fast-reverse x)
   (let lp ((x x) (r '()))
@@ -234,38 +238,25 @@
 
 (define map
   (case-lambda
-    ((f x)
-     (if (null? x)
-         '()
-         (let lp ((t (cdr/f x)) (h (cddr/f x)) (l x) (r '()))
-           (cond
-             ((eq? t h)
-              (assertion-violation 'map "Expected a proper list" f x))
+    ((f x*)
+     (check-list x* 'map)
+     (let lp ((x* x*) (r '()))
+       (if (null? x*)
+           (%fast-reverse r)
+           (lp (sys:cdr x*)
+               (cons (f (sys:car x*)) r)))))
+    ((f x* y*)
+     (check-list x* 'map)
+     (let lp ((x* x*) (y* y*) (r '()))
+       (cond ((null? x*)
+              (unless (null? y*)
+                (assertion-violation 'map "Expected lists of the same length" f x* y*))
+              (%fast-reverse r))
              (else
-              (let ((r (sys:cons (f (sys:car l)) r)))
-                (if (null? t)
-                    (%fast-reverse r)
-                    (lp (cdr/f t) (cddr/f h) (sys:cdr l) r))))))))
-    ((f x y)
-     (cond ((null? x)
-            (unless (null? y)
-              (assertion-violation 'map "Expected lists of the same length" f x y))
-            '())
-           (else
-            (let lp ((t (cdr/f x)) (h (cddr/f x)) (la x) (lb y) (r '()))
-              (cond
-                ((eq? t h)
-                 (assertion-violation 'map "Expected a proper list" f x))
-                (else
-                 (unless (pair? lb)
-                   (assertion-violation "Expected lists of the same length" f x y))
-                 (let ((r (sys:cons (f (car la) (car lb)) r)))
-                   (cond ((null? t)
-                          (unless (and (pair? lb) (null? (cdr lb)))
-                            (assertion-violation "Expected lists of the same length" f x y))
-                          (%fast-reverse r))
-                         (else
-                          (lp (cdr/f t) (cddr/f h) (cdr la) (cdr lb) r))))))))))
+              (unless (pair? y*)
+                (assertion-violation 'map "Expected lists of the same length" f x* y*))
+              (lp (sys:cdr x*) (sys:cdr y*)
+                  (cons (f (sys:car x*) (sys:car y*)) r))))))
     ((f x . x*)
      (cond ((null? x)
             (unless (%fast-for-all null? x*)
@@ -290,15 +281,16 @@
 
 (define for-each
   (case-lambda
-    ((f x)
-     (unless (null? x)
-       (let lp ((t (cdr/f x)) (h (cddr/f x)) (l x))
-         (cond ((eq? t h)
-                (assertion-violation 'for-each "Expected a proper list" x))
-               ((null? (cdr l)) (f (car l)))
-               (else
-                (f (car l))
-                (lp (cdr/f t) (cddr/f h) (cdr l)))))))
+    ((f x*)
+     (check-list x* 'for-each)
+     (unless (null? x*)
+       (let lp ((x* x*))
+         (cond
+           ((null? (cdr x*))
+            (f (car x*)))
+           (else
+            (f (car x*))
+            (lp (sys:cdr x*)))))))
     ((f x y)
      (if (null? x)
          (unless (null? y)
@@ -548,6 +540,7 @@
     (syntax-case x ()
       ((_ name obj match?)
        #'(define (name obj list)
+           ;; FIXME: partially unroll so cddr/f is not needed
            (if (null? list)
                '()
                (let lp ((ret '()) (x list) (t (cdr/f list)) (h (cddr/f list)))
@@ -571,6 +564,7 @@
     (syntax-case x ()
       ((_ name obj return found?)
        #'(define (name obj list)
+           ;; FIXME: partially unroll so cddr/f is not needed
            (if (null? list)
                #f
                (let lp ((x list) (t (cdr/f list)) (h (cddr/f list)))
@@ -593,6 +587,7 @@
     (syntax-case x ()
       ((_ name obj found?)
        #'(define (name obj alist)
+           ;; FIXME: partially unroll so cddr/f is not needed
            (if (null? alist)
                #f
                (let lp ((x alist) (t (cdr/f alist)) (h (cddr/f alist)))
