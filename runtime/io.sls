@@ -67,8 +67,9 @@
     close-input-port close-output-port read-char peek-char
     write-char newline display write
 
-    make-file-options             ;for psyntax/expander
-    $port-buffer-mode-set!        ;for various open-file-stuff
+    find-cycles                         ;temporarily for pretty-print
+    make-file-options                   ;for psyntax/expander
+    $port-buffer-mode-set!              ;for various open-file-stuff
     $init-standard-ports
     open-output-string
     get-output-string
@@ -1636,7 +1637,7 @@
                      (lambda ()
                        (set! counter (fx+ counter 1))
                        counter)))
-             ;; Cycles were detected.
+             ;; Shared structures were detected.
              (write/c v p shared increment!)))))))
 
 (define write-simple

@@ -109,6 +109,9 @@ The floating point to string conversion is based on Bob Burger's code
 described in the paper @emph{Printing Floating-Point Numbers Quickly
 and Accurately}. Any bugs are our own.
 
+The pretty printer comes from Marc Feeley's implementation written way
+back in 1991.
+
 Thanks also to Abdulaziz Ghuloum for @emph{An Incremental Approach to
 Compiler Construction}, which helped me consolidate the Scheme
 compiler experience I had already accumulated through experimentation.

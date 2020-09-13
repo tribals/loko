@@ -27,7 +27,7 @@
 
 (library (loko runtime eval)
   (export
-    void pretty-print eval-core
+    void eval-core
     expand expand/optimize)
   (import
     (except (rnrs) map)
@@ -50,6 +50,7 @@
     (loko compiler infer)
     (loko compiler optimize)
     (loko config)
+    (only (loko) pretty-print)
     (rename (loko runtime utils) (map-in-order map))
     (only (loko arch asm) code-generator instruction-analyzer
           target-convention assemble)
@@ -127,8 +128,6 @@
             (newline)))
         #f))
     x))
-
-(define pretty-print write)
 
 (define (expand x)
   (let-values (((code invoke-libraries) (core-expand x (interaction-environment))))

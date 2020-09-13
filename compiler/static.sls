@@ -74,6 +74,7 @@
         "loko/runtime/fibers"
         "loko/runtime/io-tc"
         "loko/runtime/io"
+        "loko/runtime/pretty"
         "loko/runtime/reader"
         "loko/runtime/sorting"
         ,@(if (memq 'eval options)
