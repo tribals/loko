@@ -11,7 +11,7 @@
 (import
   (rnrs)
   (rnrs eval)
-  (only (loko) parameterize make-parameter)
+  (only (loko) parameterize make-parameter pretty-print)
   (loko match)
   (loko system fibers)
   (loko system unsafe)
@@ -379,11 +379,11 @@
             (print-condition exn))
           (k #t))
         (lambda ()
+          (current-output-port* (make-console-output-port Default))
+          (current-error-port* (make-console-output-port LightRed))
           (call-with-values
             ;; TODO: should redirect input to console and use parameters
             (lambda ()
-              (current-output-port* (make-console-output-port Default))
-              (current-error-port* (make-console-output-port LightRed))
               (let-values ((v* (eval datum (env))))
                 (flush-output-port (current-output-port))
                 (flush-output-port (current-error-port))
@@ -392,18 +392,16 @@
               ((x)
                (cond (($void? x)
                       (text-color DarkGray)
-                      (println x))
+                      (write x))
                      (else
-                      (println (call-with-string-output-port
-                                 (lambda (p) (write x p)))))))
+                      (pretty-print x))))
               (()
                (text-color DarkGray)
                (println "No return values"))
               (x*
-               (for-each (lambda (x)
-                           (println (call-with-string-output-port
-                                      (lambda (p) (write x p)))))
-                         x*)))))))))
+               (for-each pretty-print x*))))
+          (flush-output-port (current-output-port))
+          (flush-output-port (current-error-port)))))))
 
 (define env (make-parameter #f))
 
