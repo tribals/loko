@@ -3397,7 +3397,11 @@
                         (lp (fx+ iy 1)
                             (fx+ (fx+ h0 h0) (fx+ h1 h2))
                             (fx+ i 1))))))))))))
-  (bnsimplify! (int-square-baseline src)))
+  (let* ((len (bnlength src))
+         (first-bit (bnfirst-bit-set src)))
+    (if (fx=? len (fx+ first-bit 1))
+        (bignum-expt2 (fx* first-bit 2) 1)
+        (bnsimplify! (int-square-baseline src)))))
 
 (define (int-quo+rem a b)
   (define (copy src size sign name)
