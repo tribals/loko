@@ -127,13 +127,13 @@
                                        (wait-for-writable fd)
                                        (retry))
                                       (else
-                                       (sys_close
-                                        (raise
-                                          (condition
-                                           (make-who-condition who)
-                                           (make-message-condition "Send error")
-                                           (make-irritants-condition (list fd))
-                                           (make-syscall-error 'pwritev2 errno)))))))))
+                                       (sys_close fd)
+                                       (raise
+                                         (condition
+                                          (make-who-condition who)
+                                          (make-message-condition "Send error")
+                                          (make-irritants-condition (list fd))
+                                          (make-syscall-error 'pwritev2 errno))))))))
               (netpkt-free! pkt))))
         (lp-tx)))
     (sys_close fd))))
