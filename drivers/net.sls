@@ -5,7 +5,7 @@
 
 ;;; Network interface and packet abstractions
 
-;; XXX: Network packets, by convention, are word aligned in memory.
+;; XXX: Network packets, by convention, are u16-aligned in memory.
 
 (library (loko drivers net)
   (export
@@ -15,6 +15,7 @@
     iface-tx-ch
     iface-ctrl-ch
     iface-notify-ch
+    iface-get-hwaddr
 
     make-netpkt netpkt?
     netpkt-header
@@ -37,7 +38,7 @@
           rx-ch
           ;; Transmit. Put netpkts here to transmit them.
           tx-ch
-          ;; Device control. Nothing implemented yet.
+          ;; Device control.
           ctrl-ch
           ;; Notifications. Nothing implemented yet.
           notify-ch)
@@ -46,6 +47,11 @@
      (lambda (type)
        (p type (make-channel) (make-channel)
           (make-channel) (make-channel))))))
+
+(define (iface-get-hwaddr iface)
+  (let ((resp-ch (make-channel)))
+    (put-message (iface-ctrl-ch iface) (cons 'hwaddr? resp-ch))
+    (get-message resp-ch)))
 
 ;; Represents a packet as a chain of buffers in physical memory. The
 ;; first buffer should be the start of the link-layer header.

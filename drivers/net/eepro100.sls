@@ -478,6 +478,16 @@
   (unless (eq? (e100-mac-address-setup regs eeprom) 'ok)
     (error 'e100-init "Failed to configure the MAC" iface))
 
+  (spawn-fiber
+   (lambda ()
+     (let lp ()
+       (match (get-message (iface-ctrl-ch iface))
+         [('hwaddr? . (? channel? resp-ch))
+          (let ((mac (make-bytevector 6)))
+            (bytevector-copy! eeprom 0 mac 0 6)
+            (put-message resp-ch mac))])
+       (lp))))
+
   (let-values ([(&rx*) (make-receive-frame-area)]
                [(&tx-bufs &tx*) (make-transfer-descriptors)])
     ;; Start the receive and control units

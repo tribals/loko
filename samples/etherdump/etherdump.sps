@@ -195,6 +195,17 @@
 
 ;; Receive and print packets
 (define (receive-loop iface)
+  (let ((mac (iface-get-hwaddr iface)))
+    (print "Hardware address: ")
+    (do ((i 0 (+ i 1)))
+        ((= i 6))
+      (let ((b (bytevector-u8-ref mac i)))
+        (when (< b #x10)
+          (print "0"))
+        (print (number->string b 16))
+        (unless (= i 5)
+          (print ":"))))
+    (println))
   (let lp ()
     (let ((pkt (get-message (iface-rx-ch iface))))
       (let ((buf0 (car (netpkt-bufs pkt))))

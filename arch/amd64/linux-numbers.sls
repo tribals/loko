@@ -780,7 +780,10 @@
     SO_REUSEPORT
     IFNAMSIZ
     offsetof-ifreq-ifr_flags
+    offsetof-ifreq-ifr_hwaddr
     sizeof-ifreq
+    offsetof-sockaddr-sa_family
+    offsetof-sockaddr-sa_data
     TUN_READQ_SIZE
     TUNSETNOCSUM
     TUNSETDEBUG
@@ -831,6 +834,7 @@
     sizeof-tun_pi
     offsetof-tun_pi-flags
     offsetof-tun_pi-proto
+    SIOCGIFHWADDR
     PRIO_MIN
     PRIO_MAX
     PRIO_PROCESS
@@ -1593,7 +1597,7 @@
 (define-inlined CLONE_NEWPID #x20000000)
 (define-inlined CLONE_NEWNET #x40000000)
 (define-inlined CLONE_IO #x80000000)
-(define-inlined sizeof-clone_args 64)
+(define-inlined sizeof-clone_args 88)
 (define-inlined offsetof-clone_args-flags 0)
 (define-inlined offsetof-clone_args-pidfd 8)
 (define-inlined offsetof-clone_args-child_tid 16)
@@ -1761,7 +1765,10 @@
 (define-inlined SO_REUSEPORT 15)
 (define-inlined IFNAMSIZ 16)
 (define-inlined offsetof-ifreq-ifr_flags 16)
+(define-inlined offsetof-ifreq-ifr_hwaddr 16)
 (define-inlined sizeof-ifreq 40)
+(define-inlined offsetof-sockaddr-sa_family 0)
+(define-inlined offsetof-sockaddr-sa_data 2)
 
 ;;; linux/if_tun.h
 (define-inlined TUN_READQ_SIZE 500)
@@ -1814,6 +1821,9 @@
 (define-inlined sizeof-tun_pi 4)
 (define-inlined offsetof-tun_pi-flags 0)
 (define-inlined offsetof-tun_pi-proto 2)
+
+;;; linux/sockios.h
+(define-inlined SIOCGIFHWADDR #x8927)
 
 ;;; linux/resource.h
 (define-inlined PRIO_MIN -20)

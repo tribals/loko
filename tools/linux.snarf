@@ -764,7 +764,11 @@ SO_REUSEPORT
 ;;(c-include "linux/if.h")
 (define IFNAMSIZ 16)
 (define offsetof-ifreq-ifr_flags 16)
+(define offsetof-ifreq-ifr_hwaddr 16)
 (define sizeof-ifreq 40)
+;; (struct sockaddr sa_family sa_data)
+(define offsetof-sockaddr-sa_family 0)
+(define offsetof-sockaddr-sa_data 2)
 (c-include "linux/if_tun.h")
 (fmt "%d")
 TUN_READQ_SIZE
@@ -818,6 +822,10 @@ TUN_F_TSO6
 TUN_F_TSO_ECN
 TUN_F_UFO
 (struct tun_pi flags proto)
+
+(c-include "linux/sockios.h")
+(fmt "#x%x")
+SIOCGIFHWADDR
 
 (c-include "linux/resource.h")
 PRIO_MIN

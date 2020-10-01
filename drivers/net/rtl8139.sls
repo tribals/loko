@@ -247,6 +247,16 @@
   (define tx-pkts (make-vector 4 #f))
   (enable-irq irq)
   (acknowledge-irq irq)
+  (spawn-fiber
+   (lambda ()
+     (let lp ()
+       (match (get-message (iface-ctrl-ch iface))
+         [('hwaddr? . (? channel? resp-ch))
+          (let ((mac (u8-list->bytevector
+                      (list (IDR0-ref regs) (IDR1-ref regs) (IDR2-ref regs)
+                            (IDR3-ref regs) (IDR4-ref regs) (IDR5-ref regs)))))
+            (put-message resp-ch mac))])
+       (lp))))
   (let lp ((offset 0) (rx-pkt #f) (next-txd 0))
     (match (perform-operation
             (choice-operation

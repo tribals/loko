@@ -52,6 +52,22 @@
                              (make-message-condition "Failed to open the interface")
                              (make-irritants-condition (list fd 'TUNSETIFF devname 'IFF_TAP))
                              (make-syscall-error 'ioctl errno))))))))
+    ;; Get the hardware address
+    (sys_ioctl fd SIOCGIFHWADDR (bytevector-address ifr))
+    (let ((MAC (make-bytevector 6)))
+      (bytevector-copy! ifr (+ offsetof-ifreq-ifr_hwaddr offsetof-sockaddr-sa_data)
+                        MAC 0 6)
+      ;; This is the MAC used by the Linux kernel. Invert the last bit
+      ;; to make one of our own design. (It is supposed to be random,
+      ;; but I've been getting the same every time).
+      (bytevector-u8-set! MAC 5 (fxxor 1 (bytevector-u8-ref MAC 5)))
+      (spawn-fiber
+       (lambda ()
+         (let lp ()
+           (match (get-message (iface-ctrl-ch iface))
+             [('hwaddr? . (? channel? resp-ch))
+              (put-message resp-ch (bytevector-copy MAC))])
+           (lp)))))
     ;; The receive loop
     (spawn-fiber
      (lambda ()

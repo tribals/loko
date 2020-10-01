@@ -135,7 +135,11 @@
                     (virtio-allocate-virtq reg-ctl 2))))
     (spawn-fiber
      (lambda ()
-       (put-message (iface-notify-ch iface) (cons 'hwaddr MAC))))
+       (let lp ()
+         (match (get-message (iface-ctrl-ch iface))
+           [('hwaddr? . (? channel? resp-ch))
+            (put-message resp-ch (bytevector-copy MAC))])
+         (lp))))
     (enable-irq irq)
     (virtio-device-status-set! reg-ctl (fxior VIRTIO_CONFIG_S_DRIVER
                                               VIRTIO_CONFIG_S_ACKNOWLEDGE
