@@ -55,7 +55,8 @@
     eval
     cpuid
     force
-    $values))
+    $values
+    rdrand rdseed))
 
 (define (single-valued? x)
   (cond ((const? x) #t)
