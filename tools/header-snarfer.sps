@@ -52,17 +52,21 @@
   (for-each (lambda (x)
               (print "    printf(\"" x " \");"))
             prefix)
-  (print "#ifdef __amd64__")
-  (print "    printf(\"amd64\");")
-  (print "#endif")
-  (print "#ifdef __aarch64__")
-  (print "    printf(\"aarch64\");")
-  (print "#endif")
-  (print "    struct utsname uts;")
-  (print "    uname(&uts);")
-  (print "    for (char *p=uts.sysname; *p; p++) *p = tolower(*p);")
-  (print "    printf(\" %s\", uts.sysname);")
-  (print "    printf(\"-numbers)\\n\");")
+  (cond
+    ((member "arch" prefix)
+     (print "#ifdef __amd64__")
+     (print "    printf(\"amd64\");")
+     (print "#endif")
+     (print "#ifdef __aarch64__")
+     (print "    printf(\"aarch64\");")
+     (print "#endif")
+     (print "    struct utsname uts;")
+     (print "    uname(&uts);")
+     (print "    for (char *p=uts.sysname; *p; p++) *p = tolower(*p);")
+     (print "    printf(\" %s\", uts.sysname);")
+     (print "    printf(\"-numbers)\\n\");"))
+    (else
+     (print "    printf(\"numbers)\\n\");")))
   (print "    printf(\"  (export\");")
   (for-each
    (lambda (x)
@@ -86,7 +90,7 @@
            ((define)
             (print "    printf(\"\\n    " (cadr x) "\");")))
          (print "    printf(\"\\n    " x "\");")))
-   (cons 'errno-list instructions))
+   instructions)
   (print "    printf(\")\\n\");")
   (print "    printf(\"  (import\");")
   (for-each (lambda (imp)
@@ -151,7 +155,11 @@
 (printf "#!r6rs")
 (printf "")
 
-(lib-start library-prefix instructions '((rnrs (6))))
+(lib-start library-prefix
+           (if (port-eof? (current-input-port))
+               instructions
+               (cons 'errno-list instructions))
+           '((rnrs (6))))
 
 (let lp ((format "%d") (x* instructions))
   (unless (null? x*)
@@ -190,54 +198,55 @@
              (printf-const format x)
              (lp format (cdr x*)))))))
 
-;; Suddenly something completely different.
-(let ((table (make-eqv-hashtable)))
-  (display "header-snarfer: Getting errno definitions from stdin...\n"
-           (current-error-port))
-  (printf)
-  (let lp-next ((max-errno 0))
-    (let ((line (get-line (current-input-port))))
-      (cond
-        ((eof-object? line)
-         (printf "(define errno-list")
-         (printf "  '#(")
-         (do ((i 0 (+ i 1)))
-             ((> i max-errno))
-           (cond ((hashtable-ref table i #f) =>
-                  (lambda (sym.str)
-                    (printf "     "
-                            "(" (car sym.str) " . "
-                            "\\\"" (cdr sym.str) "\\\""
-                            ")")))
-                 (else
-                  (printf "     #f"))))
-         (printf "))"))
-        (else
-         (let* ((p (open-string-input-port line))
-                (ch (get-char p)))
-           (cond ((eqv? ch #\#)
-                  (let ((x (get-datum p)))
-                    (case x
-                      ((define)
-                       (let* ((sym (get-datum p))
-                              (num (get-datum p))
-                              (/* (get-datum p)))
-                         (let lp ()
-                           (let ((c (peek-char p)))
-                             (when (and (char? c) (char-whitespace? c))
-                               (get-char p)
-                               (lp))))
-                         (let ((comment (get-line p)))
-                           (cond ((number? num)
-                                  (let ((comment (substring comment 0 (- (string-length comment) 3))))
-                                    (hashtable-set! table num (cons sym comment))
-                                    (lp-next (max num max-errno))))
-                                 (else
-                                  (lp-next max-errno))))))
-                      (else
-                       (lp-next max-errno)))))
-                 (else
-                  (lp-next max-errno)))))))))
+(unless (port-eof? (current-input-port))
+  ;; Suddenly something completely different.
+  (let ((table (make-eqv-hashtable)))
+    (display "header-snarfer: Getting errno definitions from stdin...\n"
+             (current-error-port))
+    (printf)
+    (let lp-next ((max-errno 0))
+      (let ((line (get-line (current-input-port))))
+        (cond
+          ((eof-object? line)
+           (printf "(define errno-list")
+           (printf "  '#(")
+           (do ((i 0 (+ i 1)))
+               ((> i max-errno))
+             (cond ((hashtable-ref table i #f) =>
+                    (lambda (sym.str)
+                      (printf "     "
+                              "(" (car sym.str) " . "
+                              "\\\"" (cdr sym.str) "\\\""
+                              ")")))
+                   (else
+                    (printf "     #f"))))
+           (printf "))"))
+          (else
+           (let* ((p (open-string-input-port line))
+                  (ch (get-char p)))
+             (cond ((eqv? ch #\#)
+                    (let ((x (get-datum p)))
+                      (case x
+                        ((define)
+                         (let* ((sym (get-datum p))
+                                (num (get-datum p))
+                                (/* (get-datum p)))
+                           (let lp ()
+                             (let ((c (peek-char p)))
+                               (when (and (char? c) (char-whitespace? c))
+                                 (get-char p)
+                                 (lp))))
+                           (let ((comment (get-line p)))
+                             (cond ((number? num)
+                                    (let ((comment (substring comment 0 (- (string-length comment) 3))))
+                                      (hashtable-set! table num (cons sym comment))
+                                      (lp-next (max num max-errno))))
+                                   (else
+                                    (lp-next max-errno))))))
+                        (else
+                         (lp-next max-errno)))))
+                   (else
+                    (lp-next max-errno))))))))))
 
 (lib-end)
 (return 0)

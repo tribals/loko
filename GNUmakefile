@@ -69,16 +69,23 @@ netbsd-snarfer.c: tools/header-snarfer.sps tools/netbsd.snarf
 	cat /usr/include/sys/errno.h | \
 	  $(SCHEMESCRIPT) tools/header-snarfer.sps tools/netbsd.snarf loko arch > $@
 
+net-snarfer.c: tools/net.snarf tools/header-snarfer.sps
+	$(SCHEMESCRIPT) tools/header-snarfer.sps $< loko net > $@ </dev/null
+
 linux-snarfer: linux-snarfer.c
 netbsd-snarfer: netbsd-snarfer.c
+net-snarfer: net-snarfer.c
 
 arch/amd64/linux-numbers.sls: linux-snarfer
 	./linux-snarfer > $@
 arch/amd64/netbsd-numbers.sls: netbsd-snarfer
 	./netbsd-snarfer > $@
+net/numbers.sls: net-snarfer
+	./net-snarfer > $@
 
 .INTERMEDIATE: linux-snarfer linux-snarfer.c
 .INTERMEDIATE: netbsd-snarfer netbsd-snarfer.c
+.INTERMEDIATE: net-snarfer net-snarfer.c
 
 # Documentation
 
