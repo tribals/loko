@@ -207,13 +207,14 @@
       (mov (mem64+ global-environment) rax)))
   ;; Tables for encode-object.
   (define (encode-const const)
-    (encode-object const objs strings symbols gensyms bytevectors
+    (encode-object const objs strings symbols gensyms bytevectors rtds
                    gensym-idx-locations emit-data))
   (define objs (make-hashtable equal-hash equal?))
   (define symbols (make-eq-hashtable)) ;symbol interning
   (define gensyms (make-eq-hashtable))
   (define strings (make-hashtable string-hash string=?))
   (define bytevectors (make-hashtable equal-hash bytevector=?))
+  (define rtds (make-hashtable equal-hash equal?))  ;collecting for the bootstrap rtd table
   (define gensym-idx-locations (make-eq-hashtable))
   ;; Pseudo-registers.
   (define *pcounter* -1)
@@ -2005,8 +2006,13 @@
          (emit `(jmp values))           ;tail call
          'rax))
       (($bootstrap-symbols)
-       (emit `(mov rax (+ bootstrap-symbols ,(tag 'pair))))
-       'rax)
+       (let ((r (reg)))
+         (emit `(mov ,r (+ bootstrap-symbols ,(tag 'pair))))
+         r))
+      (($bootstrap-rtds)
+       (let ((r (reg)))
+         (emit `(mov ,r (+ bootstrap-rtds ,(tag 'vector))))
+         r))
       (($global-set!)
        (let ((r (reg)) (v (reg)))
          (emit `(mov ,v ,(cg (cadr operand*) 'value env #f)))
@@ -3024,9 +3030,16 @@
             `(%label ,end-label)
             '(%comment procedure-end))))
 
-  ;; Make a minimal perfect hashtable of the bootstrap symbol
-  ;; interning table.
   (when make-init-code?
+    ;; RTDs that become part of the image
+    (let-values ([(_ vs) (hashtable-entries rtds)])
+      (let ((bootstrap-rtds (vector->list vs)))
+        (emit-data '(%align 16 0))
+        (emit-data '(%label bootstrap-rtds))
+        (emit-data `(%u64 ,(immediate (length bootstrap-rtds))
+                          ,@bootstrap-rtds))))
+    ;; Make a minimal perfect hashtable of the bootstrap symbol
+    ;; interning table.
     (emit-data '(%align 16 0))
     (emit-data `(%label bootstrap-symbols))
     ;; k* is a vector of host symbols and v* is a vector of assembler

@@ -92,32 +92,57 @@
 
 (define-record-type hashtable
   (sealed #t)
-  ;; (nongenerative)
+  (nongenerative loko:ht)
   (fields (mutable vals)
           (mutable size)
           (mutable gc-count)            ;#f or fixnum
-          (immutable cmp)
-          (immutable hash)
+          (immutable cmp*)
+          (immutable hash*)
           (mutable mutable?)            ;#t or #f only
-          (immutable gc-sensitive?)
-          (immutable hash-function)))
+          (immutable gc-sensitive?)))
 
 (define make-eq-hashtable
   (case-lambda
-    (() (make-hashtable 0 0 #f eq? eq-hash #t #t #f))
+    (() (make-hashtable 0 0 #f 'eq? 'eq-hash #t #t))
     ((k) (make-eq-hashtable))))
 
 (define make-eqv-hashtable
   (case-lambda
-    (() (make-hashtable 0 0 #f eqv? eqv-hash #t #f #f))
+    (() (make-hashtable 0 0 #f 'eqv? 'eqv-hash #t #f))
     ((k) (make-eqv-hashtable))))
 
 (define make-general-hashtable
   (case-lambda
     ((hash-function equiv)
-     (make-hashtable 0 0 #f equiv hash-function #t #f hash-function))
+     (let ((hash* (if (eq? hash-function equal-hash) 'equal-hash hash-function))
+           (cmp* (if (eq? equiv equal?) 'equal? equiv)))
+       (make-hashtable 0 0 #f cmp* hash* #t #f)))
     ((hash-function equiv k)
      (make-general-hashtable hash-function equiv))))
+
+(define (hashtable-cmp ht)
+  (let ((cmp (hashtable-cmp* ht)))
+    (case cmp
+      ((eq?) eq?)
+      ((eqv?) eqv?)
+      ((equal?) equal?)
+      (else cmp))))
+
+(define (hashtable-hash ht)
+  (let ((cmp (hashtable-hash* ht)))
+    (case cmp
+      ((eq-hash) eq-hash)
+      ((eqv-hash) eqv-hash)
+      ((equal-hash) equal-hash)
+      (else cmp))))
+
+(define (hashtable-hash-function ht)
+  (let ((cmp (hashtable-hash* ht)))
+    (case cmp
+      ((eq-hash) #f)
+      ((eqv-hash) #f)
+      ((equal-hash) equal-hash)
+      (else cmp))))
 
 ;; Returns the cons cell for the value that matches the key. Uses 0
 ;; instead of '(), because in Loko vectors are initialized to
@@ -127,8 +152,7 @@
   (let lp ((prev #f) (it vals) (len 0))
     (cond ((eqv? it 0) len)
           ((cmp (caar it) key)
-           (let* ((cell (car it))
-                  (value (cdr cell)))
+           (let ((cell (car it)))
              (if (or (not prev) (not mutable?))
                  cell
                  (let ((p (car prev))
@@ -339,11 +363,10 @@
                             "Expected a hashtable"
                             ht mutable?))
      (let ((new-ht (make-hashtable 0 0 #f
-                                   (hashtable-cmp ht)
-                                   (hashtable-hash ht)
+                                   (hashtable-cmp* ht)
+                                   (hashtable-hash* ht)
                                    #t   ;temporarily mutable
-                                   (hashtable-gc-sensitive? ht)
-                                   (hashtable-hash-function ht)))
+                                   (hashtable-gc-sensitive? ht)))
            (vals (hashtable-vals ht)))
        (cond ((vector? vals)
               (let ((b* vals))
@@ -452,13 +475,13 @@
 ;; Notation borrowed from Racket
 (record-writer (record-type-descriptor hashtable)
                (lambda (v p wr)
-                 (let* ((cmp (hashtable-cmp v))
-                        (hash (hashtable-hash v))
+                 (let* ((cmp (hashtable-cmp* v))
+                        (hash (hashtable-hash* v))
                         (prefix
                          (cond
-                           ((eq? cmp equal?) (and (eq? hash equal-hash) "#hash("))
-                           ((eq? cmp eqv?) (and (eq? hash eqv-hash) "#hasheqv("))
-                           ((eq? cmp eq?) (and (eq? hash eq-hash) "#hasheq("))
+                           ((eq? cmp 'equal?) (and (eq? hash 'equal-hash) "#hash("))
+                           ((eq? cmp 'eqv?) (and (eq? hash 'eqv-hash) "#hasheqv("))
+                           ((eq? cmp 'eq?) (and (eq? hash 'eq-hash) "#hasheq("))
                            (else #f))))
                    (display (or prefix "#[hashtable ") p)
                    (let-values ([(keys values) (hashtable-entries v)])

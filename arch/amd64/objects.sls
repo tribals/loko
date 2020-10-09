@@ -253,7 +253,7 @@
         ((eqv? x (if #f #f)) (tag 'void))
         (else #f)))
 
-(define (encode-object x objs strings symbols gensyms bytevectors
+(define (encode-object x objs strings symbols gensyms bytevectors rtds
                        gensym-idx-locations emit)
   (define-syntax with-interning-table
     (lambda (x)
@@ -276,6 +276,33 @@
       (emit `(%label ,(cadr ref)))
       (for-each wrap xs)
       ref))
+
+  (define (encode-rtd rtd)
+    (with-interning-table (rtds rtd)
+      (generate (tag 'box) rtd (encode 'rtd)
+                (immediate 7)
+                (immediate (fxior (if (record-type-sealed? rtd)
+                                      (fxarithmetic-shift-left #b10 32) 0)
+                                  (if (record-type-opaque? rtd)
+                                      (fxarithmetic-shift-left #b01 32) 0)
+                                  (let lp ((t rtd))
+                                    (if (not t)
+                                        0
+                                        (+ (lp (record-type-parent t))
+                                           (vector-length (record-type-field-names t)))))))
+                (encode (record-type-name rtd))
+                (encode (record-type-parent rtd))
+                (encode (record-type-uid rtd))
+                (encode (record-type-field-names rtd))
+                (encode (do ((fields (record-type-field-names rtd))
+                             (i 0 (fx+ i 1))
+                             (mask 0 (if (record-field-mutable? rtd i)
+                                         (bitwise-ior mask (bitwise-arithmetic-shift-left 1 i))
+                                         mask)))
+                            ((fx=? i (vector-length fields))
+                             mask)))
+                (immediate 'immutable))))
+
   (define (encode v)
     (cond
       ((immediate v))
@@ -330,44 +357,77 @@
       ((and (integer? v) (exact? v)
             ;; XXX: is this just too large?
             (< (bitwise-length v) (fxarithmetic-shift-left 1 20)))
-       (do ((sign (if (negative? v) -1 1))
-            (v (abs v) (bitwise-arithmetic-shift-right v (amd64-int-width)))
-            (digits '() (cons (bitwise-and v (amd64-int-mask)) digits)))
-           ((eqv? v 0)
-            (if #t
-                (generate (tag 'box) v (box-header 'bignum #t 0 3)
-                          (immediate (length digits))
-                          (immediate sign)
-                          (encode (list->vector (reverse digits))))
-                (apply generate (tag 'box) v
-                       (box-header 'bignum #t (if (eqv? sign 1) 0 1)
-                                   (fx+ 1 (length digits)))
-                       (immediate (length digits))
-                       (map immediate (reverse digits)))))))
+       (with-interning-table (objs v)
+         (do ((sign (if (negative? v) -1 1))
+              (v (abs v) (bitwise-arithmetic-shift-right v (amd64-int-width)))
+              (digits '() (cons (bitwise-and v (amd64-int-mask)) digits)))
+             ((eqv? v 0)
+              (if #t
+                  (generate (tag 'box) v (box-header 'bignum #t 0 3)
+                            (immediate (length digits))
+                            (immediate sign)
+                            (encode (list->vector (reverse digits))))
+                  (apply generate (tag 'box) v
+                         (box-header 'bignum #t (if (eqv? sign 1) 0 1)
+                                     (fx+ 1 (length digits)))
+                         (immediate (length digits))
+                         (map immediate (reverse digits))))))))
 
       ((and (rational? v) (exact? v))
-       ;; Stupid workaround for Ikarus bug #831582
-       (let ((v (/ (+ v v) 2)))
-         (cond ((= (denominator v) 1)
-                (encode (numerator v)))
-               ((and (rational? v) (exact? v))
-                (generate (tag 'box) v
-                          (box-header 'ratnum #t 0 2)
-                          (encode (numerator v))
-                          (encode (denominator v))))
-               (else
-                (encode v)))))
+       (with-interning-table (objs v)
+         ;; workaround for Ikarus bug #831582
+         (let ((v (/ (+ v v) 2)))
+           (cond ((= (denominator v) 1)
+                  (encode (numerator v)))
+                 ((and (rational? v) (exact? v))
+                  (generate (tag 'box) v
+                            (box-header 'ratnum #t 0 2)
+                            (encode (numerator v))
+                            (encode (denominator v))))
+                 (else
+                  (encode v))))))
 
       ((complex? v)
-       ;; TODO: when under self-hosting, make it check for complex
-       ;; numbers in polar representation.
-       (generate (tag 'box) v (encode 'rcompnum) (immediate 2)
-                 (encode (real-part v))
-                 (encode (imag-part v))))
+       (with-interning-table (objs v)
+         ;; TODO: when under self-hosting, make it check for complex
+         ;; numbers in polar representation.
+         (generate (tag 'box) v (encode 'rcompnum) (immediate 2)
+                   (encode (real-part v))
+                   (encode (imag-part v)))))
+
+      ;; This fallthrough can serialize any non-opaque record.
+      ;; Everything that needs special handling goes above this point.
+
+      ((and (record? v) (not (record-type-opaque? (record-rtd v))))
+       ;; FIXME: need to check that the hashtable's keys are immovable
+       (with-interning-table (objs v)
+         (let* ((v (cond ((hashtable? v)
+                          (vector-for-each
+                           (lambda (k)
+                             (unless (or (symbol? k) (fixnum? k))
+                               (assertion-violation 'encode-object
+                                                    "Refusing to encode this hashtable"
+                                                    v)))
+                           (hashtable-keys v))
+                          (hashtable-copy v))
+                         (else
+                          v)))
+                (rtd (record-rtd v)))
+           (apply generate (tag 'box) v
+                  (encode-rtd rtd)
+                  (let lp ((t rtd))
+                    (if (not t)
+                        '()
+                        (append (lp (record-type-parent t))
+                                (do ((i 0 (fx+ i 1))
+                                     (fields (record-type-field-names t))
+                                     (vals '() (cons (encode ((record-accessor t i) v)) vals)))
+                                    ((fx=? i (vector-length fields))
+                                     (reverse vals))))))))))
 
       (else
        (error 'encode-object
-              "This object can not be encoded on amd64" v))))
+              "This object cannot be encoded on amd64" v))))
 
   (cond ((const-ref x))
         (else

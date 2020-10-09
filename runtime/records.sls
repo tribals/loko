@@ -19,13 +19,12 @@
 
 ;;; Records
 
-;; TODO: apparently the syntactical records layer can be used to find
-;; indices etc at expand-time.
+;; TODO: _A Sufficiently Smart Compiler for Procedural Records_ (Keep & Dybvig)
 
 #|
 record-type-descriptors:
  -1 'rtd
-  0 length (6)
+  0 length (7)
   1 flags-and-length
     bits 0-31: length (used by GC)
        bit 32: is opaque
@@ -77,10 +76,36 @@ record-constructor-descriptors:
   ;; TODO: should switch to hashtables (and weak references?) when
   ;; that library becomes available.
   (cond ((assq uid *uids*) => cdr)
-        (else #f)))
+        (else
+         (let ((rtds ($bootstrap-rtds)))
+           (let lp ((i 0))
+             (if (fx=? i (vector-length rtds))
+                 #f
+                 (let ((rtd (vector-ref rtds i)))
+                   (if (eq? (record-type-uid rtd) uid)
+                       rtd
+                       (lp (fx+ i 1))))))))))
 
-(define (remember-uid uid rtd fields)
-  (set! *uids* (cons (cons uid (cons rtd fields)) *uids*)))
+(define (intern-rtd rtd)
+  (set! *uids* (cons (cons (record-type-uid rtd) rtd)
+                     *uids*)))
+
+;; Find the arguments to make-record-type-descriptor that were used
+;; when creating this rtd.
+(define (record-type-arguments rtd)
+  (values (record-type-name rtd)
+          (record-type-parent rtd)
+          (record-type-uid rtd)         ;XXX: not portable
+          (record-type-sealed? rtd)
+          (record-type-opaque? rtd)
+          (do ((fields (record-type-field-names rtd))
+               (i 0 (fx+ i 1))
+               (spec '() (cons (if (record-field-mutable? rtd i)
+                                   `(mutable ,(vector-ref fields i))
+                                   `(immutable ,(vector-ref fields i)))
+                               spec)))
+              ((fx=? i (vector-length fields))
+               (list->vector (reverse spec))))))
 
 (define (make-record-type-descriptor name parent uid sealed? opaque? fields)
   (define who 'make-record-type-descriptor)
@@ -93,15 +118,22 @@ record-constructor-descriptors:
       ($box-set! ret 4 uid)
       ($box-set! ret 5 names)
       ($box-set! ret 6 mutable)
-      ($box-set! ret 7 default-record-writer)
+      ($box-set! ret 7 #f)
       ret))
-  (define (build parent-length parent-mutable opaque?)
+
+  (define (build-rtd parent-length opaque?)
     (let ((len (fx+ (vector-length fields) parent-length)))
-      (assert (fx<? len #x100000))    ;XXX: somewhat arbitrary
+      (when (fx>? len #xfffffffe)
+        (raise (condition
+                (make-implementation-restriction-violation)
+                (make-who-condition who)
+                (make-message-condition "Too many fields")
+                (make-irritants-condition
+                 (list name parent uid sealed? opaque? fields)))))
       (do ((fi 0 (fx+ fi 1))
            (idx parent-length (fx+ idx 1))
            (names (make-vector (vector-length fields)))
-           (mut parent-mutable
+           (mut 0
                 (case (car (vector-ref fields fi))
                   ;; Uses a bitmask to indicate mutability.
                   ((immutable) mut)
@@ -118,11 +150,14 @@ record-constructor-descriptors:
           (unless (and (pair? f)
                        (pair? (cdr f))
                        (null? (cddr f))
+                       (or (eq? (car f) 'immutable)
+                           (eq? (car f) 'mutable))
                        (or (not (procedure? symbol?))
                            (symbol? (cadr f))))
-            (assertion-violation who "Incorrect field specification"
-                                 name fields f))
+            (assertion-violation who "Expected (mutable name) or (immutable name)"
+                                 name parent uid sealed? opaque? fields))
           (vector-set! names fi (cadr f))))))
+
   ;; Check that all the little things are what they're supposed to
   ;; be. The contents of fields is checked later.
   (when (and (procedure? symbol?) (not (symbol? name)))
@@ -133,13 +168,8 @@ record-constructor-descriptors:
       (assertion-violation who "Expected an rtd or #f as parent"
                            name parent uid sealed? opaque? fields))
     (when (record-type-sealed? parent)
-      (assertion-violation who "The parent must not be sealed"
-                           name parent uid sealed? opaque? fields))
-    ;; TODO: check this
-    #;
-    (when (and (not (record-type-uid parent)) uid)
-      (assertion-violation "Must be generative because the parent is generative"
-                           name parent uid)))
+      (assertion-violation who "Expected an unsealed parent"
+                           name parent uid sealed? opaque? fields)))
   (unless (or (not uid) (or (not (procedure? symbol?)) (symbol? uid)))
     (assertion-violation who "Expected the uid argument to be #f or a symbol"
                          name parent uid sealed? opaque? fields))
@@ -154,27 +184,39 @@ record-constructor-descriptors:
                          name parent uid sealed? opaque? fields))
 
   ;; See if the rtd already exists or create a new one.
-  (cond ((and uid (lookup-uid uid)) =>
-         (lambda (rtd/fields)
-           ;; The requested rtd has already been created. Verify
-           ;; that everything matches.
-           (let ((rtd (car rtd/fields))
-                 (old-fields (cdr rtd/fields)))
-             (assert (eqv? parent (record-type-parent rtd)))
-             (assert (eq? sealed? (record-type-sealed? rtd)))
-             (assert (eq? opaque? (record-type-opaque? rtd)))
-             (assert (equal? fields old-fields))
-             rtd)))
-        (else
-         (let ((ret (if parent
-                        (build ($record-length parent)
-                               ($box-ref parent 6)
+  (cond
+    ((and uid (lookup-uid uid)) =>
+     (lambda (rtd)
+       ;; The requested rtd is nongenerative and already exists.
+       ;; Verify that everything matches.
+       (let-values ([(name^ parent^ _uid^ sealed?^ opaque?^ fields^)
+                     (record-type-arguments rtd)])
+         (unless (eq? name name^)
+           (assertion-violation who "Generative rtd with a different name"
+                                name parent uid sealed? opaque? fields))
+         (unless (eq? parent parent^)
+           (assertion-violation who "Generative rtd with a different parent"
+                                name parent uid sealed? opaque? fields))
+         (unless (eq? sealed? sealed?^)
+           (assertion-violation who "Generative rtd with a different sealedness"
+                                name parent uid sealed? opaque? fields))
+         (unless (eq? opaque? opaque?^)
+           (assertion-violation who "Generative rtd with a different opaqueness"
+                                name parent uid sealed? opaque? fields))
+         (unless (equal? fields fields^)
+           (assertion-violation who "Generative rtd with different fields"
+                                name parent uid sealed? opaque? fields fields^)))
+       rtd))
+
+    (else
+     (let ((ret (if parent
+                    (build-rtd ($record-length parent)
                                (or opaque? (record-type-opaque? parent)))
-                        (build 0 0 opaque?))))
-           (when uid
-             ;; Nongenerative record type.
-             (remember-uid uid ret fields))
-           ret))))
+                    (build-rtd 0 opaque?))))
+       (when uid
+         ;; Nongenerative record type.
+         (intern-rtd ret))
+       ret))))
 
 (define (record-type-descriptor? obj)
   (and ($box? obj) (eq? ($box-type obj) 'rtd)))
@@ -194,7 +236,7 @@ record-constructor-descriptors:
   (define (split-at args i)
     ;; srfi-1
     (let lp ((ret '()) (l args) (i i))
-      (cond ((fxzero? i)
+      (cond ((eqv? i 0)
              (values (reverse ret) l))
             ((pair? l)
              (lp (cons (car l) ret) (cdr l) (fx- i 1)))
@@ -248,6 +290,9 @@ record-constructor-descriptors:
 (define (rcd? x)
   (and ($box? x) (eq? ($box-type x) 'rcd)))
 
+(define (%rtd-make-name rtd)
+  (string->symbol (string-append "make-" (symbol->string (record-type-name rtd)))))
+
 (define (record-constructor rcd)
   (define who 'record-constructor)
   (define (rcd-rtd x) ($box-ref x 1))
@@ -255,7 +300,7 @@ record-constructor-descriptors:
   (define (rcd-protocol x) ($box-ref x 3))
 
   (define (base-record-constructor rtd)
-    (define who 'make-record-of-some-sort)
+    ;; TODO: Set the names of these closures
     (case ($record-length rtd)
       ((0)
        (lambda () ($make-box rtd 0)))
@@ -270,23 +315,33 @@ record-constructor-descriptors:
            ($box-set! ret 0 a)
            ($box-set! ret 1 b)
            ret)))
+      ((3)
+       (lambda (a b c)
+         (let ((ret ($make-box rtd 3)))
+           ($box-set! ret 0 a)
+           ($box-set! ret 1 b)
+           ($box-set! ret 2 c)
+           ret)))
       ;; XXX: more of these?
       (else
-       (lambda (a b c . x)
+       (lambda (a b c d . x)
          (let* ((len ($record-length rtd))
                 (ret ($make-box rtd len)))
            ($box-set! ret 0 a)
            ($box-set! ret 1 b)
            ($box-set! ret 2 c)
-           (do ((i 3 (fx+ i 1))
+           ($box-set! ret 3 d)
+           (do ((i 4 (fx+ i 1))
                 (f x (cdr f)))
                ((fx=? i len)
                 (unless (null? f)
-                  (error who "Too many arguments to record constructor"
+                  (error (%rtd-make-name rtd)
+                         "Too many arguments to record constructor"
                          rcd a b c x))
                 ret)
              (when (null? f)
-               (error who "Too few arguments to record constructor"
+               (error (%rtd-make-name rtd)
+                      "Too few arguments to record constructor"
                       rcd a b c x))
              ($box-set! ret i (car f))))))))
 
@@ -322,9 +377,8 @@ record-constructor-descriptors:
                (lambda (parent-desc)
                  (let ((parent-protocol (rcd-protocol parent-desc))
                        (parent-make-seeder (recur parent-desc))
-                       ;; TODO: can just check the length of the names
-                       (for-rtd-count (- ($record-length for-rtd)
-                                         ($record-length (rcd-rtd parent-desc)))))
+                       (for-rtd-count (fx- ($record-length for-rtd)
+                                           ($record-length (rcd-rtd parent-desc)))))
                    ;; TODO: less consing
                    (lambda extension-values
                      (lambda parent-protocol-args
@@ -357,7 +411,7 @@ record-constructor-descriptors:
     (protocol ((make-make-seeder rtd rcd)))))
 
 (define (record-predicate rtd)
-  (if (record-type-sealed? rtd)       ;TODO: verify that this is ok
+  (if (record-type-sealed? rtd)
       (lambda (obj)
         (and ($box? obj)
              (eq? ($box-type obj) rtd)))
@@ -466,16 +520,16 @@ record-constructor-descriptors:
 
 (define (record-type-generative? rtd)
   (assert (record-type-descriptor? rtd))
-  ;; only nongenerative records have a uid
+  ;; only nongenerative records have a uid in this implementation
   (not ($box-ref rtd 4)))
 
 (define (record-type-sealed? rtd)
   (assert (record-type-descriptor? rtd))
-  (fxbit-set? ($box-ref rtd 1) 33))   ;TODO: might be bignum
+  (bitwise-bit-set? ($box-ref rtd 1) 33))
 
 (define (record-type-opaque? rtd)
   (assert (record-type-descriptor? rtd))
-  (fxbit-set? ($box-ref rtd 1) 32))   ;TODO: bug
+  (bitwise-bit-set? ($box-ref rtd 1) 32))
 
 (define (record-type-field-names rtd)
   (assert (record-type-descriptor? rtd))
@@ -510,15 +564,24 @@ record-constructor-descriptors:
               (wr value p))))))
     (display "]" p)))
 
+(define writers '())                    ;writers for immutable rtds
+
 (define record-writer
   (case-lambda
     ((rtd)
      (assert (record-type-descriptor? rtd))
-     ($box-ref rtd 7))
+     (let ((writer ($box-ref rtd 7)))
+       (cond ((procedure? writer) writer)
+             ((assq rtd writers) => cdr)
+             (else default-record-writer))))
     ((rtd procedure)
      (when (record-type-opaque? rtd)
        (assertion-violation 'record-writer
                             "Tried to set the writer on an opaque rtd"
                             rtd procedure))
      (assert (procedure? procedure))
-     ($box-set! rtd 7 procedure)))))
+     (cond
+       ((not (eq? ($box-ref rtd 7) 'immutable))
+        ($box-set! rtd 7 procedure))
+       (else
+        (set! writers (cons (cons rtd procedure) writers))))))))
