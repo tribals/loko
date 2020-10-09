@@ -52,6 +52,9 @@
 (define (target-greatest-fixnum)
   (greatest-fixnum))
 
+(define (target-endianness)
+  'little)
+
 (define target-environment
   (let ((e #f))
     (lambda ()
@@ -375,6 +378,48 @@
                       [else #f])]
                    [else #f])))]
          [_ #f]))
+      ((bytevector-s16-ref bytevector-u16-ref
+        bytevector-s32-ref bytevector-u32-ref
+        bytevector-s64-ref bytevector-u64-ref
+        bytevector-ieee-single-ref bytevector-ieee-double-ref)
+       (match (assq (primref-name e)
+                    '((bytevector-s16-ref bytevector-s16-native-ref 2)
+                      (bytevector-u16-ref bytevector-u16-native-ref 2)
+                      (bytevector-s32-ref bytevector-s32-native-ref 4)
+                      (bytevector-u32-ref bytevector-u32-native-ref 4)
+                      (bytevector-s64-ref bytevector-s64-native-ref 8)
+                      (bytevector-u64-ref bytevector-u64-native-ref 8)
+                      (bytevector-ieee-single-ref bytevector-ieee-single-native-ref 4)
+                      (bytevector-ieee-double-ref bytevector-ieee-double-native-ref 8)))
+         [(_ native-name alignment)
+          (match operand*
+            [(bv (? const? idx^) (? const? endianness))
+             (let ((idx (const-value idx^)))
+               (and (eq? (const-value endianness) (target-endianness))
+                    (integer? idx) (>= idx 0) (eqv? 0 (mod idx alignment))
+                    (F native-name bv idx^)))]
+            [_ #f])]))
+      ((bytevector-s16-set! bytevector-u16-set!
+        bytevector-s32-set! bytevector-u32-set!
+        bytevector-s64-set! bytevector-u64-set!
+        bytevector-ieee-single-set! bytevector-ieee-double-set!)
+       (match (assq (primref-name e)
+                    '((bytevector-s16-set! bytevector-s16-native-set! 2)
+                      (bytevector-u16-set! bytevector-u16-native-set! 2)
+                      (bytevector-s32-set! bytevector-s32-native-set! 4)
+                      (bytevector-u32-set! bytevector-u32-native-set! 4)
+                      (bytevector-s64-set! bytevector-s64-native-set! 8)
+                      (bytevector-u64-set! bytevector-u64-native-set! 8)
+                      (bytevector-ieee-single-set! bytevector-ieee-single-native-set! 4)
+                      (bytevector-ieee-double-set! bytevector-ieee-double-native-set! 8)))
+         [(_ native-name alignment)
+          (match operand*
+            [(bv (? const? idx^) v (? const? endianness))
+             (let ((idx (const-value idx^)))
+               (and (eq? (const-value endianness) (target-endianness))
+                    (integer? idx) (>= idx 0) (eqv? 0 (mod idx alignment))
+                    (F native-name bv idx^ v)))]
+            [_ #f])]))
       ;; TODO: bytevector-[su]int-{ref,set!} can sometimes be
       ;; rewritten to better procedures.
       ;; TODO: fxior, remove 0 arguments
