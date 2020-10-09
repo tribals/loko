@@ -1201,6 +1201,7 @@
 
     ;; The (loko system $primitives) library
     ($bootstrap-symbols       $p)
+    ($bootstrap-rtds          $p)
     ($make-bytevector         $p)
     ($make-vector             $p)
     ($make-string             $p)
