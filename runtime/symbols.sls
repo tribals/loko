@@ -129,6 +129,16 @@
 (define (string->symbol s)
   (define alphabet     "abcdefghijklmnopqrstuvwxyz-/<=>")
   (define end-alphabet "acdefghklmnopqrstvxy!*+-/08<=>?")
+  (define (alphabet-index c)
+    (if (fx<=? (char->integer #\a) (char->integer c) (char->integer #\z))
+        (fx- (char->integer c) (char->integer #\a))
+        (case c
+          [(#\-) 26]
+          [(#\/) 27]
+          [(#\<) 28]
+          [(#\=) 29]
+          [(#\>) 30]
+          [else #f])))
   (define (string-index s c)
     (let lp ((i 0))
       (and (not (fx=? i (string-length s)))
@@ -144,7 +154,7 @@
                   (let lp ((ret (fx+ ret 1)) (i (fx- len 2)))
                     (if (eqv? i -1)
                         ($fixnum->immsym ret)
-                        (let ((j (string-index alphabet (string-ref s i))))
+                        (let ((j (alphabet-index (string-ref s i))))
                           (and j
                                (lp (fxior (fxarithmetic-shift-left ret 5)
                                           (fx+ j 1))
