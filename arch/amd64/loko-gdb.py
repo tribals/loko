@@ -186,6 +186,14 @@ class LokoPortPrinter(LokoBoxPrinter):
         return 'port'
 
 
+class LokoBignumPrinter(LokoBoxPrinter):
+    def to_string(self):
+        return '#<bignum>'
+
+    def display_hint(self):
+        return 'bignum'
+
+
 class LokoRecordPrinter(LokoBoxPrinter):
     def __init__(self, val, boxheader):
         super(LokoRecordPrinter, self).__init__(val, boxheader)
@@ -339,6 +347,8 @@ def loko_lookup_function(val):
                         return LokoSymbolPrinter(val, boxheader)
                 elif int(boxheader) & mask_boxhdr_type == btag_port:
                     return LokoPortPrinter(val, boxheader)
+                elif int(boxheader) & mask_boxhdr_type == btag_bignum:
+                    return LokoBignumPrinter(val, boxheader)
 
             return LokoBoxPrinter(val, boxheader)
 
