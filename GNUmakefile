@@ -48,8 +48,16 @@ loko: .akku/env config.sls loko-prebuilt
 	if [ -f loko ]; then mv -f loko loko.old; fi
 	mv -f loko.out loko
 
-# Bootstrap Loko using Loko's interpreter. Very slow.
-rebootstrap: .akku/env config.sls loko
+# Bootstrap Loko from Loko by compiling compile-loko and having it compile Loko.
+compile-loko: config.sls loko compile-loko.sps
+	LOKO_SOURCE=.akku/lib .akku/env ./loko -feval --compile compile-loko.sps
+.INTERMEDIATE: compile-loko
+rebootstrap: compile-loko
+	LOKO_SOURCE=.akku/lib .akku/env ./compile-loko
+	chmod +x loko-prebuilt.out
+	if [ -f loko-prebuilt ]; then mv -f loko-prebuilt loko-prebuilt.old; fi
+	mv -f loko-prebuilt.out loko-prebuilt
+rebootstrap-eval: config.sls loko compile-loko.sps
 	LOKO_SOURCE=.akku/lib .akku/env ./loko --program compile-loko.sps
 	chmod +x loko-prebuilt.out
 	if [ -f loko-prebuilt ]; then mv -f loko-prebuilt loko-prebuilt.old; fi
