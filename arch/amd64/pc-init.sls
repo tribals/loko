@@ -860,6 +860,11 @@
          (pcb-msg-set! pcb *boot-modules*))
         ((current-ticks)
          (pcb-msg-set! pcb (fxdiv (rdtsc) (fxdiv cpu-freq 1000))))
+        ((out-of-memory)
+         (display "Process " (current-error-port))
+         (display (pcb-pid pcb) (current-error-port))
+         (display ": out of heap memory\n" (current-error-port))
+         (set! *runq* (pcb-unlink! pcb)))
         (else
          (display "bad message: ")
          (write msg)

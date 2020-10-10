@@ -28,6 +28,8 @@
     (only (loko system unsafe) get-mem-u8)
     (only (loko runtime control) register-error-invoker)
     (only (loko runtime conditions) make-program-counter-condition)
+    (only (loko runtime scheduler) out-of-memory)
+    (only (loko arch amd64 memory) HEAP-MARGIN)
     (loko arch amd64 disassembler)
     (loko system $primitives))
 
@@ -143,8 +145,10 @@
            (make-program-counter-condition rip))))
     (_ #f)))
 
+(define currently-raising-oom #f)
+
 ;; See invoke-error in (loko arch amd64 lib).
-(define (raise-trap category closure rip irritants)
+(define (raise-trap* category closure rip irritants)
   (define (info? x) (and ($box? x) (eq? ($box-type x) 'info)))
   (define (info-name x) ($box-ref x 2))
   (define (info-source x) ($box-ref x 3))
@@ -244,7 +248,7 @@
       (else
        ;; If there is no closure there's something's very wrong.
        (generic (make-error) "It has all gone terribly wrong" closure))))
-  (define (find-condition)
+  (define (find-condition category closure rip irritants)
     (case category
       ;; Software-triggered.
       ((formals)
@@ -282,11 +286,23 @@
              (generic (make-assertion-violation)
                       "The program performed an undefined mathematical operation"
                       inst))))
+      ((memory)
+       ;; Out of memory, but not completely.
+       (return
+        (condition (make-implementation-restriction-violation)
+                   (make-message-condition "Out of memory")
+                   (make-program-counter-condition rip))))
       (else
        (generic (make-error)
                 "There was an error detected at the low level" category))))
   ;; TODO: where should the flush really be?
   ;; (stack-trace)                       ;TODO: bottle up the stack trace!
-  (raise (find-condition)))
+  (raise (find-condition category closure rip irritants)))
+
+(define (raise-trap category closure rip irritants)
+  (when (and (eq? category 'memory)
+             (fx<? ($heap-remaining) (fxdiv HEAP-MARGIN 10)))
+    (out-of-memory))
+  (raise-trap* category closure rip irritants))
 
 (register-error-invoker raise-trap))

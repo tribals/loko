@@ -29,7 +29,7 @@
     data-start data data-end)
   (import
     (only (loko arch amd64 memory) heap-area stack-area
-          STACK-SIZE HEAP-SIZE)
+          STACK-SIZE HEAP-SIZE HEAP-MARGIN)
     (only (loko arch amd64 registers) RFLAGS)
     (loko arch amd64 lib-gc)
     (loko arch amd64 lib-printer)
@@ -295,7 +295,7 @@
 
     (mov rsp ,(+ (stack-area 0) STACK-SIZE (- PROCESS-SAVE-SIZE)))
     (mov ,%alloc ,(heap-area 0))
-    (mov ,%heap-rem ,(div HEAP-SIZE 2))
+    (mov ,%heap-rem ,(- (div HEAP-SIZE 2) HEAP-MARGIN))
 
     ;; Initialize the per-cpu-vector. CPU-VECTOR:CPU-NUMBER is
     ;; already set.

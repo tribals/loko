@@ -24,6 +24,7 @@
     lib-gc:text lib-gc:data)
   (import
     (loko arch amd64 objects)
+    (only (loko arch amd64 memory) HEAP-MARGIN)
     (loko runtime context)
     (rnrs (6)))
 
@@ -41,6 +42,7 @@
 
 (define (lib-gc-stop-and-copy)
   (define gc-stack '#(gc stack))
+  (define gc-raise '#(gc raise))
   `((%align 8)
     (%label stop-and-copy relocate)
 
@@ -130,19 +132,33 @@
     (xor eax eax)
     (rep.stos (mem64+ rdi) rax)
 
-    ;; Tell the program how much is left and check that
-    ;; there's enough space in the new heap for the object
-    ;; that was being allocated. TODO: if there is enough
-    ;; memory free in this heap (maybe the request is crazy
-    ;; big), but the heap should not grow, then just restore
-    ;; %heap-rem and raise a condition.
+    ;; Tell the program how much is left and check that there's enough
+    ;; space in the new heap for the object that was being allocated,
+    ;; and subtract the margin reserved for the heap-overflow trap.
     (sub ,%heap-rem ,%alloc)
-    (js heap-overflow)
+    (js ,gc-raise)
+    (sub ,%heap-rem ,HEAP-MARGIN)
+    (jl ,gc-raise)
 
     (pop rbp)
     (pop rbx)
     (pop ,%closure)
-    (ret)))
+    (ret)
+
+    ;; There is not enough memory for the allocation, or not enough
+    ;; margin for later being able to raise the heap-overflow trap.
+    (%label ,gc-raise)
+    (mov rdi ,%heap-rem)
+    (sal rdi ,(shift 'fixnum))
+    ;; Find how much memory is supposed to be free.
+    (mov ,%heap-rem (mem64+ r8 ,@(pvec PROCESS-VECTOR:START-CURRENT-HEAP)))
+    (add ,%heap-rem (mem64+ r8 ,@(pvec PROCESS-VECTOR:SIZE-CURRENT-HEAP)))
+    (sub ,%heap-rem ,%alloc)
+    ;; Invoke heap-overflow as if the program invoked it directly.
+    (pop rbp)
+    (pop rbx)
+    (pop ,%closure)
+    (jmp heap-overflow)))
 
 (define (lib-gc-relocate)
   (define relocate-copy '#(gc relocate copy))
