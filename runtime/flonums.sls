@@ -383,6 +383,7 @@
                (ret 0.0 (fl+ ret (fl* sign (fl/ x^n n)))))
               ((fl<=? x^n 1e-20) ret)))
          ((fl=? x -inf.0) (fl- pi/2))
+         ((flnan? x) x)
          ((fl=? xmag 1.0) (fl* x pi/4))
          ((flnegative? x)
           ;; atan(x) = -π/2 - atan(1/x), if x<0
@@ -392,23 +393,25 @@
           (fl- pi/2 (flatan (fl/ 1.0 x)))))))
     ((y x)
      (cond
+       ((flnan? x) x)
+       ((flnan? y) y)
+       ((fl=? y +inf.0)
+        (cond ((fl=? x +inf.0) pi/4)
+              ((fl=? x -inf.0) (fl- pi pi/4))
+              (else pi/2)))
+       ((fl=? y -inf.0)
+        (cond ((fl=? x +inf.0) (fl- pi/4))
+              ((fl=? x -inf.0) (fl- pi/4 pi))
+              (else (fl- pi/2))))
        ((fl>? x 0.0)
         (flatan (fl/ y x)))
-       ((fl<? x 0.0)
+       ((or (fl<? x 0.0) (eqv? x -0.0))
         (cond
           ((or (fl>? y 0.0) (eqv? y 0.0))
            (fl+ (flatan (fl/ y x)) pi))
           (else
            (fl- (flatan (fl/ y x)) pi))))
-       ;; x is zero or nonfinite
-       ((flnan? x) x)
-       ((flnan? y) y)
-       ((and (not (flfinite? x)) (not (flfinite? y)))
-        +nan.0)
-       ((eqv? x -0.0)
-        (if (or (flnegative? y) (eqv? y -0.0))
-            (fl- pi)
-            pi))
+       ;; x is zero
        ((eqv? y -0.0)
         -0.0)
        ((fl>? y 0.0)

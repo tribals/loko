@@ -951,17 +951,11 @@
       (ratnum? obj)
       (compnum? obj)))
 
-(define ($real-number? obj)
-  (or (fixnum? obj)
-      (flonum? obj)
-      (int? obj)
-      (ratnum? obj)))
-
 (define (complex? obj)
   (or (real? obj) (compnum? obj)))
 
 (define (real? obj)
-  (or (rational? obj) (flonum? obj)))
+  (or (fixnum? obj) (int? obj) (ratnum? obj) (flonum? obj)))
 
 (define (rational? obj)
   (or (integer? obj) (ratnum? obj)))
@@ -1357,21 +1351,21 @@
   ;; Neither infinite nor nan.
   (cond ((flonum? x) (flfinite? x))
         (else
-         (assert (number? x))
+         (assert (real? x))
          #t)))
 
 (define (infinite? x)
   (cond ((flonum? x)
          (flinfinite? x))
         (else
-         (assert (number? x))
+         (assert (real? x))
          #f)))
 
 (define (nan? x)
   (cond ((flonum? x)
          (flnan? x))
         (else
-         (assert (number? x))
+         (assert (real? x))
          #f)))
 
 (define max
@@ -1381,12 +1375,12 @@
        (assertion-violation 'max "Expected a real number" x))
      (cond
        ((flonum? a)
-        (if ($real-number? b)
+        (if (real? b)
             (let ((b (inexact b)))
               (flmax a b))
             (err b)))
        ((flonum? b)
-        (if ($real-number? a)
+        (if (real? a)
             (let ((a (inexact a)))
               (flmax a b))
             (err a)))
@@ -1397,7 +1391,7 @@
     ((a b c . x)
      (fold-left max (max a b c) x))
     ((a)
-     (unless ($real-number? a)
+     (unless (real? a)
        (assertion-violation 'max "Expected a real number" a))
      a)))
 
@@ -1408,12 +1402,12 @@
        (assertion-violation 'max "Expected a real number" x))
      (cond
        ((flonum? a)
-        (if ($real-number? b)
+        (if (real? b)
             (let ((b (inexact b)))
               (flmin a b))
             (err b)))
        ((flonum? b)
-        (if ($real-number? a)
+        (if (real? a)
             (let ((a (inexact a)))
               (flmin a b))
             (err a)))
@@ -1424,7 +1418,7 @@
     ((a b c . x)
      (fold-left min (min a b c) x))
     ((a)
-     (unless ($real-number? a)
+     (unless (real? a)
        (assertion-violation 'min "Expected a real number" a))
      a)))
 
@@ -1677,8 +1671,10 @@
                (fl/ a b))
               ((fixnum? b)
                (fl/ a (fixnum->flonum b)))
-              ((or (int? b) (ratnum? b) (rcompnum? b) (pcompnum? b))
+              ((or (int? b) (ratnum? b))
                (fl/ a (inexact b)))
+              ((rcompnum? b) (/ (make-rcompnum a 0.0) b))
+              ((pcompnum? b) (/ (make-pcompnum a 0.0) b))
               (else (err a b))))
        ((int? a)
         (cond ((fixnum? b) (make-ratnum a b))
@@ -2121,13 +2117,15 @@
        ;; Paraphrasing R6RS: "The value of log z is defined to be the
        ;; one whose imaginary part lies in the range from −π
        ;; (inclusive) to π (inclusive). log 0 is undefined."
-       ((or (compnum? z) (negative? z))
+       ((or (compnum? z) (negative? z) (eqv? z -0.0))
         (+ (log (magnitude z))
            (* +i (angle z))))
+       ((and (flonum? z) (flnan? z))
+        (+ (flabs z) (* +i (angle z))))
        ((eqv? z 0)
         (assertion-violation 'log "This function is undefined for 0" z))
-       ((eqv? z -inf.0)
-        (make-polar +inf.0 pi))
+       ((eqv? z 1)
+        0)
        (else
         (fllog (inexact z)))))
     ((z b)
@@ -2206,6 +2204,8 @@
         (* 1/2+i (log (/ (+ +i z)
                          (- +i z)))))))
     ((y x)
+     (unless (and (real? y) (real? x))
+       (assertion-violation 'atan "Expected real numbers" y x))
      (cond
        ((eqv? y 0)
         (cond
@@ -2260,11 +2260,17 @@
         ((eqv? exponent 0.0) 1.0)
         ((or (eqv? base 0) (and (flonum? base) (fl=? base 0.0)))
          (cond
+           ((or (and (real? exponent) (negative? exponent))
+                (and (compnum? exponent) (exact? exponent)
+                     (eqv? 0 (real-part exponent))))
+            (raise
+              (condition
+               (make-who-condition 'expt)
+               (make-implementation-restriction-violation)
+               (make-message-condition "Undefined")
+               (make-irritants-condition (list base exponent)))))
            ((flonum? exponent)
             (flexpt 0.0 exponent))
-           ((and (compnum? exponent) (exact? exponent)
-                 (eqv? 0 (real-part exponent)))
-            (assertion-violation 'expt "Undefined" base exponent))
            ((exact? exponent)
             0)
            (else 0.0)))
