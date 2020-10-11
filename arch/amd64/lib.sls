@@ -30,7 +30,7 @@
   (import
     (only (loko arch amd64 memory) heap-area stack-area
           STACK-SIZE HEAP-SIZE HEAP-MARGIN)
-    (only (loko arch amd64 registers) RFLAGS)
+    (only (loko arch amd64 registers) RFLAGS MXCSR MXCSR-RC)
     (loko arch amd64 lib-gc)
     (loko arch amd64 lib-printer)
     (loko arch amd64 lib-stacks)
@@ -322,6 +322,7 @@
     ;; Start with zeroed registers
     ,@(map (lambda (r) `(xor ,r ,r))
            '(eax ecx edx ebx ebp esi edi r8d r9d r10d r11d r12d #;r13d #;r14d r15d))
+    (ldmxcsr (mem32+ mxcsr-default))
     (call scheme-start)
     (mov rdi ,(immediate 'start))
     (jmp (mem64+ *panic))
@@ -399,6 +400,22 @@
     ,@(lib-stacks:data)
     ,@(lib-traps:data)
     ,@(lib-valgrind:data)
+    ;; Floating point stuff
+    (%label c_231)                 ;Hackers Delight, table 17-2, c_231
+    (%u32 #x4B400000)                   ;2²³+2²²
+    (%label c_23)
+    (%u32 #x4B000000)                   ;2²³
+    (%label mxcsr-default)
+    (%u32 ,(MXCSR PM UM OM ZM DM IM))
+    (%label mxcsr-round)                ;round to nearest (even)
+    (%u32 ,(fxior (MXCSR PM UM OM ZM DM IM) (MXCSR-RC #b00)))
+    (%label mxcsr-floor)                ;round down, toward -∞
+    (%u32 ,(fxior (MXCSR PM UM OM ZM DM IM) (MXCSR-RC #b01)))
+    (%label mxcsr-ceiling)             ;round up, toward +∞
+    (%u32 ,(fxior (MXCSR PM UM OM ZM DM IM) (MXCSR-RC #b10)))
+    (%label mxcsr-truncate)             ;round toward zero, truncate
+    (%u32 ,(fxior (MXCSR PM UM OM ZM DM IM) (MXCSR-RC #b11)))
+    ;; Panic message
     (%label panic-msg0)
     (%utf8z "\x1b;[0;1;31mLoko Scheme panic: \x1b;[33m")
     (%label panic-msg0-end)

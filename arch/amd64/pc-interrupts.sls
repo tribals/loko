@@ -277,6 +277,8 @@
           (movdqa (mem128+ rsp ,(* 16 0)) xmm0)
           (movdqa (mem128+ rsp ,(* 16 1)) xmm1)
           (movdqa (mem128+ rsp ,(* 16 2)) xmm2)
+          (sub rsp 8)
+          (stmxcsr (mem32+ rsp))
           ,@(map (lambda (reg)
                    `(push ,(if (eq? reg 'rbp)
                                '(mem64+ rbp) ;fixup RBP
@@ -316,6 +318,8 @@
     (%label interrupts:resume)
     ,@(map (lambda (reg) `(pop ,reg))
            (reverse all-registers))
+    (ldmxcsr (mem32+ rsp))
+    (add rsp 8)
     (movdqa xmm2 (mem128+ rsp ,(* 16 2)))
     (movdqa xmm1 (mem128+ rsp ,(* 16 1)))
     (movdqa xmm0 (mem128+ rsp ,(* 16 0)))

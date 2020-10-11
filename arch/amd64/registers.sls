@@ -30,7 +30,10 @@
     APIC-ICR-MT
     APIC-ICR-VEC
     APIC-ICR
-    APIC-LVT)
+    APIC-LVT
+
+    MXCSR
+    MXCSR-RC)
   (import
     (rnrs))
 
@@ -223,4 +226,26 @@
   15   TGM      ;Trigger Mode
   14   RIR      ;Remote IRR
   12   DS       ;Delivery Status
-  ))
+  )
+
+;;; Control & status for SSE
+
+(define-bits MXCSR
+  15 FTZ                                ;Flush to Zero
+  ;; 13-14 RC                            Rounding Control
+  12 PM                                 ;Precision Mask
+  11 UM                                 ;Underflow Mask
+  10 OM                                 ;Overflow Mask
+  9  ZM                                 ;Divide-by-Zero Mask
+  8  DM                                 ;Denormal Operation Mask
+  7  IM                                 ;Invalid Operation Mask
+  6  DAZ                                ;Denormals Are Zeros
+  5  PE                                 ;Precision Flag
+  4  UE                                 ;Underflow Flag
+  3  OE                                 ;Overflow Flag
+  2  ZE                                 ;Divide-by-Zero Flag
+  1  DE                                 ;Denormal Flag
+  0  IE)                                ;Invalid Operation Flag
+
+(define-inlined (MXCSR-RC x) (fxarithmetic-shift-left (fxand x #b11) 13))
+)

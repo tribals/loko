@@ -159,6 +159,7 @@
   (define who 'simple-cg)
   (define debug #f)
   (define use-branch-instrumentation #f) ;for AFL
+  (define use-sse4.1 #f)
   (define %heap-rem 'r13)           ;TODO: store in the process vector
   (define %alloc 'r14)
   (define %closure 'r15)
@@ -2264,11 +2265,62 @@
                   `(movq xmm1 ,op0))  ;TODO: should be movd
             (case name
               ((flsqrt) (emit `(sqrtss xmm1 xmm1)))
-              ;; XXX: These require SSE4.2.
-              ((flfloor)    (emit `(roundss xmm1 xmm1 #b0001)))
-              ((flceiling)  (emit `(roundss xmm1 xmm1 #b0010)))
-              ((fltruncate) (emit `(roundss xmm1 xmm1 #b0011)))
-              ((flround)    (emit `(roundss xmm1 xmm1 #b0000))))
+              (else
+               (cond
+                 (use-sse4.1
+                  ;; These require SSE 4.1
+                  (case name
+                    ((flfloor)    (emit `(roundss xmm1 xmm1 #b0001)))
+                    ((flceiling)  (emit `(roundss xmm1 xmm1 #b0010)))
+                    ((fltruncate) (emit `(roundss xmm1 xmm1 #b0011)))
+                    ((flround)    (emit `(roundss xmm1 xmm1 #b0000)))))
+                 (else
+                  ;; Hacker's Delight, 17-2. Changing the rounding
+                  ;; mode is slower, but works with just SSE2. The
+                  ;; sign bit also needs to be copied manually.
+                  (case name
+                    ((flfloor)
+                     (emit `(movd xmm2 (mem32+ c_231))
+                           `(ldmxcsr (mem32+ mxcsr-floor))
+                           `(addss xmm1 xmm2)
+                           `(subss xmm1 xmm2)))
+                    ((flceiling)
+                     (emit `(movd xmm2 (mem32+ c_231))
+                           `(ldmxcsr (mem32+ mxcsr-ceiling))
+                           `(addss xmm1 xmm2)
+                           `(subss xmm1 xmm2)))
+                    ((flround)
+                     (emit `(movd xmm2 (mem32+ c_231))
+                           `(ldmxcsr (mem32+ mxcsr-round))
+                           `(addss xmm1 xmm2)
+                           `(subss xmm1 xmm2)))
+                    ((fltruncate)
+                     (let ((negative (vector 'fltruncate 'negative))
+                           (done (vector 'fltruncate 'done)))
+                       (emit `(ldmxcsr (mem32+ mxcsr-truncate))
+                             `(xorps xmm0 xmm0)
+                             `(ucomiss xmm1 xmm0)
+                             `(jb ,negative))
+                       ;; if x>=0.0 then (x+c_23) - c_23
+                       (emit `(movd xmm2 (mem32+ c_23))
+                             `(addss xmm1 xmm2)
+                             `(subss xmm1 xmm2))
+                       (emit `(jmp ,done))
+                       (emit `(%label ,negative))
+                       ;; if x<0.0 then c_23 - (c_23-x)
+                       (emit `(movss xmm2 xmm1)
+                             `(movd xmm1 (mem32+ c_23))
+                             `(movss xmm0 xmm1)
+                             `(subss xmm0 xmm2)
+                             `(subss xmm1 xmm0))
+                       (emit `(%label ,done)))))
+                  ;; Now copy the sign, to handle things like
+                  ;; (fltruncate -0.0).
+                  (unless (eq? name 'flround)
+                    (emit `(and ,op0 #x80000000) ;keep the sign bit
+                          `(movq xmm0 ,op0)
+                          `(orps xmm1 xmm0)))
+                  (emit `(ldmxcsr (mem32+ mxcsr-round)))))))
             (emit `(movq ,ret xmm1)   ;TODO: should be movd
                   `(shl ,ret ,(shift 'flonum))
                   `(or ,ret ,(tag 'flonum)))
