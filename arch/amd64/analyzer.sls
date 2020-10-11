@@ -627,10 +627,12 @@
        (values 'arithmetic (address/w dst) (operand dst))))
     ((and or xor add sub sar shr sal shl adc sbb
           ;; SSE
-          addss subss mulss divss sqrtss minss maxss roundss)
+          addss subss mulss divss sqrtss minss maxss roundss
+          andps andpd orps orpd
+          pxor xorps xorpd)
      (let ((dst (cadr inst)) (src (caddr inst)))
        (let ((dst-op (operand dst)) (src-op (operand src)))
-         (if (and (eq? (car inst) 'xor)
+         (if (and (memq (car inst) '(xor pxor xorps xorpd))
                   (eq? dst src))
              (values 'move (bitwise-ior rFLAGS dst-op) 0)
              (values 'arithmetic (bitwise-ior rFLAGS dst-op)
@@ -786,6 +788,14 @@
      (match inst
        [(_ dst src)
         (values 'arithmetic (operand dst) (operand src))]))
+    ((movss movsd)
+     (match inst
+       [(_ dst src)
+        (values 'move (operand dst) (operand src))]))
+    ((ldmxcsr)
+     (match inst
+       [(_ src)
+        (values '? 0 (operand src))]))
     ;; Random numbers
     ((rdrand rdseed)
      (match inst
