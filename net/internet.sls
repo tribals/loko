@@ -723,7 +723,7 @@
             (let* ((pseudo (ip-native-ipv4-pseudo-checksum 0 src dst len IPPROTO_UDP))
                    (checksum (ip-native-checksum-finish (netpkt-ip-native-checksum pseudo pkt 0))))
               (cond
-                ((or (not (eqv? 0 checksum)) (not (eqv? 0 csum)))
+                ((not (or (eqv? 0 checksum) (eqv? 0 csum)))
                  (netpkt-free! pkt))
                 (else
                  (cond ((ether-find-listener ether 'udp src sport dst dport)
