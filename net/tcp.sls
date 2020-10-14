@@ -51,17 +51,14 @@
     (only (loko runtime time) current-ticks)
     (loko match)
     (loko system fibers)
+    (loko system random)
     (loko drivers net)
     (loko net internet)
-    (loko net numbers)
+    (loko net numbers))
 
-    (only (loko system $x86) rdrand)    ;FIXME: this is not the way!
-    )
-
-(define (fxrand)
-  (let retry ()
-    (let-values ([(valid? v) (rdrand)])
-      (if valid? v (retry)))))
+(define (random-u16)
+  (fxior (fxarithmetic-shift-left (get-random-u8) 8)
+         (get-random-u8)))
 
 ;; TODO: get the Internet layer to help with the MSS
 (define DEFAULT-IPV4-MSS-OUT 536)
@@ -87,7 +84,7 @@
        ;; Look up the connection for the given addresses. If none
        ;; exists then create a new one.
        ;; TODO: Select a local port number that is unique to the address triple
-       (let ((local-port (if (eq? local-port '*) (fxand (fxrand) #xffff) local-port)))
+       (let ((local-port (if (eq? local-port '*) (random-u16) local-port)))
          (let ((addresses (list local-addr local-port remote-addr remote-port)))
            (cond ((find (lambda (conn)
                           (equal? addresses (tcp-conn-addresses conn)))
@@ -277,7 +274,8 @@
 
 (define (make-ISS)
   ;; FIXME: This is wrong.
-  (fxand (fxrand) #xFFFFFFFF)
+  (fxior (fxarithmetic-shift-left (random-u16) 16)
+         (random-u16))
   ;; FIXME: This is the old school way of doing things, which is too
   ;; predictable. See <https://tools.ietf.org/html/rfc1948>.
   #;(fxand (fxdiv (current-ticks) 4) #xFFFFFFFF))
