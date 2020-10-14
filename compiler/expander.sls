@@ -228,6 +228,7 @@
     (fibers      (loko system fibers)                  #t    #t)
     (fs          (loko system file-system)             #t    #t)
     (r7          (loko system r7rs)                    #t    #t)
+    (random      (loko system random)                  #t    #t)
 
     ($compat     (loko compiler compat)                #t    #t)
     ($p          (loko system $primitives)             #f    #t)
@@ -1174,6 +1175,9 @@
     ;; The (loko system file-system) library (experimental!)
     (set-file-mode            fs)
     (directory-files          fs)
+
+    (get-random-bytevector-n! random)
+    (get-random-u8            random)
 
     (cpuid                    $x86)
     (rdtsc                    $x86)

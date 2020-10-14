@@ -207,6 +207,7 @@
                 "loko/compiler/main"
                 "loko/compiler/static")
               '())
+        "loko/runtime/random"
         "loko/runtime/start"
         ,@(if (memq 'eval options)
               '("loko/runtime/start-libman")

@@ -223,12 +223,12 @@
     (%align 4 0)
     (%label ,:abi)
     (%u32 ,(bytevector-length (string->utf8 "GNU\x0;")))
-    (%u32 ,(* 4 (length '(0 2 6 32))))
-    (%u32 1)                          ;GNU/Linux
+    (%u32 ,(* 4 (length '(0 3 17 0))))
+    (%u32 1)                            ;GNU/Linux
     (%align 4 0)
     (%vu8 ,(string->utf8 "GNU\x0;"))
     (%align 4 0)
-    (%u32 ,@'(0 2 6 18))              ;needs at least 2.6.18
+    (%u32 ,@'(0 3 17 0))                ;needs at least 3.17
     (%label ,:abi-end)
 
     ;; NetBSD sysident.o

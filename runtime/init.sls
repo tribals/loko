@@ -35,6 +35,7 @@
     open-i/o-poller
     $mmap
     machine-type
+    get-random-seed
 
     set-file-mode
     directory-files
@@ -133,6 +134,13 @@
 (define (machine-type)
   *machine-type*)
 
+;; Returns a bytevector with n bytes usable as a random seed.
+(define *get-random-seed*
+  (lambda (n)
+    (error 'get-random-seed "No get-random-seed! procedure installed" n)))
+(define (get-random-seed n)
+  (*get-random-seed* n))
+
 (define (init-set! what value)
   (case what
     (($mmap) (set! *mmap* value))
@@ -143,6 +151,7 @@
     ((emergency-exit) (set! *emergency-exit* value))
     ((init) (set! *init* value))
     ((machine-type) (set! *machine-type* value))
+    ((get-random-seed) (set! *get-random-seed* value))
     ((open-i/o-poller) (set! *open-i/o-poller* value))
     (else
      (error 'init-set! "Unrecognized key" what value))))

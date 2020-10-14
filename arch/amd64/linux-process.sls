@@ -204,6 +204,14 @@
               (signal-signal! signo)))))
       (lp))))
 
+(define (linux-get-random-seed n)
+  (let ((buf (make-bytevector n)))
+    ;; XXX: Requires Linux 3.17
+    (let ((m (sys_getrandom (bytevector-address buf) (bytevector-length buf) 0)))
+      (unless (fx=? m n)
+        (error 'linux-get-random-seed "Short read" m)))
+    buf))
+
 (define (linux-process-setup)
   ;; XXX: Potential trouble here: https://cr.yp.to/unix/nonblock.html
   (define (set-fd-nonblocking fd)
@@ -243,6 +251,7 @@
   (port-file-descriptor-set! (current-output-port) STDOUT_FILENO)
   (port-file-descriptor-set! (current-error-port) STDERR_FILENO)
   (init-set! 'open-i/o-poller linux-open-i/o-poller)
+  (init-set! 'get-random-seed linux-get-random-seed)
   (install-vfs 'delete-file posix-delete-file
                'file-exists? posix-file-exists?
                'open-file posix-open-file

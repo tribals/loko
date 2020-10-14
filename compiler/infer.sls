@@ -181,7 +181,8 @@
                  ((syscall bytevector-address
                            $fxlength
                            $fxfirst-bit-set $immsym->fixnum
-                           $void->fixnum)
+                           $void->fixnum
+                           get-random-u8)
                   (infer x^ 'fixnum))
                  ;; Alternative calling conventions, higher order stuff.
                  ((apply fold-left fold-right)

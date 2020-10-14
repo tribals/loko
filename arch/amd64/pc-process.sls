@@ -36,6 +36,7 @@
     (only (loko runtime io) $init-standard-ports $port-buffer-mode-set!)
     (only (loko runtime time) time-init-set!)
     (loko system $primitives)
+    (loko system $x86)
     (loko drivers uart ns8250))
 
 (define (pc-com1-setup)
@@ -140,12 +141,60 @@
          (apply error 'pc-poll "Unhandled command" x)))))
   pc-poll)
 
+(define (pc-get-random-seed n)
+  (define (fxseed)
+    (let retry ((i 0))
+      (if (fx=? i 100000)
+          #f
+          (let-values ([(valid? v) (rdseed)])
+            (if valid? v (retry (fx+ i 1)))))))
+  (define (fxseed-fill! bv)
+    (let lp ((i 0))
+      (if (fx=? i (bytevector-length bv))
+          'ok
+          (let ((seed (fxseed)))
+            (cond ((not seed)
+                   #f)
+                  (else
+                   (bytevector-u8-set! bv i (fxand seed #xff))
+                   (lp (fx+ i 1))))))))
+  (define (some-fixnum)
+    (mod (* (let* ((a (guard (exn ((assertion-violation? exn) (rdtsc)))
+                        (car #f)))
+                   (b (guard (exn ((assertion-violation? exn) (rdtsc)))
+                        (car '()))))
+              (- b a))
+            (let* ((a (rdtsc)) (b (rdtsc))) (- b a))
+            (fxxor (rdtsc) (rdtsc))
+            (* (rdtsc) (rdtsc)))
+         1152921504606846043))
+  (let ((buf (make-bytevector n))
+        (rdseed-supported?
+         (let-values ([(_eax ebx _ecx _edx) (cpuid #x07 #x00)])
+           ;; CPUID.(EAX=07H, ECX=0H):EBX.RDSEED[bit 18] = 1
+           (fxbit-set? ebx 18))))
+    (cond
+      ;; Try to use RDSEED first. Can fail if the instruction is
+      ;; unavailable or if it isn't returning valid data.
+      ((and rdseed-supported?
+            (eq? 'ok (fxseed-fill! buf))))
+      (else
+       ;; No RDSEED. This will make a cryptographer blush. TODO: I
+       ;; fully expect this to be replaced when replacing it becomes
+       ;; important. It is used as a seed and it's just not random
+       ;; enough.
+       (do ((i 0 (fx+ i 1)))
+           ((fx=? i n))
+         (bytevector-u8-set! buf i (fxand (some-fixnum) #xff)))))
+    buf))
+
 (define (pc-process-init)
   (init-set! 'exit process-exit)
   (init-set! 'command-line (get-command-line))
   (init-set! 'environment-variables (get-environment))
   (init-set! 'machine-type '#(amd64 pc))
   (init-set! 'open-i/o-poller pc-open-i/o-poller)
+  (init-set! 'get-random-seed pc-get-random-seed)
   (time-init-set! 'current-ticks pc-current-ticks)
   (let ((pid (get-pid)))
     (case (pid-value pid)
