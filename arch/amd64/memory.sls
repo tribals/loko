@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -21,7 +21,7 @@
 
 (library (loko arch amd64 memory)
   (export
-    stack-area heap-area PAGE-SIZE STACK-SIZE HEAP-SIZE HEAP-MARGIN)
+    stack-area heap-area PAGE-SIZE STACK-SIZE HEAP-SIZE)
   (import
     (rnrs (6)))
 
@@ -35,7 +35,6 @@
 (define STACK-SIZE (* 2 M))
 (define HEAP-SIZE (* 16 M))
 (define VIRTUAL-ADDRESS-TOP (bitwise-arithmetic-shift-left 1 48))
-(define HEAP-MARGIN (* 64 K))
 
 ;; (/ (- VIRTUAL-ADDRESS-TOP MARK-AND-SWEEP-TOP)
 ;;    (+ HEAP-SIZE STACK-SIZE))

@@ -46,7 +46,6 @@
     scheduler-wait
     new-process
     process-exit
-    out-of-memory
 
     ;; Process identifiers
     pid? pid-value
@@ -130,9 +129,6 @@
 (define (process-exit status)
   ($process-yield `(exit ,(pid-value (get-pid))
                          ,status)))
-
-(define (out-of-memory)
-  ($process-yield '#(out-of-memory)))
 
 (define (pc-current-ticks)
   ($process-yield '(current-ticks)))
@@ -316,10 +312,7 @@
                       (lambda (addr)
                         (set! m* 'ok)))
                      (else
-                      (set! m* #f)))))
-            ((out-of-memory)
-             (display "Fatal error: out of heap memory\n" (current-error-port))
-             (exit 1)))))
+                      (set! m* #f))))))))
       (let ((sp ($processor-data-ref CPU-VECTOR:SCHEDULER-SP)))
         ($processor-data-set! CPU-VECTOR:SCHEDULER-SP 0)  ;indicate scheduler is running
         (lp sp))))))

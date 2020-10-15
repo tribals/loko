@@ -155,18 +155,10 @@
     (%align 8)
     (%label heap-overflow bad-mv-let)
     ;; This is called when the current program will not fit in
-    ;; the stop and copy heap.
-    (mov ,(list-ref %arg-reg* 3) rdi)   ;allocation size
-    (mov rax ,(immediate 'memory))
-    (mov ,(list-ref %arg-reg* 0) rax) ;category
-    (mov ,(list-ref %arg-reg* 1) r15) ;closure
-    (mov rax (mem64+ rsp))
-    (sal rax ,(shift 'fixnum))
-    (mov ,(list-ref %arg-reg* 2) rax) ;RIP
-    (mov r10 (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)))
-    (mov r15 (mem64+ r10 8 ,(- (tag 'vector)))) ;error invoker
-    (mov eax ,(immediate -4))                   ;argcount
-    (jmp (mem64+ r15 ,(fx- (tag 'procedure))))
+    ;; the stop and copy heap. FIXME: This should actually
+    ;; switch to a bigger heap.
+    (mov rdi ,(immediate 'memory))
+    (jmp (mem64+ *panic))
 
     (%align 8)
     (%label bad-mv-let formals-mismatch)

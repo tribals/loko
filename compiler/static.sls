@@ -120,8 +120,8 @@
                ;; "machine-code/disassembler/private"
                ;; "machine-code/disassembler/x86"
                "loko/arch/amd64/disassembler"
-               "loko/arch/amd64/memory"
                "loko/arch/amd64/traps"
+               "loko/arch/amd64/memory"
                ,@(if (memq 'eval options)
                      '("loko/arch/amd64/objects"
                        "loko/arch/amd64/codegen"
