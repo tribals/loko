@@ -37,10 +37,12 @@
 ;; RFC 8200, Internet Protocol, Version 6
 ;; RFC 4861, Neighbor Discovery for IP version 6
 ;; RFC 8504, IPv6 Node Requirements
+;; RFC 6890, Special-Purpose IP Address Registries
 
 (library (loko net internet)
   (export
     make-ether
+    ether-hw-address
     ether-add-address
     ether-add-router
     send-ipv4
@@ -193,7 +195,9 @@
           (else (lp (cdr addr*))))))
 
 (define (ether-neighbor-ipv4-ref ether addr)
-  (hashtable-ref (ether-ipv4-neighbors ether) addr #f))
+  (if (eqv? addr #xFFFFFFFF)            ;broadcast?
+      #xFFFFFFFFFFFF
+      (hashtable-ref (ether-ipv4-neighbors ether) addr #f)))
 
 (define (ether-neighbor-ipv4-set! ether addr hwaddr)
   (hashtable-set! (ether-ipv4-neighbors ether) addr hwaddr))
@@ -235,6 +239,8 @@
 
 (define (ether-ipv4-next-hop ether dst)
   (cond
+    ((eqv? dst #xFFFFFFFF)
+     dst)
     ((find (lambda (prefix)
              (let ((addr (car prefix)) (plen (cdr prefix)))
                (let ((netmask (fxarithmetic-shift-left (fx- (fxarithmetic-shift-left 1 plen) 1)
@@ -727,7 +733,10 @@
                  (netpkt-free! pkt))
                 (else
                  (cond ((ether-find-listener ether 'udp src sport dst dport)
-                        => (lambda (recv-ch) (put-message recv-ch pkt)))
+                        => (lambda (recv-ch)
+                             ;; FIXME: Need to pass along IP-layer
+                             ;; data in some nice format.
+                             (put-message recv-ch pkt)))
                        (else
                         ;; FIXME: send an error
                         (netpkt-free! pkt)))))))))))))
@@ -964,14 +973,16 @@
                (fx<? (fx+ (bytevector-length header)
                           (bytevector-length payload))
                      65536)))
-  (assert (ether-my-ipv4-address? ether src))
+  (assert (or (ether-my-ipv4-address? ether src)
+              (and (eqv? src 0) (eqv? dst #xFFFFFFFF))))
   (assert (and (fx<=? 0 src #xffffffff) (fx<=? 0 dst #xffffffff)))
   (let ((resp-ch (make-channel)))
     (put-message (ether-internet-send-ch ether)
                  `(,resp-ch . #(ipv4 ,src ,dst ,proto ,tos ,ttl ,id ,dont-fragment? ,opt ,header ,payload)))
     (let ((resp (get-message resp-ch)))
-      (unless (eq? resp 'ok)
-        (error 'send-ipv4 "Send error" src dst proto resp)))))
+      (unless (memq resp '(ok no-entry))
+        (error 'send-ipv4 "Send error" src dst proto resp))
+      resp)))
 
 (define (send-ipv6 ether src dst vfc nxt hlim header payload)
   (assert (and (bytevector? header) (bytevector? payload)
@@ -984,8 +995,9 @@
     (put-message (ether-internet-send-ch ether)
                  `(,resp-ch . #(ipv6 ,src ,dst ,vfc ,nxt ,hlim ,header ,payload)))
     (let ((resp (get-message resp-ch)))
-      (unless (eq? resp 'ok)
-        (error 'send-ipv6 "Send error" src dst vfc nxt hlim header resp)))))
+      (unless (memq resp '(ok no-entry))
+        (error 'send-ipv6 "Send error" src dst vfc nxt hlim header resp))
+      resp)))
 
 (define (send-udp ether src sport dst dport payload)
   (assert (and (fx<=? 0 sport 65535) (fx<=? 0 dport 65535)))
@@ -1067,6 +1079,7 @@
 
 (define (listen-udp ether recv-ch src sport dst dport)
   (%check-addresses 'listen-udp src sport dst dport)
+  (assert (channel? recv-ch))
   (let ((resp-ch (make-channel)))
     (put-message (ether-control-ch ether) (list 'listen 'udp resp-ch recv-ch src sport dst dport))
     (let ((resp (get-message resp-ch)))
@@ -1075,6 +1088,7 @@
 
 (define (listen-tcp ether recv-ch src sport dst dport)
   (%check-addresses 'listen-tcp src sport dst dport)
+  (assert (channel? recv-ch))
   (let ((resp-ch (make-channel)))
     (put-message (ether-control-ch ether) (list 'listen 'tcp resp-ch recv-ch src sport dst dport))
     (let ((resp (get-message resp-ch)))

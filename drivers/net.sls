@@ -24,6 +24,7 @@
     netpkt-length
     netpkt-copy
     netpkt-free!
+    netpkt-free->bytevector!
 
     netpkt-tx-allocate
 
@@ -126,8 +127,24 @@
 ;; driver is reponsible for freeing it.
 (define (netpkt-free! pkt)
   (for-each dma-free (netpkt-addrs pkt))
+  (netpkt-bufs-set! pkt '())
   (netpkt-addrs-set! pkt '()))
 
+;; Copy the data in the buffers to a bytevector.
+(define (netpkt-free->bytevector! pkt)
+  (let* ((bv (make-bytevector (netpkt-length pkt))))
+    (let lp ((buf* (netpkt-bufs pkt))
+             (i 0))
+      (unless (null? buf*)
+        (do ((&src (caar buf*))
+             (len (cdar buf*))
+             (src-i 0 (fx+ src-i 1))
+             (i i (fx+ i 1)))
+            ((fx>=? src-i len)
+             (lp (cdr buf*) i))
+          (bytevector-u8-set! bv i (get-mem-u8 (fx+ &src src-i))))))
+    (netpkt-free! pkt)
+    bv))
 
 ;;; For transmission
 
