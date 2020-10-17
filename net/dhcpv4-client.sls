@@ -74,6 +74,7 @@
 (define OPTION-SERVER-ID         54)
 (define OPTION-PARAMETER-REQUEST 55)
 (define OPTION-MESSAGE           56)
+(define OPTION-MAX-SIZE          57)
 (define OPTION-RENEWAL-TIME      58)
 (define OPTION-REBINDING-TIME    59)
 
@@ -141,14 +142,16 @@
                                             (fxxor mask #xffffffff))))))))
 
 (define (dhcpv4-message-dns-servers msg)
-  (dhcpv4-message-option-ref msg OPTION-DNS-SERVERS
-                             (lambda (bv)
-                               (let ((p (open-bytevector-input-port bv)))
-                                 (do ((n (fxmin 4 (fxdiv (bytevector-length bv) 4)))
-                                      (i 0 (fx+ i 1))
-                                      (servers '() (cons (get-unpack p "!L") servers)))
-                                     ((fx=? i n)
-                                      (reverse servers)))))))
+  (or
+    (dhcpv4-message-option-ref msg OPTION-DNS-SERVERS
+                               (lambda (bv)
+                                 (let ((p (open-bytevector-input-port bv)))
+                                   (do ((n (fxmin 4 (fxdiv (bytevector-length bv) 4)))
+                                        (i 0 (fx+ i 1))
+                                        (servers '() (cons (get-unpack p "!L") servers)))
+                                       ((fx=? i n)
+                                        (reverse servers))))))
+    '()))
 
 ;; Convert a DHCPv4 message to a bytevector
 (define (dhcpv4-message->bytevector message)
@@ -270,6 +273,7 @@
                          chaddr
                          sname file
                          `((,OPTION-MESSAGE-TYPE . ,(pack "C" DHCPDISCOVER))
+                           (,OPTION-MAX-SIZE . ,(pack "!S" 1500))
                            (,OPTION-PARAMETER-REQUEST . ,(u8-list->bytevector
                                                           requested-options))))))
 
@@ -287,6 +291,7 @@
                                  `((,OPTION-SERVER-ID . ,(pack "!L" server-id)))
                                  '())
                            (,OPTION-REQUESTED-IP . ,(pack "!L" client-ip))
+                           (,OPTION-MAX-SIZE . ,(pack "!S" 1500))
                            (,OPTION-PARAMETER-REQUEST . ,(u8-list->bytevector
                                                           requested-options))))))
 
@@ -408,6 +413,23 @@
                            (ether-add-router ether router)))
                         (else
                          (display "No IPv4 router\n")))
+                  (display "DNS servers: ")
+                  (let ((dns* (dhcpv4-message-dns-servers offer)))
+                    (let lp ((servers dns*))
+                      (cond ((null? servers)
+                             (display "none")
+                             (newline))
+                            ((null? (cdr servers))
+                             (print-prefix (car servers) #f)
+                             (newline))
+                            (else
+                             (print-prefix (car servers) #f)
+                             (display ", ")
+                             (lp (cdr servers)))))
+                    (for-each (lambda (server)
+                                (ether-add-dns-server ether server))
+                              (reverse dns*)))
+
                   (BOUND offer server-id (now))))))))))
 
     (define (BOUND offer server-id ack-time)

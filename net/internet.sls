@@ -45,6 +45,7 @@
     ether-hw-address
     ether-add-address
     ether-add-router
+    ether-add-dns-server
     send-ipv4
     send-ipv6
     send-udp
@@ -58,6 +59,7 @@
 
     ether-default-ipv4-source
     ether-default-ipv6-source
+    ether-dns-servers
     )
   (import
     (rnrs)
@@ -109,6 +111,9 @@
           (mutable ipv4-routers)
           (mutable ipv6-routers)
 
+          (mutable dns-ipv4-servers)
+          (mutable dns-ipv6-servers)
+
           (mutable listeners))
   (protocol
    (lambda (p)
@@ -139,6 +144,9 @@
             (make-eqv-hashtable)
             (make-hashtable equal-hash equal?)
             ;; routers
+            '()
+            '()
+            ;; dns servers
             '()
             '()
             ;; listeners
@@ -1173,4 +1181,18 @@
 
 (define (ether-add-router ether address)
   (assert (or (ipv4-address? address) (ipv6-address? address)))
-  (put-message (ether-control-ch ether) (cons 'add-router address))))
+  (put-message (ether-control-ch ether) (cons 'add-router address)))
+
+(define (ether-add-dns-server ether address)
+  (cond ((ipv4-address? address)
+         (ether-dns-ipv4-servers-set! ether (cons address (remv address (ether-dns-ipv4-servers ether)))))
+        ((ipv6-address? address)
+         (ether-dns-ipv6-servers-set! ether (cons address (remove address (ether-dns-ipv6-servers ether)))))
+        (else
+         (assertion-violation 'ether-add-dns-server "Invalid address" ether address))))
+
+(define (ether-dns-servers ether)
+  (append (ether-dns-ipv4-servers ether)
+          (map bytevector-copy (ether-dns-ipv6-servers ether))))
+
+)
