@@ -11,7 +11,7 @@
 (import
   (rnrs)
   (rnrs eval)
-  (only (loko) parameterize make-parameter pretty-print)
+  (only (loko) parameterize make-parameter pretty-print include)
   (loko match)
   (loko system fibers)
   (loko system unsafe)
@@ -45,7 +45,7 @@
   (fs partitions mbr)
   (fs partitions gpt)
   (fs fatfs)
-  (only (loko system $host) install-vfs)
+  (only (loko system $host) install-vfs dma-allocate)
 
   (loko net internet)
   (loko net dhcpv4-client)
@@ -80,15 +80,81 @@
       (bga-set-mode bga w h 32 #t #t)
       (bga-framebuffer-address bga))))
 
+(define framebuffer-copy
+  (let ((&buf (dma-allocate (* w h 4) -1)))
+    (do ((i 0 (fx+ i 4)))
+        ((fx=? i (* w h 4)))
+      (put-mem-u32 (fx+ &buf i) 0))
+    &buf))
+
 (define (set-pixel x y c)
-  ;; XXX: The better way to handle graphics might be to draw to a
-  ;; bytevector and then selectively refresh the screen from that. At
-  ;; least it would make it easier to draw the pointer.
   (let ((offset (fx* (fx+ x (fx* y w)) 4)))
-    (put-mem-u32 (fx+ framebuffer offset) c)))
+    (when (fx<=? 0 offset (fx- (fx* (fx* w h) 4) 4))
+      (put-mem-u32 (fx+ framebuffer-copy offset) c))))
+
+;; Mouse pointer by Paer Martinsson
+(include "pointer.scm")
+
+(define mouse-x (div w 2))
+(define mouse-y (div h 2))
+(define mouse-w 32)
+(define mouse-h 32)
+(define mouse-hx 0)
+(define mouse-hy 0)
+
+(define bounding-box                    ;x0,y0--x1,y2
+  (vector #f #f #f #f))
+
+(define (extend-bounding-box! x y)
+  (let ((x (fxmin (fxmax 0 x) (fx- w 1)))
+        (y (fxmin (fxmax 0 y) (fx- h 1))))
+    (match bounding-box
+      [#(x0 y0 x1 y1)
+       (cond ((not x0)
+              (vector-set! bounding-box 0 x)
+              (vector-set! bounding-box 1 y)
+              (vector-set! bounding-box 2 (fx+ x 1))
+              (vector-set! bounding-box 3 (fx+ y 1)))
+             (else
+              (vector-set! bounding-box 0 (fxmin x0 x))
+              (vector-set! bounding-box 1 (fxmin y0 y))
+              (vector-set! bounding-box 2 (fxmax x1 (fx+ x 1)))
+              (vector-set! bounding-box 3 (fxmax y1 (fx+ y 1)))))])))
+
+(define (framebuffer-redraw)
+  ;; Redraw all pixels within the bounding box
+  (match bounding-box
+    [#(x0 y0 x1 y1)
+     (when x0
+       (do ((y y0 (fx+ y 1))
+            (fy (fx* y0 (fx* w 4)) (fx+ fy (fx* w 4))))
+           ((fx=? y y1))
+         (do ((x x0 (fx+ x 1))
+              (idx (fx+ fy (fx* x0 4)) (fx+ idx 4)))
+             ((fx=? x x1))
+           (put-mem-u32 (fx+ framebuffer idx) (get-mem-u32 (fx+ framebuffer-copy idx)))))
+       (vector-set! bounding-box 0 #f))])
+  ;; Draw the mouse pointer. Proper graphics hardware usually has some
+  ;; special way to do this.
+  (do ((y 0 (fx+ y 1)))
+      ((fx=? y mouse-h))
+    (do ((x 0 (fx+ x 1)))
+        ((fx=? x mouse-w))
+      (let ((x (fx+ mouse-x x)) (y (fx+ mouse-y y))
+            (c (bytevector-u32-ref pointer (fx* 4 (fx+ x (fx* y mouse-w))) (endianness little))))
+        (unless (eqv? 0 (fxarithmetic-shift-right c 24)) ;alpha
+          (when (and (fx<? -1 x w) (fx<? -1 y h))
+            (let ((offset (fx* (fx+ x (fx* y w)) 4)))
+              (put-mem-u32 (fx+ framebuffer offset) c))))))))
 
 (define (move-mouse-cursor x y)
-  (set-pixel x y (rgb-color #xff #xff #xff)))
+  (extend-bounding-box! mouse-x mouse-y)
+  (extend-bounding-box! (fx+ mouse-x mouse-w) (fx+ mouse-y mouse-h))
+  (set! mouse-x x)
+  (set! mouse-y y)
+  (extend-bounding-box! mouse-x mouse-y)
+  (extend-bounding-box! (fx+ mouse-x mouse-w) (fx+ mouse-y mouse-h))
+  (framebuffer-redraw))
 
 ;;; text-mode backend for the framebuffer
 
@@ -132,6 +198,8 @@
 (define (tm-color->fb-color c) c)
 
 (define (draw-character font x y fg bg ch)
+  (extend-bounding-box! x y)
+  (extend-bounding-box! (fx+ x font-w) (fx+ y font-h))
   (let lp ((ch ch))
     (let* ((i (char->integer ch))
            (page-num (fxarithmetic-shift-right i 8)))
@@ -197,7 +265,8 @@
                                  (ch-x (fx* font-w x)))
                              (draw-character font ch-x ch-y fg bg ch))))))))))
          (clear-console-dirty! c)
-         (set-console-dirty! c (console-y c)))]
+         (set-console-dirty! c (console-y c))
+         (framebuffer-redraw))]
       [(read-event)
        (get-message text-mode-event-ch)]
       [else
@@ -239,7 +308,7 @@
               #;(and (fxbit-set? leds HID-LED-Num-Lock) (modifier num-lock))
               #;(and (fxbit-set? leds HID-LED-Scroll-Lock) (modifier scroll-lock))))))
   (define mouse-scale 1)
-  (let lp ((x 0) (y 0))
+  (let lp ()
     ;; XXX: It is tempting to separate the keyboard and the mouse, but
     ;; the user can hold modifiers on the keyboard while using the
     ;; mouse
@@ -253,11 +322,11 @@
                              (lambda (x) (cons 'kbd x)))))
       [('mouse . #(xd yd zd buttons _))
        ;; XXX: y axis is inverted, as it should always be
-       (let ((x (fxmax 0 (fxmin (* mouse-scale (fx- w 1)) (fx+ x xd))))
-             (y (fxmax 0 (fxmin (* mouse-scale (fx- h 1)) (fx- y yd)))))
+       (let ((x (fxmax 0 (fxmin (* mouse-scale (fx- w 1)) (fx+ mouse-x xd))))
+             (y (fxmax 0 (fxmin (* mouse-scale (fx- h 1)) (fx- mouse-y yd)))))
          ;;(println (list x y 'mouse xd yd buttons))
          (move-mouse-cursor x y)
-         (lp x y))]
+         (lp))]
       [('kbd . #(make/break _ page usage (leds mods key)))
        (let ((modifiers (hid->modifier-set leds mods)))
          (when (eq? make/break 'make)
@@ -272,10 +341,10 @@
              (else
               (put-message text-mode-event-ch
                            (make-unknown-event 'keyboard (list page usage key)))))))
-       (lp x y)]
+       (lp)]
       [('kbd . event)
        (put-message text-mode-event-ch (make-unknown-event 'keyboard event))
-       (lp x y)])))
+       (lp)])))
 
 (current-console (make-console (framebuffer-textmode-backend)))
 
@@ -548,6 +617,8 @@
 ;;; Screen refresh
 
 (define (screen-refresh)
+  (extend-bounding-box! 0 0)
+  (extend-bounding-box! w h)
   (let lp ((i 0))
     (update-screen)
     (sleep 1/10)

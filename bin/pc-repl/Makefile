@@ -9,7 +9,7 @@ all: pc-repl
 .akku/env:
 	akku install
 
-pc-repl: pc-repl.sps .akku/env $(ROOT)/loko
+pc-repl: pc-repl.sps pointer.scm .akku/env $(ROOT)/loko
 	.akku/env $(ROOT)/loko -feval --compile $< --output $@
 
 run: pc-repl testdisk.img
