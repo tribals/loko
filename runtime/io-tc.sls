@@ -489,7 +489,7 @@
                            (display "BB\n")
                            (let ((bv (make-bytevector (fx+ bufc 1))))
                              (bytevector-copy! buf bufi bv 0 bufc)
-                             (bytevector-u8-set! buf bufc b)
+                             (bytevector-u8-set! bv bufc b)
                              (set! buf bv)
                              (set! bufi 0)
                              (set! bufc (fx+ bufc 1))
