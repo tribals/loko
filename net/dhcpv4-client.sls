@@ -26,7 +26,7 @@
 
 (library (loko net dhcpv4-client)
   (export
-    dhcpv4-client)
+    net·ethernet·dhcpv4-client)
   (import
     (rnrs)
     (struct pack)
@@ -319,7 +319,7 @@
         (else (display "no explanation from the server")))
   (newline))
 
-(define (dhcpv4-client ether)
+(define (net·ethernet·dhcpv4-client ether)
   (define start-time (now))
   (let ((recv-ch (make-channel)))
     (define (INIT)

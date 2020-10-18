@@ -235,6 +235,12 @@ install: all
 	$(INSTALL) -m 0644 lib/font/font-6x13.sls        $(DESTDIR)$(PREFIX)/share/r6rs/loko/font
 	$(INSTALL) -m 0644 lib/font/font-8x13.sls        $(DESTDIR)$(PREFIX)/share/r6rs/loko/font
 
+	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/loko/net
+	$(INSTALL) -m 0644 net/dhcpv4-client.sls         $(DESTDIR)$(PREFIX)/share/r6rs/loko/net
+	$(INSTALL) -m 0644 net/internet.sls              $(DESTDIR)$(PREFIX)/share/r6rs/loko/net
+	$(INSTALL) -m 0644 net/numbers.sls               $(DESTDIR)$(PREFIX)/share/r6rs/loko/net
+	$(INSTALL) -m 0644 net/tcp.sls                   $(DESTDIR)$(PREFIX)/share/r6rs/loko/net
+
 	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/srfi
 	$(INSTALL) -m 0644 srfi/170.loko.sls             $(DESTDIR)$(PREFIX)/share/r6rs/srfi/%3a170.loko.sls
 	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/srfi/%3a170

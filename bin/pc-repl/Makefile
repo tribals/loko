@@ -14,6 +14,7 @@ pc-repl: pc-repl.sps .akku/env $(ROOT)/loko
 
 run: pc-repl testdisk.img
 	qemu-system-x86_64 -enable-kvm -kernel pc-repl -m 1024 -serial stdio -debugcon vc \
+	  -nic user,model=virtio-net-pci \
 	  -k sv -hda testdisk.img \
 	  -append 'LOKO_LIBRARY_PATH=/lib CONSOLE=com1'
 

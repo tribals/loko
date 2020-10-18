@@ -47,10 +47,13 @@
   (fs fatfs)
   (only (loko system $host) install-vfs)
 
-  ;; (loko drivers net)
+  (loko net internet)
+  (loko net dhcpv4-client)
+  (loko net tcp)
+  (loko drivers net)
   ;; (loko drivers net eepro100)
   ;; (loko drivers net rtl8139)
-  ;; (loko drivers net virtio)
+  (loko drivers net virtio)
 
   (text-mode console)
   (text-mode console events)
@@ -542,14 +545,6 @@
 
 (spawn-fiber tui)
 
-#;
-(list probe·pci·rtl8139?
-      probe·pci·eepro100?
-      probe·pci·virtio-net?
-
-      probe·pci·ide?)
-
-
 ;;; Screen refresh
 
 (define (screen-refresh)
@@ -820,8 +815,9 @@
              (log/info (list "No driver:" x))])))
        (lp)])))
 
-(log/info "")
+
 (log/info "Scanning for IDE devices...")
+
 (for-each (lambda (dev)
             (when (probe·pci·ide? dev)
               (log/info "Found an IDE controller")
@@ -829,6 +825,19 @@
               (let ((controller (make-ata-controller)))
                 (spawn-fiber (lambda () (ata-manager controller)))
                 (spawn-fiber (lambda () (driver·pci·ide dev controller))))))
+          devs)
+
+(for-each (lambda (dev)
+            (cond ((probe·pci·virtio-net? dev)
+                   (log/info "Found a virtio network card")
+                   (log/info dev)
+                   (let ((iface (make-iface 'ethernet)))
+                     (spawn-fiber (lambda () (driver·pci·virtio-net dev iface)))
+                     (let* ((ether (make-ether iface))
+                            (tcp (make-tcp ether)))
+                       (spawn-fiber (lambda () (net·ethernet·internet-stack ether)))
+                       (spawn-fiber (lambda () (net·ethernet·dhcpv4-client ether)))
+                       (spawn-fiber (lambda () (net·tcp/ip tcp))))))))
           devs)
 
 (screen-refresh)

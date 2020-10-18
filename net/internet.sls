@@ -55,7 +55,7 @@
     ipv4-address?
     ipv6-address?
 
-    ethernet-internet-stack
+    net·ethernet·internet-stack
 
     ether-default-ipv4-source
     ether-default-ipv6-source
@@ -1108,7 +1108,7 @@
 ;; XXX: This isn't preemption-safe. Both the transmit and receive
 ;; fibers manipulate the same neighbor cache, etc.
 
-(define (ethernet-internet-stack ether)
+(define (net·ethernet·internet-stack ether)
   ;; Transmit fiber
   (spawn-fiber
    (lambda ()
