@@ -32,12 +32,6 @@
     (content
       (sha256
         "42d34a4d7052bdda1bddec0dfddd8f1e576bd0a51b483215a4ca3a8ed7b56d09")))
-  ((name "pfds")
-    (location
-      (url "https://archive.akkuscm.org/archive/pkg/p/pfds_0.3.0_repack.tar.xz"))
-    (content
-      (sha256
-        "2937e034f9174644941096c0b14d7c00c377a1fdc71a8b824296b7400b19625e")))
   ((name "ip-address")
     (location
       (url "https://archive.akkuscm.org/archive/pkg/i/ip-address_1.0.0_repack.tar.xz"))

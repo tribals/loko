@@ -63,7 +63,6 @@
     )
   (import
     (rnrs)
-    (pfds queues)
     (loko match)
     (loko drivers net)
     (loko system fibers)
