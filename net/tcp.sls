@@ -45,11 +45,11 @@
     )
   (import
     (rnrs)
-    (pfds deques)
     (struct pack)
     (only (loko) record-writer)
     (only (loko runtime time) current-ticks)
     (loko match)
+    (loko queues)
     (loko system fibers)
     (loko system random)
     (loko drivers net)
@@ -391,8 +391,8 @@
   (define RCV.WND max-receive-window)
   (define RCV.UP 0)
   (define IRS 0)
-  (define retransmit-queue (make-deque))
-  (define text-rx-queue (make-deque))
+  (define retransmit-queue (make-queue))
+  (define text-rx-queue (make-queue))
 
   ;; Helpers
   (define perform perform-operation)
@@ -429,12 +429,12 @@
   (define (prune-queue!)
     ;; FIXME: remove any segments that have been acknowledged
     ;; according to SND.UNA
-    (unless (deque-empty? retransmit-queue)
-      (let-values ([(seg q) (dequeue-front retransmit-queue)])
+    (unless (queue-empty? retransmit-queue)
+      (let ((seg (queue-front retransmit-queue)))
         (when (seq< (seq+ (segment-SEQ seg) (seq- (segment-LEN seg) 1))
                     SND.UNA)
           (cond ((segment-ack-cvar seg) => signal-cvar!))
-          (set! retransmit-queue q)
+          (dequeue! retransmit-queue)
           (prune-queue!)))))
 
   (define (handle-ACK seg)
@@ -461,16 +461,13 @@
                 (segment-buffer segment))
       #t))
 
-  (define (enqueue segment)
-    (set! retransmit-queue (enqueue-rear retransmit-queue segment)))
-
   (define (send/enqueue segment)
-    (enqueue segment)
+    (enqueue! retransmit-queue segment)
     (send segment))
 
   (define (retransmit)
-    (unless (deque-empty? retransmit-queue)
-      (let-values ([(pkt . _) (dequeue-front retransmit-queue)])
+    (unless (queue-empty? retransmit-queue)
+      (let ((pkt (queue-front retransmit-queue)))
         (send pkt))))
 
   (define (enqueue-tx-data resp-ch sent-cvar bv start count push? urgent?)
@@ -633,7 +630,7 @@
                                     (lambda (x) (cons 'net-rx (parse-packet x))))
                               (wrap (get-operation (tcp-conn-tx-ch conn))
                                     (lambda (x) (cons 'tx x)))
-                              (if (deque-empty? text-rx-queue)
+                              (if (queue-empty? text-rx-queue)
                                   (choice)
                                   (wrap (get-operation (tcp-conn-rx-ch conn))
                                         (lambda (x) (cons 'user-rx x))))
@@ -707,7 +704,7 @@
                  (unless (eqv? (segment-LEN seg) 0)
                    (set! RCV.NXT (seq+ RCV.NXT (segment-LEN seg)))
                    (set! RCV.WND (seq- RCV.WND (segment-LEN seg)))
-                   (set! text-rx-queue (enqueue-rear text-rx-queue seg)))
+                   (enqueue! text-rx-queue seg))
 
                  ;; <SEQ=SND.NXT><ACK=RCV.NXT><CTL=ACK>
                  (send (make-segment SND.NXT RCV.NXT 0 RCV.WND 0 precedence
@@ -760,9 +757,8 @@
         ;; The user wants to receive some amount of data. Give them a
         ;; segment.
         [('user-rx . (resp-ch 'some))
-         (let-values ([(seg q) (dequeue-front text-rx-queue)])
+         (let ((seg (dequeue! text-rx-queue)))
            (set! RCV.WND (seq+ RCV.WND (segment-LEN seg)))
-           (set! text-rx-queue q)
            ;; TODO: Maybe indicate urgent data by saying how much
            ;; non-urgent data is ahead of it.
            (put-message resp-ch
@@ -773,7 +769,7 @@
         ;; The user wants to receive at most *count* bytes directly
         ;; into the given bytevector.
         [('user-rx . (resp-ch bv start count))
-         (let-values ([(seg q) (dequeue-front text-rx-queue)])
+         (let ((seg (queue-front text-rx-queue)))
            (let ((n (fxmin (segment-LEN seg) count))
                  (buf (segment-buffer seg)))
              (bytevector-copy! buf (fx- (bytevector-length buf)
@@ -783,7 +779,7 @@
              (set! RCV.WND (seq+ RCV.WND n))
              (segment-LEN-set! seg (fx- (segment-LEN seg) n))
              (when (eqv? (segment-LEN seg) 0)
-               (set! text-rx-queue q))
+               (dequeue! text-rx-queue))
              (put-message resp-ch
                           (list n (segment-PSH? seg)
                                 (seq> RCV.UP (segment-SEQ seg)))))
@@ -796,7 +792,7 @@
   (define (CLOSED)
     (set-state 'CLOSED)
     (put-message (tcp-ctrl-ch (tcp-conn-tcp conn)) (list 'close conn))
-    (set! retransmit-queue (make-deque))
+    (set! retransmit-queue (make-queue))
     (match (perform (choice (wrap (put-operation (tcp-conn-rx-ch conn)
                                                  (make-message-condition "Connection closed"))
                                   (lambda _ 'rx))
