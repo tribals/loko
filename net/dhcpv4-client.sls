@@ -31,6 +31,7 @@
     (rnrs)
     (struct pack)
     (loko system fibers)
+    (loko system logging)
     (loko system time)
     (loko system random)
     (loko drivers net)
@@ -300,24 +301,25 @@
     (get-random-bytevector-n! bv 0 4)
     (bytevector-u32-native-ref bv 0)))
 
-(define (print-prefix prefix plen)
-  (display (fxbit-field prefix 24 32))
-  (display ".")
-  (display (fxbit-field prefix 16 24))
-  (display ".")
-  (display (fxbit-field prefix 8 16))
-  (display ".")
-  (display (fxbit-field prefix 0 8))
-  (when plen
-    (display "/")
-    (display plen)))
+(define (prefix->string prefix plen)
+  (call-with-string-output-port
+    (lambda (p)
+      (display (fxbit-field prefix 24 32) p)
+      (display "." p)
+      (display (fxbit-field prefix 16 24) p)
+      (display "." p)
+      (display (fxbit-field prefix 8 16) p)
+      (display "." p)
+      (display (fxbit-field prefix 0 8) p)
+      (when plen
+        (display "/" p)
+        (display plen p)))))
 
 (define (print-nak msg)
-  (display "DHCPNAK: ")
   (cond ((dhcpv4-message-option-ref msg OPTION-MESSAGE utf8->string)
-         => write)
-        (else (display "no explanation from the server")))
-  (newline))
+         => (lambda (x)
+              (send-log WARNING (string-append "DHCPNAK: " x))))
+        (else (send-log WARNING "DHCPNAK with no explanation"))))
 
 (define (net·ethernet·dhcpv4-client ether)
   (define start-time (now))
@@ -397,35 +399,34 @@
 
                  (else
                   ;; The server enjoyed our request.
-                  (let ((plen (or (dhcpv4-message-prefix-length msg) 24)))
-                    (display "Bound to ")
-                    (print-prefix client-ip plen)
-                    (display " for ")
-                    (display (dhcpv4-message-option-ref offer OPTION-LEASE-TIME parse-u32))
-                    (display " seconds")
-                    (newline)
+                  (let ((plen (or (dhcpv4-message-prefix-length msg) 24))
+                        (lease-time (dhcpv4-message-option-ref offer OPTION-LEASE-TIME parse-u32)))
+                    (send-log INFO
+                             (string-append "Bound to " (prefix->string client-ip plen)
+                                            " for "
+                                            (if lease-time (number->string lease-time) "?")
+                                            " seconds"))
                     (ether-add-address ether client-ip plen))
                   (cond ((dhcpv4-message-default-router msg) =>
                          (lambda (router)
-                           (display "IPv4 router: ")
-                           (print-prefix router #f)
-                           (newline)
+                           (send-log INFO (string-append "IPv4 router: " (prefix->string router #f)))
                            (ether-add-router ether router)))
                         (else
-                         (display "No IPv4 router\n")))
-                  (display "DNS servers: ")
+                         (send-log WARNING "No IPv4 router")))
                   (let ((dns* (dhcpv4-message-dns-servers offer)))
-                    (let lp ((servers dns*))
-                      (cond ((null? servers)
-                             (display "none")
-                             (newline))
-                            ((null? (cdr servers))
-                             (print-prefix (car servers) #f)
-                             (newline))
-                            (else
-                             (print-prefix (car servers) #f)
-                             (display ", ")
-                             (lp (cdr servers)))))
+                    (send-log INFO
+                             (call-with-string-output-port
+                               (lambda (p)
+                                 (display "DNS servers: " p)
+                                 (let lp ((servers dns*))
+                                   (cond ((null? servers)
+                                          (display "none" p))
+                                         ((null? (cdr servers))
+                                          (display (prefix->string (car servers) #f) p))
+                                         (else
+                                          (display (prefix->string (car servers) #f) p)
+                                          (display ", " p)
+                                          (lp (cdr servers))))))))
                     (for-each (lambda (server)
                                 (ether-add-dns-server ether server))
                               (reverse dns*)))
@@ -445,7 +446,7 @@
            (INIT))
 
           ((eq? msg 'timeout)
-           (display "T1 expired; renewing\n")
+           (send-log DEBUG "T1 expired; renewing")
            (RENEWING offer server-id ack-time))
 
           (else
@@ -476,7 +477,7 @@
 
             ((eq? msg 'timeout)
              (cond ((< (+ T2 ack-time) (now))
-                    (display "T2 expired; rebinding\n")
+                    (send-log DEBUG "T2 expired; rebinding")
                     (REBINDING offer (now)))
                    (else
                     (RENEWING offer server-id ack-time))))
@@ -498,7 +499,7 @@
                   ;; The server enjoys our continued cooperation.
                   ;; Replace the OFFER with the ACK so that we use the
                   ;; new lease time.
-                  (display "DHCPACK\n")
+                  (send-log DEBUG "Lease renewed")
                   (BOUND msg server-id (now)))
 
                  (else
@@ -528,7 +529,7 @@
              (cond ((< (+ rebind-time 60) (now))
                     ;; No response within a minute, give up.
                     ;; TODO: Remove the configuration of the initial DHCPOFFER
-                    (display "No DHCPACK in time; network operation stopped\n")
+                    (send-log ERROR "No DHCPACK arrived in time; network operation stopped")
                     (set! start-time (now))
                     (INIT))
                    (else
@@ -559,6 +560,6 @@
                   (lp)))))))))
 
     (listen-udp ether recv-ch '* server-port '* client-port)
-    (display "DHCP client started\n")
+    (send-log DEBUG "DHCP client started")
     (sleep (/ (mod (get-random-u8) 10) 10))
     (INIT))))
