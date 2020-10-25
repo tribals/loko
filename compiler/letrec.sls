@@ -304,7 +304,7 @@
              (let ((name (if (mutate? x) (mutate-name x) (ref-name x))))
                (cond ((memq name lhs*)
                       (set-variable-referenced?! valid? #t)
-                      (let ((check (make-test (make-ref valid?)
+                      (let ((check (make-test (make-const #t #f) ;; (make-ref valid?)
                                               (make-funcall (make-primref 'void)
                                                             '() #f #f)
                                               (make-funcall
