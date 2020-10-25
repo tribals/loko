@@ -77,6 +77,8 @@
         "loko/runtime/pretty"
         "loko/runtime/reader"
         "loko/runtime/sorting"
+        "loko/queues"
+        "loko/runtime/logging"
         ,@(if (memq 'eval options)
               '("psyntax/compat"
                 "psyntax/internal"

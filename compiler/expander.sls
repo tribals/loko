@@ -229,6 +229,7 @@
     (fs          (loko system file-system)             #t    #t)
     (r7          (loko system r7rs)                    #t    #t)
     (random      (loko system random)                  #t    #t)
+    (log         (loko system logging)                 #t    #t)
 
     ($compat     (loko compiler compat)                #t    #t)
     ($p          (loko system $primitives)             #f    #t)
@@ -1176,8 +1177,23 @@
     (set-file-mode            fs)
     (directory-files          fs)
 
+    ;; (loko system random)
     (get-random-bytevector-n! random)
     (get-random-u8            random)
+
+    ;; (loko system logging)
+    (send-log                 log)
+    (current-log-fields       log)
+    (current-log-callback     log)
+    (severity->symbol         log)
+    (EMERGENCY                log)
+    (ALERT                    log)
+    (CRITICAL                 log)
+    (ERROR                    log)
+    (WARNING                  log)
+    (NOTICE                   log)
+    (INFO                     log)
+    (DEBUG                    log)
 
     (cpuid                    $x86)
     (rdtsc                    $x86)
