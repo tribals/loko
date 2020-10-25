@@ -1,7 +1,20 @@
 #!/usr/bin/env scheme-script
-;; Loko Scheme kernel
+;; SPDX-License-Identifier: AGPL-3.0-or-later
+;; Loko Scheme PC bare-metal graphical REPL
 ;; Copyright © 2019-2020 Göran Weinholt
-;; SPDX-License-Identifier: AGPL-3.0+
+
+;; This program is free software: you can redistribute it and/or modify
+;; it under the terms of the GNU Affero General Public License as published by
+;; the Free Software Foundation, either version 3 of the License, or
+;; (at your option) any later version.
+
+;; This program is distributed in the hope that it will be useful,
+;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;; GNU Affero General Public License for more details.
+
+;; You should have received a copy of the GNU Affero General Public License
+;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #!r6rs
 
 ;;; REPL that runs on a framebuffer.
@@ -13,7 +26,10 @@
   (rnrs eval)
   (only (loko) parameterize make-parameter pretty-print include)
   (loko match)
+  (loko queues)
   (loko system fibers)
+  (loko system logging)
+  (loko system time)
   (loko system unsafe)
 
   (only (loko system $primitives) $void?)
@@ -350,6 +366,42 @@
 
 ;;; the repl
 
+(define (log/x severity . x*)
+  (send-log severity
+            (call-with-string-output-port
+              (lambda (p)
+                (for-each (lambda (x) (display x p)) x*)))))
+
+(define (log/debug . x*) (apply log/x DEBUG x*))
+(define (log/info . x*) (apply log/x INFO x*))
+(define (log/error . x*) (apply log/x ERROR x*))
+
+(define (buffer-channel in-ch out-ch len)
+  (define q (make-queue))
+  (assert (and (channel? in-ch) (channel? out-ch) (fixnum? len)))
+  (spawn-fiber
+   (lambda ()
+     (let lp ((qlen 0))
+       (match (perform-operation (choice-operation
+                                  (wrap-operation (get-operation in-ch)
+                                                  (lambda (x) (cons 'get x)))
+                                  (if (queue-empty? q)
+                                      (choice-operation)
+                                      (wrap-operation (put-operation out-ch (queue-front q))
+                                                      (lambda _ 'put)))))
+         [('get . msg)
+          (cond ((fx>? qlen len)
+                 ;; Drop the oldest message.
+                 (dequeue! q)
+                 (enqueue! q msg)
+                 (lp qlen))
+                (else
+                 (enqueue! q msg)
+                 (lp (fx+ qlen 1))))]
+         ['put
+          (dequeue! q)
+          (lp (fx- qlen 1))])))))
+
 (define (println/newlines str)
   (let ((p (open-string-input-port str)))
     (let lp ()
@@ -478,9 +530,23 @@
 (define env (make-parameter #f))
 
 (define (tui)
+  (define log-ch (make-channel))
+  (define event-ch (make-channel))
   (define line "")
   (define cur 0)
   (define prev #f)
+  (define prompty (wherey))
+
+  ;; Receive logs, with buffering
+  (current-log-callback
+   (let ((logw-ch (make-channel)))
+     (buffer-channel logw-ch log-ch 100)
+     (lambda (e) (put-message logw-ch e))))
+  ;; Receive text-mode events
+  (spawn-fiber (lambda ()
+                 (let lp ()
+                   (put-message event-ch (read-event))
+                   (lp))))
 
   ;; TODO: This process should receive messages for windows, wait for
   ;; input and dispatch it to either another process or the window
@@ -491,7 +557,7 @@
   (parameterize ((env (interaction-environment)))
     (do ((stop #f)) (stop)
 
-      (gotoxy 0 (wherey))
+      (gotoxy 0 prompty)
       (text-color LightGreen)
       (print "> ")
       (let ((prompt-width (wherex)))
@@ -499,96 +565,138 @@
         (print line)
         (clreol)
         (gotoxy (fx+ cur prompt-width) (wherey)))
-
       (update-screen)
-      (let ((ev (read-event)))
-        (set! text-cursor-color Gray)
-        ;; Debug printing
-        (when #f
-          (cond
-            ((key-press-event? ev)
-             (print (list 'press (enum-set->list (keyboard-event-mods ev))
-                          (keyboard-event-char ev) (keyboard-event-key ev)
-                          (keyboard-event-location ev))))
-            ((unknown-event? ev)
-             (print (list 'unknown (unknown-event-source ev)
-                          (if (integer? (unknown-event-data ev))
-                              (number->string (unknown-event-data ev) 16)
-                              (unknown-event-data ev)))))
-            (else
-             (print ev)))
-          (clreol))
 
-        (cond
-          ((and (key-press-event? ev)
-                (enum-set=? (keyboard-event-mods ev) (modifier-set ctrl))
-                (eqv? (keyboard-event-key ev) #\l))
-           (clrscr)
-           (gotoxy 0 0))
+      (match (perform-operation
+              (choice-operation
+               (wrap-operation (get-operation log-ch) (lambda (x) (cons 'log x)))
+               (wrap-operation (get-operation event-ch) (lambda (x) (cons 'event x)))))
+        ;; An input event
+        [('event . ev)
 
-          ((resize-event? ev)
-           #f)
+         (set! text-cursor-color Gray)
 
-          ((and (key-press-event? ev)
-                (or (and
-                      (enum-set=? (keyboard-event-mods ev) (modifier-set ctrl))
-                      (eqv? (keyboard-event-key ev) #\a))
-                    (eq? (keyboard-event-key ev) 'Home)))
-           (set! cur 0))
+         (when #f
+           ;; Debug event handling
+           (cond
+             ((key-press-event? ev)
+              (log/debug (list 'press (enum-set->list (keyboard-event-mods ev))
+                               (keyboard-event-char ev) (keyboard-event-key ev)
+                               (keyboard-event-location ev))))
+             ((unknown-event? ev)
+              (log/debug (list 'unknown (unknown-event-source ev)
+                               (if (integer? (unknown-event-data ev))
+                                   (number->string (unknown-event-data ev) 16)
+                                   (unknown-event-data ev)))))
+             (else
+              (log/debug ev))))
 
-          ((and (key-press-event? ev)
-                (or (and
-                      (enum-set=? (keyboard-event-mods ev) (modifier-set ctrl))
-                      (eqv? (keyboard-event-key ev) #\e))
-                    (eq? (keyboard-event-key ev) 'End)))
-           (set! cur (string-length line)))
+         (cond
+           ((and (key-press-event? ev)
+                 (enum-set=? (keyboard-event-mods ev) (modifier-set ctrl))
+                 (eqv? (keyboard-event-key ev) #\l))
+            (clrscr))
 
-          ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'Backspace)
-                (enum-set=? (enum-set-difference (keyboard-event-mods ev)
-                                                 (modifier-set shift))
-                            (modifier-set)))
-           (unless (eqv? cur 0)
-             (set! line (string-append (substring line 0 (fx- cur 1))
-                                       (substring line cur (string-length line))))
-             (set! cur (fx- cur 1))))
+           ((resize-event? ev)
+            #f)
 
-          ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'ArrowLeft)
-                (not (keyboard-event-has-modifiers? ev)))
-           (unless (eqv? cur 0)
-             (set! cur (fx- cur 1))))
+           ((and (key-press-event? ev)
+                 (or (and
+                       (enum-set=? (keyboard-event-mods ev) (modifier-set ctrl))
+                       (eqv? (keyboard-event-key ev) #\a))
+                     (eq? (keyboard-event-key ev) 'Home)))
+            (set! cur 0))
 
-          ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'ArrowRight)
-                (not (keyboard-event-has-modifiers? ev)))
-           (unless (eqv? cur (string-length line))
-             (set! cur (fx+ cur 1))))
+           ((and (key-press-event? ev)
+                 (or (and
+                       (enum-set=? (keyboard-event-mods ev) (modifier-set ctrl))
+                       (eqv? (keyboard-event-key ev) #\e))
+                     (eq? (keyboard-event-key ev) 'End)))
+            (set! cur (string-length line)))
 
-          ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'ArrowUp)
-                (not (keyboard-event-has-modifiers? ev)))
-           (set! line prev)
-           (set! cur (string-length line)))
+           ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'Backspace)
+                 (enum-set=? (enum-set-difference (keyboard-event-mods ev)
+                                                  (modifier-set shift))
+                             (modifier-set)))
+            (unless (eqv? cur 0)
+              (set! line (string-append (substring line 0 (fx- cur 1))
+                                        (substring line cur (string-length line))))
+              (set! cur (fx- cur 1))))
 
-          ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'Enter)
-                (not (keyboard-event-has-modifiers? ev)))
-           (unless (equal? line "")
-             (set! prev line)
-             (call/cc
-               (lambda (k)
-                 (guard (exn ((lexical-violation? exn)
-                              (set! text-cursor-color LightRed)
-                              (k #t)))
-                   (let* ((line-p (open-string-input-port line))
-                          (datum (read line-p)))
-                     (set! line (if (port-eof? line-p) "" (get-string-all line-p)))
-                     (set! cur 0)
-                     (println)
-                     (eval-expr datum env)))))))
+           ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'ArrowLeft)
+                 (not (keyboard-event-has-modifiers? ev)))
+            (unless (eqv? cur 0)
+              (set! cur (fx- cur 1))))
 
-          ((and (key-press-event? ev) (keyboard-event-char ev)) =>
-           (lambda (char)
-             (set! line (string-append (substring line 0 cur)
-                                       (string char)
-                                       (substring line cur (string-length line))))
-             (set! cur (fx+ cur 1)))))))))
+           ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'ArrowRight)
+                 (not (keyboard-event-has-modifiers? ev)))
+            (unless (eqv? cur (string-length line))
+              (set! cur (fx+ cur 1))))
+
+           ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'ArrowUp)
+                 (not (keyboard-event-has-modifiers? ev)))
+            (set! line prev)
+            (set! cur (string-length line)))
+
+           ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'Tab)
+                 (not (keyboard-event-has-modifiers? ev)))
+            #f)
+
+           ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'Enter)
+                 (not (keyboard-event-has-modifiers? ev)))
+            (unless (equal? line "")
+              (set! prev line)
+              (call/cc
+                (lambda (k)
+                  (guard (exn ((lexical-violation? exn)
+                               (set! text-cursor-color LightRed)
+                               (k #t)))
+                    (let* ((line-p (open-string-input-port line))
+                           (datum (read line-p)))
+                      (set! line (if (port-eof? line-p) "" (get-string-all line-p)))
+                      (set! cur 0)
+                      (println)
+                      (clreol)
+                      (eval-expr datum env)
+                      (unless (eqv? (wherex) 0)
+                        (println))
+                      (set! prompty (wherey))))))))
+
+           ((and (key-press-event? ev) (keyboard-event-char ev)) =>
+            (lambda (char)
+              (set! line (string-append (substring line 0 cur)
+                                        (string char)
+                                        (substring line cur (string-length line))))
+              (set! cur (fx+ cur 1)))))]
+
+        [('log . e)
+         (let ((severity (cdr (assq 'SEVERITY e)))
+               (message (cdr (assq 'MESSAGE e))))
+           (gotoxy 0 prompty)
+           (clreol)
+
+           (cond ((assq 'JIFFY e) =>
+                  (lambda (x)
+                    (text-color Gray)
+                    (print (cdr x))
+                    (print " "))))
+           (cond ((assq 'SUBSYSTEM e) =>
+                  (lambda (x)
+                    (text-color DarkGray)
+                    (print (cdr x))
+                    (print " "))))
+           (text-color Default)
+           (print "[")
+           (cond ((eqv? severity DEBUG) (text-color White))
+                 ((eqv? severity INFO) (text-color LightGreen))
+                 ((eqv? severity ERROR) (text-color LightRed))
+                 (else (text-color Default)))
+           (print (severity->symbol severity))
+           (text-color Default)
+           (print "] ")
+           (println message)
+
+           (set! prompty (wherey)))]))))
 
 (define (print-lines string)
   (let ((p (open-string-input-port string)))
@@ -619,15 +727,12 @@
 (define (screen-refresh)
   (extend-bounding-box! 0 0)
   (extend-bounding-box! w h)
-  (let lp ((i 0))
+  (let lp ()
     (update-screen)
     (sleep 1/10)
-    (lp (+ i 1))))
-
+    (lp)))
 
 ;;; Disk stuff
-
-(define logch (make-channel))
 
 (define (string-split str c)
   (let lp ((start 0) (end 0))
@@ -639,31 +744,22 @@
           (else
            (lp start (fx+ end 1))))))
 
-(spawn-fiber
- (lambda ()
-   (let lp ()
-     (let ((msg (get-message logch)))
-       (println msg))
-     (lp))))
-
-(define (log/info msg)
-  (put-message logch msg))
-
 (define (log-device-info identify-block)
   (let-values ([(logical physical) (ata-identify:ata-sector-size identify-block)])
-    (log/info (list 'model: (ata-identify:model-number identify-block)
-                    'serial: (ata-identify:serial-number identify-block)
-                    'firmware: (ata-identify:firmware-revision identify-block)
-                    'commands: (ata-identify:supported-command-set identify-block)
-                    'major-version: (ata-identify:major-revision identify-block)
-                    (cond ((ata-identify:ata-device? identify-block) 'ata:)
-                          ((ata-identify:atapi-device? identify-block) 'atapi:)
-                          (else 'unknown-identify:))
-                    (if (ata-identify:ata-device? identify-block)
-                        (list 'logical-sector-size: logical
-                              'physical-sector-size: physical)
-                        (list))
-                    'raw: identify-block))))
+    (log/info "Model: " (ata-identify:model-number identify-block)
+              " Serial: " (ata-identify:serial-number identify-block)
+              " Firmware: " (ata-identify:firmware-revision identify-block)
+              " Commands: " (ata-identify:supported-command-set identify-block)
+              ;; " Major-version: " (ata-identify:major-revision identify-block)
+              (cond ((ata-identify:ata-device? identify-block) " ATA: ")
+                    ((ata-identify:atapi-device? identify-block) " ATAPI: ")
+                    (else " Unknown device: "))
+              (if (ata-identify:ata-device? identify-block)
+                  (list "Logical sector size:" logical
+                        "Physical sector size:" physical)
+                  (list)))
+    #;
+    (log/info "Raw identify block: " identify-block)))
 
 (define storage-manager-ch (make-channel))
 
@@ -678,10 +774,10 @@
            [('ok data)
             data]
            [('error . x)
-            (log/info (list "Error reading from medium" lba x))
+            (log/error "Error reading from medium: LBA=" lba " error=" x)
             (eof-object)])))
       (else
-       (log/info "Out of range read")
+       (log/error "Out of range read")
        (eof-object)))))
 
 (define (storage-device->fatfs-device storage-device starting-lba ending-lba)
@@ -739,7 +835,7 @@
    (let lp ()
      (match (get-message storage-manager-ch)
        [('new-storage storage)
-        (log/info (list 'storage: storage))
+        (log/info "Storage device: " storage)
         (spawn-fiber
          (lambda ()
            ;; Scan the partition table and list root directories of
@@ -762,7 +858,9 @@
                ;; been overwritten with a valid MBR, in which case
                ;; gpt1 is likely an out of date GPT backup.
                (let-values ([(gpt0 gpt1) (read-gpt read-sector #f)])
-                 (log/info (list "Partition table:" mbr gpt0 gpt1))
+                 (log/info "MBR: " mbr)
+                 (log/info "GPT0: " gpt0)
+                 (log/info "GPT1: " gpt1)
                  (let ((table (cond ((parttable-valid? gpt0) gpt0)
                                     ((parttable-valid? gpt1) gpt1)
                                     (else mbr))))
@@ -772,10 +870,10 @@
                         #vu8(#xC1 #x2A #x73 #x28
                                   #xF8 #x1F #x11 #xD2 #xBA #x4B
                                   #x00 #xA0 #xC9 #x3E #xC9 #x3B))
-                      (log/info (list "Partition:" part))
                       (when (or (member (part-type part)
                                         '(1 4 6 #xb #xc #xd #xe #xef))
                                 (equal? (part-type part) GPT-TYPE-EFI-System))
+                        (log/info "Mounting the FAT file system on " part)
                         (let* ((dev (storage-device->fatfs-device storage
                                                                   (part-start-lba part)
                                                                   (part-end-lba part)))
@@ -839,8 +937,8 @@
                                   (fatfs-directory-files fs path/err)
                                   (raise path/err))))
                           (log/info fs)
-                          (log/info (list "FAT root directory:"
-                                          (fatfs-directory-files fs '())))
+                          (log/info "FAT root directory: "
+                                    (fatfs-directory-files fs '()))
                           (install-vfs 'open-file open-file
                                        'file-exists? file-exists?
                                        'directory-files directory-files
@@ -857,7 +955,7 @@
         (lambda ()
           (match (probe·ata ch)
             [('ata . identify-block)
-             (log/info "ATA drive")
+             (log/info "Detected an ATA drive")
              (log-device-info identify-block)
              (let-values ([(logical _) (ata-identify:ata-sector-size identify-block)])
                (let* ((atadev (make-ata-device controller ch identify-block))
@@ -880,19 +978,16 @@
                                  scsi-req-ch))]
 
             ['no-device
-             (log/info "No device")]
+             '(log/info "No device")]
 
-            [x
-             (log/info (list "No driver:" x))])))
+            [(type . x)
+             (log/info "No driver for " type " devices")])))
        (lp)])))
 
 
-(log/info "Scanning for IDE devices...")
-
 (for-each (lambda (dev)
             (when (probe·pci·ide? dev)
-              (log/info "Found an IDE controller")
-              (log/info dev)
+              (log/info "Found an IDE controller: " dev)
               (let ((controller (make-ata-controller)))
                 (spawn-fiber (lambda () (ata-manager controller)))
                 (spawn-fiber (lambda () (driver·pci·ide dev controller))))))
@@ -900,14 +995,17 @@
 
 (for-each (lambda (dev)
             (cond ((probe·pci·virtio-net? dev)
-                   (log/info "Found a virtio network card")
-                   (log/info dev)
+                   (log/info "Found a virtio network card: " dev)
                    (let ((iface (make-iface 'ethernet)))
                      (spawn-fiber (lambda () (driver·pci·virtio-net dev iface)))
                      (let* ((ether (make-ether iface))
                             (tcp (make-tcp ether)))
                        (spawn-fiber (lambda () (net·ethernet·internet-stack ether)))
-                       (spawn-fiber (lambda () (net·ethernet·dhcpv4-client ether)))
+                       (spawn-fiber (lambda ()
+                                      (parameterize ([current-log-fields
+                                                      (append '(SUBSYSTEM "dhcpv4")
+                                                              (current-log-fields))])
+                                        (net·ethernet·dhcpv4-client ether))))
                        (spawn-fiber (lambda () (net·tcp/ip tcp))))))))
           devs)
 

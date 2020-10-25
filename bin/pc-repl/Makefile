@@ -18,6 +18,12 @@ run: pc-repl testdisk.img
 	  -k sv -hda testdisk.img \
 	  -append 'LOKO_LIBRARY_PATH=/lib CONSOLE=com1'
 
+run-tap: pc-repl testdisk.img
+	qemu-system-x86_64 -enable-kvm -kernel pc-repl -m 1024 -serial stdio -debugcon vc \
+	  -nic tap,model=virtio-net-pci,ifname=tap0,script=no,downscript=no \
+	  -k sv -hda testdisk.img \
+	  -append 'LOKO_LIBRARY_PATH=/lib CONSOLE=com1'
+
 testpart.img: .akku/lib
 	dd if=/dev/zero of=$@.tmp bs=512 count=32768
 	mformat -i $@.tmp
