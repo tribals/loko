@@ -51,6 +51,7 @@
     (loko match)
     (loko queues)
     (loko system fibers)
+    (loko system logging)
     (loko system random)
     (loko drivers net)
     (loko net internet)
@@ -59,6 +60,13 @@
 (define (random-u16)
   (fxior (fxarithmetic-shift-left (get-random-u8) 8)
          (get-random-u8)))
+
+(define (log/debug . x*)
+  (send-log DEBUG
+            (call-with-string-output-port
+              (lambda (p)
+                (for-each (lambda (x) (display x p)) x*)))
+            'SUBSYSTEM 'tcp))
 
 ;; TODO: get the Internet layer to help with the MSS
 (define DEFAULT-IPV4-MSS-OUT 536)
@@ -115,7 +123,7 @@
   (record-writer (record-type-descriptor tcp-conn)
                  (lambda (v p wr)
                    (display "#<tcp-conn " p)
-                   (write (tcp-conn-addresses v) p)
+                   (wr (tcp-conn-addresses v) p)
                    (display ">" p))))
 
 ;;; User calls
@@ -421,9 +429,7 @@
                 (LEN (fx- (netpkt-length pkt) data-offset)))
            (netpkt-consume! pkt sizeof-tcphdr)
            (let ((seg (make-segment SEQ ACK LEN WND UP PRC CTL option-length pkt #f)))
-             (display "<= ")
-             (write seg)
-             (newline)
+             (log/debug "<= " seg)
              seg))))))
 
   (define (prune-queue!)
@@ -447,9 +453,7 @@
             ((and (who-condition? exn)
                   (memq (condition-who exn) '(send-ipv4 send-ipv6)))
              #f))
-      (display "=> ")
-      (write segment)
-      (newline)
+      (log/debug "=> " segment)
       (send-tcp (tcp-ether (tcp-conn-tcp conn))
                 local-addr local-port remote-addr remote-port
                 (segment-SEQ segment)
@@ -546,10 +550,7 @@
 
   (define (set-state new-state)
     (unless (eq? state new-state)
-      (display state)
-      (display " -> ")
-      (display new-state)
-      (newline)
+      (log/debug "State " state " -> " new-state)
       (set! state new-state)))
 
   (define (LISTEN)
@@ -722,8 +723,6 @@
                     (active))))))))]
 
         [('tx . (resp-ch sent-cvar bv start count push? urgent? new-timeout))
-         ;; (write (list 'tx resp-ch sent-cvar bv start count push? urgent? new-timeout))
-         ;; (newline)
          (when new-timeout
            'TODO)
          (enqueue-tx-data resp-ch sent-cvar bv start count push? urgent?)
