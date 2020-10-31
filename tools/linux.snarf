@@ -83,6 +83,8 @@ __NR_signalfd4
 __NR_socket
 __NR_socketpair
 __NR_stat
+__NR_statfs
+__NR_fstatfs
 __NR_symlinkat
 __NR_timer_create
 __NR_timer_settime
@@ -676,6 +678,12 @@ S_IFCHR
 S_IFBLK
 S_IFIFO
 S_IFSOCK
+
+(c-include "asm/statfs.h")
+(struct statfs
+        f_type f_bsize f_blocks f_bfree
+        f_bavail f_files f_ffree f_fsid
+        f_namelen f_frsize f_flags f_spare)
 
 (c-include "linux/random.h")
 GRND_NONBLOCK

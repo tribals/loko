@@ -5,6 +5,9 @@
 
 ;;; SRFI-174 (POSIX timespecs)
 
+;; This was originally supposed to be used by SRFI 170, but that SRFI
+;; went with SRFI 19 instead.
+
 (library (srfi :174)
   (export
     timespec
@@ -18,10 +21,10 @@
     timespec-hash)
   (import
     (rnrs)
-    (loko system time))
+    (srfi :19))
 
 (define (timespec s ns)
-  (make-time s ns 1))
+  (make-time 'time-utc ns s))
 
 (define timespec? time?)
 
@@ -37,32 +40,19 @@
     (else
      (let* ((s (fltruncate inexact))
             (ns (flabs (fl- inexact s))))
-       (make-time (exact s)
+       (make-time 'time-utc
                   (exact (round (* 1e9 ns)))
-                  1000)))))
+                  (exact s))))))
 
 (define (timespec->inexact timespec)
   (fl+ (fixnum->flonum (time-second timespec))
        (fl/ (inexact (time-nanosecond timespec)) #i1e9)))
 
 (define (timespec=? timespec1 timespec2)
-  (let ((s1 (time-second timespec1))
-        (s2 (time-second timespec2))
-        (ns1 (time-nanosecond timespec1))
-        (ns2 (time-nanosecond timespec2)))
-    (and (fx=? s1 s2)
-         (fx=? ns1 ns2))))
+  (time=? timespec1 timespec2))
 
 (define (timespec<? timespec1 timespec2)
-  (let ((s1 (time-second timespec1))
-        (s2 (time-second timespec2))
-        (ns1 (time-nanosecond timespec1))
-        (ns2 (time-nanosecond timespec2)))
-    (if (fx=? s1 s2)
-        (if (fxnegative? s1)
-            (fx<? ns2 ns1)
-            (fx<? ns1 ns2))
-        (fx<? s1 s2))))
+  (time<? timespec1 timespec2))
 
 (define (timespec-hash timespec)
   (equal-hash `(,(time-second timespec) . ,(time-nanosecond timespec)))))

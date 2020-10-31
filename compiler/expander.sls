@@ -1129,15 +1129,19 @@
     (gensym-prefix            $compat)
 
     ;; The (loko system time) library
-    (cumulative-process-time  time)
-    (current-time             time)
     (time?                    time)
     (make-time                time)
+    (time-type                time)
     (time-second              time)
     (time-nanosecond          time)
-    (time-resolution          time)
+    (set-time-type!           time)
+    (set-time-nanosecond!     time)
+    (set-time-second!         time)
     (current-ticks            time)
     (current-second           time)
+    (current-time/process     time)
+    (current-time/utc         time)
+    (current-time/monotonic   time)
 
     ;; The (loko system unsafe) library
     (get-i/o-u8    lsu) (get-i/o-u16    lsu) (get-i/o-u32    lsu)

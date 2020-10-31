@@ -91,6 +91,8 @@
     __NR_socket
     __NR_socketpair
     __NR_stat
+    __NR_statfs
+    __NR_fstatfs
     __NR_symlinkat
     __NR_timer_create
     __NR_timer_settime
@@ -698,6 +700,19 @@
     S_IFBLK
     S_IFIFO
     S_IFSOCK
+    sizeof-statfs
+    offsetof-statfs-f_type
+    offsetof-statfs-f_bsize
+    offsetof-statfs-f_blocks
+    offsetof-statfs-f_bfree
+    offsetof-statfs-f_bavail
+    offsetof-statfs-f_files
+    offsetof-statfs-f_ffree
+    offsetof-statfs-f_fsid
+    offsetof-statfs-f_namelen
+    offsetof-statfs-f_frsize
+    offsetof-statfs-f_flags
+    offsetof-statfs-f_spare
     GRND_NONBLOCK
     GRND_RANDOM
     sizeof-new_utsname
@@ -1012,6 +1027,8 @@
 (define-inlined __NR_socket 41)
 (define-inlined __NR_socketpair 53)
 (define-inlined __NR_stat 4)
+(define-inlined __NR_statfs 137)
+(define-inlined __NR_fstatfs 138)
 (define-inlined __NR_symlinkat 266)
 (define-inlined __NR_timer_create 222)
 (define-inlined __NR_timer_settime 223)
@@ -1669,6 +1686,21 @@
 (define-inlined S_IFBLK #o60000)
 (define-inlined S_IFIFO #o10000)
 (define-inlined S_IFSOCK #o140000)
+
+;;; asm/statfs.h
+(define-inlined sizeof-statfs 120)
+(define-inlined offsetof-statfs-f_type 0)
+(define-inlined offsetof-statfs-f_bsize 8)
+(define-inlined offsetof-statfs-f_blocks 16)
+(define-inlined offsetof-statfs-f_bfree 24)
+(define-inlined offsetof-statfs-f_bavail 32)
+(define-inlined offsetof-statfs-f_files 40)
+(define-inlined offsetof-statfs-f_ffree 48)
+(define-inlined offsetof-statfs-f_fsid 56)
+(define-inlined offsetof-statfs-f_namelen 64)
+(define-inlined offsetof-statfs-f_frsize 72)
+(define-inlined offsetof-statfs-f_flags 80)
+(define-inlined offsetof-statfs-f_spare 88)
 
 ;;; linux/random.h
 (define-inlined GRND_NONBLOCK 1)

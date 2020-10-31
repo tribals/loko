@@ -31,14 +31,15 @@ Known non-conformance and extensions:
 
 (library (srfi :170 compat)
   (export
+    binary-input textual-input
+    binary-output textual-output
+    binary-input/output
+
+    buffer-none buffer-block buffer-line
+
     open-file open/read open/write open/read+write open/append
     open/create open/exclusive open/nofollow open/truncate
-    fdes->textual-input-port
-    fdes->binary-input-port
-    fdes->textual-output-port
-    fdes->binary-output-port
-    (rename (port-file-descriptor port-fdes))
-    close-fdes
+    fd->port
 
     create-directory
     create-fifo
@@ -48,10 +49,8 @@ Known non-conformance and extensions:
     rename-file
     delete-directory
     set-file-mode
-    set-file-owner
-    set-file-group
-    set-file-timespecs
-    timespec/now timespec/omit
+    set-file-owner owner/unchanged group/unchanged
+    set-file-times time/now time/omit
     truncate-file
 
     file-info
@@ -69,6 +68,7 @@ Known non-conformance and extensions:
     directory-entry-type directory-entry-filename
 
     real-path
+    file-space
     temp-file-prefix
     create-temp-file
     call-with-temporary-filename
@@ -106,17 +106,27 @@ Known non-conformance and extensions:
   (import
     (rnrs (6))
     (rnrs mutable-strings (6))
+    (srfi :19 time)
     (srfi :98 os-environment-variables)
-    (srfi :174)
-    (srfi :198 private)
+    (srfi :198 private)                 ;TODO: this was withdrawn
     (only (loko) make-parameter port-file-descriptor port-file-descriptor-set!
           port-buffer-mode-set! putenv)
     (loko match)
     (loko system fibers)
+    (loko system random)
     (loko system time)
     (loko system unsafe)
     (loko arch amd64 linux-syscalls)
     (loko arch amd64 linux-numbers))
+
+(define binary-input 'binary-input)
+(define textual-input 'textual-input)
+(define binary-output 'binary-output)
+(define textual-output 'textual-output)
+(define binary-input/output 'binary-input/output)
+(define buffer-none 'buffer-none)
+(define buffer-block 'buffer-block)
+(define buffer-line 'buffer-line)
 
 ;; Convert a filename to a NUL terminated bytevector.
 (define (filename->c-string who fn)
@@ -188,7 +198,9 @@ Known non-conformance and extensions:
 
 ;;; 3.2 I/O
 
-(define-optional (open-file fname flags [(permission-bits #o666)])
+;; (open-file fname port-type flags [permission-bits [buffer-mode] ])
+
+(define-optional (open-file fname port-type flags [(permission-bits #o666) (buffer-mode buffer-block)])
   (define (raise-error syswho errno)
     (raise
       (condition
@@ -197,12 +209,14 @@ Known non-conformance and extensions:
        (make-irritants-condition (list fname flags permission-bits))
        (filename-condition syswho errno fname)
        (make-syscall-error syswho errno))))
+  (assert (memq port-type '(binary-input textual-input binary-output textual-output binary-input/output)))
   (let ((fname-bv (filename->c-string 'open-file fname)))
-    (with-restart
-     (sys_openat AT_FDCWD (bytevector-address fname-bv)
-                 (fxior flags (fxior O_NOCTTY O_LARGEFILE O_NONBLOCK O_CLOEXEC))
-                 permission-bits
-                 (lambda (errno) (raise-error 'openat errno))))))
+    (let ((fd (with-restart
+               (sys_openat AT_FDCWD (bytevector-address fname-bv)
+                           (fxior flags (fxior O_NOCTTY O_LARGEFILE O_NONBLOCK O_CLOEXEC))
+                           permission-bits
+                           (lambda (errno) (raise-error 'openat errno))))))
+      (fd->port fd port-type buffer-mode fname))))
 
 (define open/read O_RDONLY)
 (define open/write O_WRONLY)
@@ -213,7 +227,8 @@ Known non-conformance and extensions:
 (define open/nofollow O_NOFOLLOW)
 (define open/truncate O_TRUNC)
 
-(define-optional (fdes->binary-input-port fd [(buffer-mode 'block)])
+(define-optional (fd->port fd port-type [(buffer-mode 'block)
+                                         (id (string-append "fd " (number->string fd)))])
   (define position (sys_lseek fd 0 SEEK_CUR (lambda _ #f)))
   (define (handle-read-error errno)
     (raise
@@ -234,25 +249,6 @@ Known non-conformance and extensions:
       (when position
         (set! position (+ status)))
       status))
-  (define (get-position)
-    position)
-  (define (set-position! off)
-    (sys_lseek fd off SEEK_SET)
-    (set! position off))
-  (define (close)
-    (sys_close fd))
-  (let ((p (make-custom-binary-input-port
-            (string-append "fd " (number->string fd))
-            read! (and position get-position) (and position set-position!) close)))
-    (port-file-descriptor-set! p fd)
-    (port-buffer-mode-set! p buffer-mode)
-    p))
-
-(define-optional (fdes->textual-input-port fd [(buffer-mode 'block)])
-  (transcoded-port (fdes->binary-input-port fd buffer-mode) (native-transcoder)))
-
-(define-optional (fdes->binary-output-port fd [(buffer-mode 'block)])
-  (define position (sys_lseek fd 0 SEEK_CUR (lambda _ #f)))
   (define (handle-write-error errno)
     (raise
       (condition
@@ -272,26 +268,32 @@ Known non-conformance and extensions:
       (when position
         (set! position (+ position status)))
       status))
-  (define (get-position)
-    position)
-  (define (set-position! off)
-    (sys_lseek fd off SEEK_SET)
-    (set! position off))
+  (define get-position
+    (and position
+         (lambda () position)))
+  (define set-position!
+    (and position
+         (lambda (off)
+           (sys_lseek fd off SEEK_SET)
+           (set! position off))))
   (define (close)
     (sys_close fd))
-  (let ((p (make-custom-binary-output-port
-            (string-append "fd " (number->string fd))
-            write! (and position get-position) (and position set-position!) close)))
+  (let ((p (case port-type
+             ((binary-input) (make-custom-binary-input-port id read! get-position set-position! close))
+             ((binary-output) (make-custom-binary-output-port id write! get-position set-position! close))
+             ((binary-input/output) (make-custom-binary-input/output-port
+                                     id write! get-position set-position! close))
+             ((textual-input) (transcoded-port
+                               (make-custom-binary-input-port id read! get-position set-position! close)
+                               (native-transcoder)))
+             ((textual-output) (transcoded-port
+                                (make-custom-binary-output-port id write! get-position set-position! close)
+                                (native-transcoder)))
+             (else
+              (assertion-violation 'open-file "Invalid port-type" fd port-type buffer-mode)))))
     (port-file-descriptor-set! p fd)
     (port-buffer-mode-set! p buffer-mode)
     p))
-
-(define-optional (fdes->textual-output-port fd [(buffer-mode 'block)])
-  (transcoded-port (fdes->binary-output-port fd buffer-mode) (native-transcoder)))
-
-(define (close-fdes fd)
-  (sys_close fd)
-  (values))
 
 ;;; 3.3 File system
 
@@ -389,6 +391,25 @@ Known non-conformance and extensions:
                     (lambda (errno) (raise-error 'symlinkat errno))))
     (values)))
 
+(define (read-symlink filename)
+  (define (raise-error errno)
+    (raise
+      (condition
+       (make-who-condition 'read-symlink)
+       (make-message-condition "Failed to read symlink")
+       (make-irritants-condition (list filename))
+       (filename-condition 'readlinkat errno filename)
+       (make-syscall-error 'readlinkat errno))))
+  (let ((fn (filename->c-string 'read-symlink filename)))
+    (let lp ((bufsize 128))
+      (let ((buf (make-bytevector bufsize)))
+        (let ((len (sys_readlinkat AT_FDCWD (& fn) (& buf) bufsize raise-error)))
+          (cond ((fx=? len bufsize)
+                 ;; The filename was truncated
+                 (lp (fx* bufsize 2)))
+                (else
+                 (utf8z->string buf 0))))))))
+
 (define (rename-file oldname newname)
   (define (raise-error syswho errno)
     (raise
@@ -433,7 +454,10 @@ Known non-conformance and extensions:
      (sys_fchmodat AT_FDCWD (& fname-bv) permission-bits 0 raise-error)))
   (values))
 
-(define (set-file-owner fname uid)
+(define owner/unchanged -1)
+(define group/unchanged -1)
+
+(define (set-file-owner fname uid gid)
   (define (raise-error errno)
     (raise
       (condition
@@ -444,41 +468,27 @@ Known non-conformance and extensions:
        (make-syscall-error 'fchownat errno))))
   (let ((fname-bv (filename->c-string 'set-file-mode fname)))
     (with-restart
-     (sys_fchownat AT_FDCWD (& fname-bv) uid -1 0 raise-error)))
+     (sys_fchownat AT_FDCWD (& fname-bv) uid gid 0 raise-error)))
   (values))
 
-(define (set-file-group fname gid)
+(define time/now (make-time 'srfi-170 UTIME_NOW 0))
+(define time/omit (make-time 'srfi-170 UTIME_OMIT 0))
+
+(define-optional (set-file-times fname [(access-timespec time/now) (mod-timespec time/now)])
   (define (raise-error errno)
     (raise
       (condition
-       (make-who-condition 'set-file-mode)
-       (make-message-condition "Could not set file group")
-       (make-irritants-condition (list fname gid))
-       (make-i/o-filename-error fname)
-       (make-syscall-error 'fchownat  errno))))
-  (let ((fname-bv (filename->c-string 'set-file-mode fname)))
-    (with-restart
-     (sys_fchownat AT_FDCWD (& fname-bv) -1 gid 0 raise-error)))
-  (values))
-
-(define timespec/now (timespec 0 UTIME_NOW))
-(define timespec/omit (timespec 0 UTIME_OMIT))
-
-(define-optional (set-file-timespecs fname [(access-timespec timespec/now) (mod-timespec timespec/now)])
-  (define (raise-error errno)
-    (raise
-      (condition
-       (make-who-condition 'set-file-timespec)
+       (make-who-condition 'set-file-times)
        (make-message-condition "Could not set file times")
        (make-irritants-condition (list fname access-timespec mod-timespec))
        (make-i/o-filename-error fname)
        (make-syscall-error 'utimensat errno))))
   (let ((utimes (make-bytevector 32)))
-    (bytevector-u64-native-set! utimes 24 (timespec-nanoseconds mod-timespec))
-    (bytevector-u64-native-set! utimes 16 (timespec-seconds mod-timespec))
-    (bytevector-u64-native-set! utimes 8 (timespec-nanoseconds access-timespec))
-    (bytevector-u64-native-set! utimes 0 (timespec-seconds access-timespec))
-    (let ((fname-bv (filename->c-string 'set-file-timespecs fname)))
+    (bytevector-u64-native-set! utimes 24 (time-nanosecond mod-timespec))
+    (bytevector-u64-native-set! utimes 16 (time-second mod-timespec))
+    (bytevector-u64-native-set! utimes 8 (time-nanosecond access-timespec))
+    (bytevector-u64-native-set! utimes 0 (time-second access-timespec))
+    (let ((fname-bv (filename->c-string 'set-file-times fname)))
       (with-restart
        (sys_utimensat AT_FDCWD (& fname-bv) (& utimes) 0 raise-error))))
   (values))
@@ -529,9 +539,9 @@ Known non-conformance and extensions:
 
 ;; One of stat, lstat or fstat
 (define-optional (file-info filename/port [(follow? #t)])
-  (define (bytevector-timespec-native-ref stat offset)
-    (timespec (bytevector-s64-native-ref stat offset)
-              (bytevector-u64-native-ref stat (fx+ offset 8))))
+  (define (bytevector-time-native-ref stat offset)
+    (make-time 'time-utc (bytevector-s64-native-ref stat offset)
+               (bytevector-u64-native-ref stat (fx+ offset 8))))
   (define (raise-error errno)
     (let ((syswho (if (string? filename/port) (if follow? 'stat 'lstat) 'fstat)))
       (raise (condition
@@ -566,9 +576,9 @@ Known non-conformance and extensions:
           (size (bytevector-s64-native-ref statbuf offsetof-stat-st_size))
           (blksize (bytevector-s32-native-ref statbuf offsetof-stat-st_blksize))
           (blocks (bytevector-s64-native-ref statbuf offsetof-stat-st_blocks))
-          (atime (bytevector-timespec-native-ref statbuf offsetof-stat-st_atime))
-          (mtime (bytevector-timespec-native-ref statbuf offsetof-stat-st_mtime))
-          (ctime (bytevector-timespec-native-ref statbuf offsetof-stat-st_ctime)))
+          (atime (bytevector-time-native-ref statbuf offsetof-stat-st_atime))
+          (mtime (bytevector-time-native-ref statbuf offsetof-stat-st_mtime))
+          (ctime (bytevector-time-native-ref statbuf offsetof-stat-st_ctime)))
       (make-file-info device inode mode nlinks uid gid rdev
                       size blksize blocks atime mtime ctime))))
 
@@ -700,25 +710,6 @@ Known non-conformance and extensions:
                    (eof-object))
                   (else fn)))))))
 
-(define (read-symlink filename)
-  (define (raise-error errno)
-    (raise
-      (condition
-       (make-who-condition 'read-symlink)
-       (make-message-condition "Failed to read symlink")
-       (make-irritants-condition (list filename))
-       (filename-condition 'readlinkat errno filename)
-       (make-syscall-error 'readlinkat errno))))
-  (let ((fn (filename->c-string 'read-symlink filename)))
-    (let lp ((bufsize 128))
-      (let ((buf (make-bytevector bufsize)))
-        (let ((len (sys_readlinkat AT_FDCWD (& fn) (& buf) bufsize raise-error)))
-          (cond ((fx=? len bufsize)
-                 ;; The filename was truncated
-                 (lp (fx* bufsize 2)))
-                (else
-                 (utf8z->string buf 0))))))))
-
 ;; FIXME: Must be a SRFI-39/R7RS parameter
 (define temp-file-prefix
   (make-parameter
@@ -730,44 +721,14 @@ Known non-conformance and extensions:
       ((or (fx=? i -1) (eqv? (string-ref str i) c))
        i)))
 
-(define (make-xorshift32 seed)
-  ;; http://www.jstatsoft.org/v08/i14/paper
-  (let ((state seed))
-    (lambda ()
-      (let* ((y state)
-             (y (fxxor y (fxarithmetic-shift y 13)))
-             (y (fxxor y (fxarithmetic-shift y -17)))
-             (y (fxxor y (fxarithmetic-shift y 5)))
-             (y (fxand y #xffffffff)))
-        (set! state y)
-        y))))
-
-(define make-temp-name
-  (let ((rng #f))
-    (lambda ()
-      (unless rng
-        (let ((seed
-               (or (let ((buf (make-bytevector 4)))
-                     (with-restart
-                      (sys_getrandom (& buf) (bytevector-length buf) GRND_NONBLOCK
-                                     (lambda _ #f)))
-                     (bytevector-u32-native-ref buf 0))
-                   ;; This only happens if this code runs extremely early in
-                   ;; the boot process for some happy reason, when nobody is
-                   ;; around to attack the filename creation anyway. So we
-                   ;; just do a funny dance.
-                   (bitwise-bit-field (* (time-nanosecond (posix-time))
-                                         (time-nanosecond (posix-time)))
-                                      0 32))))
-          (set! rng (make-xorshift32
-                     (if (eqv? seed 0) (sys_getpid) seed)))))
-      (let* ((len (fx+ 8 (fxand (rng) 7)))
-             (ret (make-string len)))
-        (do ((i 0 (fx+ i 1)))
-            ((fx=? i len) ret)
-          (string-set! ret i (integer->char
-                              (fx+ (char->integer #\A)
-                                   (fxmod (rng) 26)))))))))
+(define (make-temp-name)
+  (let* ((len (fx+ 8 (fxand (get-random-u8) 7)))
+         (ret (make-string len)))
+    (do ((i 0 (fx+ i 1)))
+        ((fx=? i len) ret)
+      (string-set! ret i (integer->char
+                          (fx+ (char->integer #\A)
+                               (fxmod (get-random-u8) 26)))))))
 
 (define-optional (create-temp-file [(prefix (temp-file-prefix))])
   (define who 'create-temp-file)
@@ -900,6 +861,16 @@ Known non-conformance and extensions:
           [()
            (join-components (reverse x))])))))
 
+(define (file-space path-or-port)
+  (let ((buf (make-bytevector sizeof-statfs)))
+    (cond ((string? path-or-port)
+           (let ((fn (filename->c-string 'file-space path-or-port)))
+             (sys_statfs (& fn) (& buf))))
+          (else
+           (sys_fstatfs (port-file-descriptor path-or-port) (& buf))))
+    (* (bytevector-u64-native-ref buf offsetof-statfs-f_bavail)
+       (bytevector-u64-native-ref buf offsetof-statfs-f_bsize))))
+
 ;;; 3.5 Process state
 
 (define (umask)
@@ -907,6 +878,7 @@ Known non-conformance and extensions:
     (sys_umask mask)
     mask))
 
+;; TODO: Maintain this in the fiber
 (define (set-umask! mask)
   (sys_umask mask))
 
@@ -934,6 +906,7 @@ Known non-conformance and extensions:
         (else
          (utf8z->string buf 0))))))
 
+;; TODO: Maintain this in the fiber
 (define-optional (set-current-directory! [(fname #f)])
   (define (raise-error errno)
     (raise
@@ -1081,18 +1054,18 @@ Known non-conformance and extensions:
 
 ;;; 3.10 Time
 
-(define (gettime clock)
+(define (gettime type clock)
   (let* ((x (make-bytevector sizeof-timespec))
          (_ (sys_clock_gettime clock (& x)))
          (seconds (bytevector-u64-native-ref x offsetof-timespec-tv_sec))
          (nanoseconds (bytevector-u64-native-ref x offsetof-timespec-tv_nsec)))
-    (timespec seconds nanoseconds)))
+    (make-time type nanoseconds seconds)))
 
 (define (posix-time)
-  (gettime CLOCK_REALTIME))
+  (gettime 'time-utc CLOCK_REALTIME))
 
 (define (monotonic-time)
-  (gettime CLOCK_MONOTONIC))
+  (gettime 'time-monotonic CLOCK_MONOTONIC))
 
 ;;; 3.11
 

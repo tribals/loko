@@ -52,6 +52,7 @@
     sys_fcntl
     sys_fork
     sys_fstat
+    sys_fstatfs
     sys_ftruncate
     sys_getcwd
     sys_getdents64
@@ -103,6 +104,7 @@
     sys_signalfd4
     sys_socket
     sys_stat
+    sys_statfs
     sys_symlinkat
     sys_timer_create
     sys_timer_settime
@@ -216,6 +218,7 @@
 (define-syscall (fcntl fd cmd maybe-arg))
 (define-syscall (fork))
 (define-syscall (fstat fd *statbuf))
+(define-syscall (fstatfs fd *buf))
 (define-syscall (ftruncate fd length))
 (define-syscall (getcwd *buf size))
 (define-syscall (getdents64 fd *dirent count))
@@ -266,6 +269,7 @@
 (define-syscall (signalfd4 ufd *user_mask sizemask flags))
 (define-syscall (socket family type protocol))
 (define-syscall (stat *pathname *statbuf))
+(define-syscall (statfs *pathname *buf))
 (define-syscall (symlinkat *oldname newdfd *newname))
 (define-syscall (timer_create clock event-spec created-id))
 (define-syscall (timer_settime timer flags new-setting old-setting))

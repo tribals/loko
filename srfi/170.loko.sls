@@ -7,13 +7,17 @@
 
 (library (srfi :170)
   (export
+    posix-error? posix-error-name posix-error-message
+
+    binary-input textual-input
+    binary-output textual-output
+    binary-input/output
+
+    buffer-none buffer-block buffer-line
+
     open-file open/read open/write open/read+write open/append
     open/create open/exclusive open/nofollow open/truncate
-    fdes->textual-input-port
-    fdes->binary-input-port
-    fdes->textual-output-port
-    fdes->binary-output-port
-    port-fdes close-fdes
+    fd->port
 
     create-directory
     create-fifo
@@ -23,10 +27,8 @@
     rename-file
     delete-directory
     set-file-mode
-    set-file-owner
-    set-file-group
-    set-file-timespecs
-    timespec/now timespec/omit
+    set-file-owner owner/unchanged group/unchanged
+    set-file-times time/now time/omit
     truncate-file
 
     file-info
@@ -42,6 +44,7 @@
     open-directory read-directory close-directory
 
     real-path
+    file-space
     temp-file-prefix
     create-temp-file
     call-with-temporary-filename

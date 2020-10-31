@@ -256,10 +256,9 @@
                'file-exists? posix-file-exists?
                'open-file posix-open-file
                'set-file-mode posix-set-file-mode)
-  (time-init-set! 'cumulative-process-time (lambda () (posix-clock_gettime CLOCK_THREAD_CPUTIME_ID)))
-  (time-init-set! 'cumulative-process-time-resolution (lambda () (posix-clock_getres CLOCK_THREAD_CPUTIME_ID)))
-  (time-init-set! 'current-time (lambda () (posix-clock_gettime CLOCK_REALTIME)))
-  (time-init-set! 'current-time-resolution (lambda () (posix-clock_getres CLOCK_REALTIME)))
+  (time-init-set! 'current-time/process (lambda () (posix-clock_gettime CLOCK_THREAD_CPUTIME_ID)))
+  (time-init-set! 'current-time/utc (lambda () (posix-clock_gettime CLOCK_REALTIME)))
+  (time-init-set! 'current-time/monotonic (lambda () (posix-clock_gettime CLOCK_MONOTONIC)))
   (time-init-set! 'current-ticks linux-current-ticks)
   (time-init-set! 'current-second linux-current-second)
   (spawn-fiber linux-listen-signals))

@@ -234,11 +234,8 @@
                'file-exists? posix-file-exists?
                'open-file posix-open-file
                'set-file-mode posix-set-file-mode)
-  (time-init-set! 'cumulative-process-time (lambda () (posix-clock_gettime CLOCK_PROCESS_CPUTIME_ID)))
-  ;; XXX: clock_getres(CLOCK_PROCESS_CPUTIME_ID) fails with EINVAL
-  (time-init-set! 'cumulative-process-time-resolution (lambda () (values 0 10000000)))
-  (time-init-set! 'current-time (lambda () (posix-clock_gettime CLOCK_REALTIME)))
-  (time-init-set! 'current-time-resolution (lambda () (posix-clock_getres CLOCK_REALTIME)))
+  (time-init-set! 'current-time/process (lambda () (posix-clock_gettime CLOCK_PROCESS_CPUTIME_ID)))
+  (time-init-set! 'current-time/utc (lambda () (posix-clock_gettime CLOCK_REALTIME)))
   (time-init-set! 'current-ticks netbsd-current-ticks))
 
 (define (netbsd-process-init)

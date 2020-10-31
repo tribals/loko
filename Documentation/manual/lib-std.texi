@@ -22,9 +22,15 @@ imported with e.g.@: @code{(import (scheme base))}.
 See the package @url{https://akkuscm.org/packages/chez-srfi/,
 chez-srfi} for many SRFIs that work with Loko.
 
-These following SRFIs are provided with Loko.
+The following SRFIs are provided with Loko.
 
 @itemize
+@item
+@code{(srfi :19 time)} -- time and date procedures.
+@url{https://srfi.schemers.org/srfi-19/srfi-19.html}. The copy that
+exists in chez-srfi is only used up to and including Loko Scheme
+0.6.0.
+
 @item
 @code{(srfi :38 with-shared-structures)} -- implemented using the
 usual write procedure.
@@ -38,20 +44,7 @@ environment variables. Documented at
 @item
 @code{(srfi :170 posix)} -- access to common POSIX operations,
 currently only available on Linux.
-This is up to date with draft #10.
 Documented at @url{https://srfi.schemers.org/srfi-170/srfi-170.html}.
-
-@item
-@code{(srfi :174)} -- POSIX timespecs. For use in conjunction with
-SRFI 170.
-Documented at @url{https://srfi.schemers.org/srfi-174/srfi-174.html}.
-
-@item
-@code{(srfi :198)} -- Foreign Interface Error Handling. Compatible
-with SRFI 170 and built-in syscall error.
-This is up to date with draft #3.
-Documented at @url{https://srfi.schemers.org/srfi-198/srfi-198.html}.
-
 @end itemize
 
 The package @url{https://akkuscm.org/packages/loko-srfi/, loko-srfi}

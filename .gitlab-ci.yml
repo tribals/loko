@@ -100,6 +100,7 @@ test_built:
     - loko --script tests/r7rs/r7rs-tests.scm
     - (cd tests/r7rs; loko --program include-order.sps)
     - (cd bin/pc-repl; make)
+    - loko --program tests/srfi-19-test-suite.scm
 
 # Check that the samples can be build
 test_samples:

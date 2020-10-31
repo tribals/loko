@@ -17,41 +17,49 @@
 ;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #!r6rs
 
-;;; Primitives needed for time keeping
-
-;; SRFI 19 is not provided directly by Loko, but can be found in the
-;; chez-srfi package.
+;;; Primitives needed for time-keeping
 
 (library (loko runtime time)
   (export
-    cumulative-process-time
-    current-time
-    current-second
-    time?
-    make-time
-    time-second
+    current-time/process
+    current-time/utc
+    current-time/monotonic
+    current-second                      ;TAI
+    current-ticks                       ;milliseconds
+
+    make-time time?
+    time-type
     time-nanosecond
-    time-resolution
-    time-init-set!
-    current-ticks)
+    time-second
+    set-time-type!
+    set-time-nanosecond!
+    set-time-second!
+
+    time-init-set!)
   (import
     (rnrs (6)))
 
+;; This time type is the one used by SRFI 19.
 (define-record-type time
   (sealed #t)
-  (fields second nanosecond resolution))
+  (fields (mutable type       time-type       set-time-type!)
+          (mutable nanosecond time-nanosecond set-time-nanosecond!)
+          (mutable second     time-second     set-time-second!)))
 
-(define *cumulative-process-time-resolution* 1000)
-(define *cumulative-process-time* (lambda () (values 0 0)))
-(define (cumulative-process-time)
-  (let-values ([(s ns) (*cumulative-process-time*)])
-    (make-time s ns *cumulative-process-time-resolution*)))
+(define *current-time/process* (lambda () (values 0 0)))
+(define (current-time/process)
+  (let-values ([(s ns) (*current-time/process*)])
+    (make-time 'time-process ns s)))
 
-(define *current-time-resolution* 1000)
-(define *current-time* (lambda () (values 0 0)))
-(define (current-time)
-  (let-values ([(s ns) (*current-time*)])
-    (make-time s ns *current-time-resolution*)))
+(define *current-time/utc* (lambda () (values 0 0)))
+(define (current-time/utc)
+  (let-values ([(s ns) (*current-time/utc*)])
+    (make-time 'time-utc ns s)))
+
+(define *current-time/monotonic* (lambda () (values 0 0)))
+(define (current-time/monotonic)
+  (let-values ([(s ns) (*current-time/monotonic*)])
+    (make-time 'time-monotonic ns s)))
 
 (define *current-second*
   (lambda () (error 'current-second
@@ -73,15 +81,9 @@
 
 (define (time-init-set! what value)
   (case what
-    ((cumulative-process-time-resolution
-      current-time-resolution)
-     (let-values ([(s ns) (value)])
-       (let ((res (+ ns (* s (expt 10 9)))))
-         (if (eq? what 'current-time-resolution)
-             (set! *current-time-resolution* res)
-             (set! *cumulative-process-time-resolution* res)))))
-    ((cumulative-process-time) (set! *cumulative-process-time* value))
-    ((current-time) (set! *current-time* value))
+    ((current-time/process) (set! *current-time/process* value))
+    ((current-time/monotonic) (set! *current-time/monotonic* value))
+    ((current-time/utc) (set! *current-time/utc* value))
     ((current-second) (set! *current-second* value))
     ((current-ticks) (set! *current-ticks* value))
     ((nanosleep) (set! *nanosleep* value))

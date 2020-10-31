@@ -168,8 +168,18 @@
   (define file-locator
     (make-parameter
       (lambda (x missing-ok)
-        (let ((str (library-name->file-name x)))
-          (let f ((ls (library-path))
+        (let ((str (library-name->file-name x))
+              (path (library-path)))
+          ;; If the library is under (loko . _) or (srfi . _) then
+          ;; search the last directory first to give preference to our
+          ;; own versions of those libraries. This is done to work
+          ;; around the SRFI 19 copy in chez-srfi 68fe222d, but it
+          ;; seems useful for the future. Who knows.
+          (let f ((ls (if (and (not (null? x))
+                               (memq (car x) '(loko srfi))
+                               (not (null? path)))
+                          (cons (car (reverse path)) path)
+                          path))
                   (exts (library-extensions))
                   (failed-list '()))
             (cond

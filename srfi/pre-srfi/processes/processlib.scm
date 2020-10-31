@@ -67,8 +67,8 @@
 (define (make-pipe)
   (let ((buf (make-bytevector (* 2 sizeof-int))))
     (sys_pipe2 (bytevector-address buf) (fxior O_CLOEXEC O_NONBLOCK))
-    (values (fdes->binary-input-port (bytevector-u32-native-ref buf 0))
-            (fdes->binary-output-port (bytevector-u32-native-ref buf 4)))))
+    (values (fd->port (bytevector-u32-native-ref buf 0) binary-input)
+            (fd->port (bytevector-u32-native-ref buf 4) binary-output))))
 
 (define (make-textual-pipe)
   (let-values (((in out) (make-pipe)))
