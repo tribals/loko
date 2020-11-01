@@ -47,11 +47,11 @@ differences between the results from Chez Scheme and Loko Scheme due
 to different gensym implementations. This is fixable.
 
 @strong{If you're building from Git and pull in updates, then it will
-at certain points be necessary to rebootstrap.} This can either be
-done with @code{make rebootstrap}, but you need to do this for every
-commit marked @code{Rebootstrap: required}. A simpler way is to
-remove the @code{loko-prebuilt} binary and bootstrap again from Chez
-Scheme, but that's cheating.
+at certain points be necessary to rebootstrap.} This can be done with
+@code{make rebootstrap}, but it's a bit impractical at the moment due
+to the number of commits that require a rebootstrap. A simpler way is
+to remove the @code{loko-prebuilt} binary and bootstrap again from
+Chez Scheme (but that's cheating).
 
 @node Cross-compiling
 @subsection Cross-compiling
