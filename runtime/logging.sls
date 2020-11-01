@@ -65,12 +65,12 @@
                                  (else
                                   (assertion-violation who "Invalid key" k plist))))
                        (v^ (cond ((string? v) v)
-                                 ((symbol? v) v)
+                                 ((and (integer? v) (exact? v)) v)
                                  ((bytevector? v) v)
-                                 ((condition? v) v)
+                                 ;; ((condition? v) v)
                                  (else
                                   (call-with-string-output-port
-                                    (lambda (p) (display v p)))))))
+                                    (lambda (p) (write v p)))))))
                    (cons (cons k^ v^)
                          (f (cddr fields))))))))))
 
@@ -85,7 +85,7 @@
         (pending-logs (make-queue)))
     (make-parameter (lambda (log-entry)
                       (enqueue! pending-logs log-entry)
-                      (if (= num-pending-logs 100)
+                      (if (eqv? num-pending-logs 100)
                           (dequeue! pending-logs)
                           (set! num-pending-logs (+ num-pending-logs 1))))
                     (lambda (hook)
