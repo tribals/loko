@@ -20,7 +20,7 @@ run: pc-repl testdisk.img
 
 run-tap: pc-repl testdisk.img
 	qemu-system-x86_64 -enable-kvm -kernel pc-repl -m 1024 -serial stdio -debugcon vc \
-	  -nic tap,model=virtio-net-pci,ifname=tap0,script=no,downscript=no \
+	  -nic tap,model=rtl8139,ifname=tap0,script=no,downscript=no \
 	  -k sv -hda testdisk.img \
 	  -append 'LOKO_LIBRARY_PATH=/lib CONSOLE=com1'
 
