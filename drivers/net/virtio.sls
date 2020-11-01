@@ -15,6 +15,7 @@
     (rnrs (6))
     (loko match)
     (loko system fibers)
+    (loko system random)
     (loko drivers pci)
     (loko drivers net)
     (loko drivers virtio)
@@ -126,8 +127,9 @@
   (define nethdr-len 10)       ;XXX: changed by VIRTIO_NET_F_MRG_RXBUF
   (let ((MAC (if (fxbit-set? common-features VIRTIO_NET_F_MAC)
                  (virtio-net-get-MAC reg-ctl)
-                 ;; FIXME: generate a private MAC
-                 #vu8(#x02 1 2 3 4 5)))
+                 (u8-list->bytevector (list #x02 (get-random-u8) (get-random-u8)
+                                            (get-random-u8) (get-random-u8)
+                                            (get-random-u8)))))
         ;; Setup queues
         (rxq (virtio-allocate-virtq reg-ctl 0))
         (txq (virtio-allocate-virtq reg-ctl 1))
