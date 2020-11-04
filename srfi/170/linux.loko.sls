@@ -540,8 +540,8 @@ Known non-conformance and extensions:
 ;; One of stat, lstat or fstat
 (define-optional (file-info filename/port [(follow? #t)])
   (define (bytevector-time-native-ref stat offset)
-    (make-time 'time-utc (bytevector-s64-native-ref stat offset)
-               (bytevector-u64-native-ref stat (fx+ offset 8))))
+    (make-time 'time-utc (bytevector-u64-native-ref stat (fx+ offset 8))
+               (bytevector-s64-native-ref stat offset)))
   (define (raise-error errno)
     (let ((syswho (if (string? filename/port) (if follow? 'stat 'lstat) 'fstat)))
       (raise (condition
