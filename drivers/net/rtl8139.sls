@@ -27,6 +27,7 @@
     (rnrs (6))
     (loko match)
     (loko system fibers)
+    (loko system logging)
     (loko drivers pci)
     (loko drivers net)
     (loko drivers utils)
@@ -67,7 +68,7 @@
   (u32 TCR-ref)                         ; Transmit Config Register
   (u32 RCR-ref RCR-set!)                ; Receive Config Register
   (u32 TCTR-ref)
-  (u32 MPC-ref)
+  (u32 MPC-ref MPC-set!)
   (u8 r9346CR-ref)
   (u8 CONFIG0-ref CONFIG0-set!)
   (u8 CONFIG1-ref CONFIG1-set!)
@@ -132,7 +133,15 @@
 (define int-ROK                    #b1)
 (define int-all     #b1110000001111111)
 
+;; Interrupt status register
+(define isr-TER #b1000)
+(define isr-TOK  #b100)
+(define isr-RER   #b10)
+(define isr-ROK    #b1)
+
 ;; RCR, u32, Receive Configuration Register (there are more bits)
+(define rcr-MXDMA-1024 #b110)
+(define rcr-MXDMA-shift 8)
 (define rcr-WRAP #b10000000)
 (define rcr-AER    #b100000)
 (define rcr-AR      #b10000)
@@ -146,6 +155,10 @@
 
 (define (TSDn-free? regs n)
   (not (eqv? 0 (fxand tsd-OWN (TSDn-ref regs n)))))
+
+;; BMCR, Basic Mode Control Register
+(define bmcr-Reset #b1000000000000000)
+(define bmcr-ANE      #b1000000000000)
 
 (define rxbuflen 8192)
 
@@ -165,18 +178,19 @@
   (IMR-set! regs (fxior int-TOK int-ROK))
   (ISR-ref regs)
 
-  ;; WRAP received packets (packets will be placed after the rx buffer
-  ;; even if they don't fit); accept broadcast, multicast, our address
-  ;; and set promiscuous mode (AAP). Rx buffer length is 8k + 16.
-  (assert (eqv? rxbuflen 8192))
-  (RCR-set! regs (fxior rcr-WRAP rcr-AB rcr-AM rcr-APM rcr-AAP))
-
   ;; Accept all multicast packets
   (MAR0..3-set! regs #xFFFFFFFF)
   (MAR4..7-set! regs #xFFFFFFFF)
 
   ;; Enable receiver and transmitter
-  (CR-set! regs (fxior cr-RE cr-TE)))
+  (CR-set! regs (fxior cr-RE cr-TE))
+
+  ;; WRAP received packets (packets will be placed after the rx buffer
+  ;; even if they don't fit); accept broadcast, multicast, our address
+  ;; and set promiscuous mode (AAP). Rx buffer length is 8k + 16.
+  (assert (eqv? rxbuflen 8192))
+  (RCR-set! regs (fxior rcr-WRAP rcr-AB rcr-AM rcr-APM rcr-AAP
+                        (fxarithmetic-shift-left rcr-MXDMA-1024 rcr-MXDMA-shift))))
 
 (define (rtl8139-stop regs)
   (CR-set! regs 0))
@@ -216,7 +230,7 @@
 ;; Dequeue a packet from the receive buffer
 (define (rtl8139-rx-dequeue! regs &rxbuf offset rx-pkt)
   (cond
-    (rx-pkt)
+    (rx-pkt (values offset rx-pkt))
     ((eqv? 0 (fxand (CR-ref regs) cr-BUFE))
      (let-values ([(status size) (get-rx-header (fx+ &rxbuf offset))])
        (let ((pkt (cond
@@ -245,8 +259,7 @@
 
 (define (rtl8139-main irq regs &rxbuf iface)
   (define tx-pkts (make-vector 4 #f))
-  (enable-irq irq)
-  (acknowledge-irq irq)
+  (send-log DEBUG "RTL8139 driver started")
   (spawn-fiber
    (lambda ()
      (let lp ()
@@ -270,12 +283,12 @@
                                  (lambda (x) (cons 'tx x)))
                  (choice-operation))))
       ['int
-       (let-values ([(offset rx-pkt) (rtl8139-rx-dequeue! regs &rxbuf offset rx-pkt)])
-         ;; Acknowledge the interrupt
-         (ISR-ref regs)
-         (ISR-set! regs int-all)
-         (acknowledge-irq irq)
-         (lp offset rx-pkt next-txd))]
+       (let ((isr (ISR-ref regs)))
+         (let-values ([(offset rx-pkt) (rtl8139-rx-dequeue! regs &rxbuf offset rx-pkt)])
+           ;; Acknowledge all interrupt reasons
+           (ISR-set! regs int-all)
+           (acknowledge-irq irq)
+           (lp offset rx-pkt next-txd)))]
 
       ['rx-ack
        ;; Someone received rx-pkt
@@ -324,6 +337,7 @@
             (else
              (stop (pcibar-base bar0) &rxbuf)
              (raise exn)))
+      (enable-irq irq)
       (rtl8139-reset (pcibar-base bar0) &rxbuf)
       (rtl8139-main irq (pcibar-base bar0) &rxbuf iface)
       (stop (pcibar-base bar0) &rxbuf)))))

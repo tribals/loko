@@ -14,6 +14,7 @@
   (loko drivers net tun)
   (loko drivers net virtio)
   (loko drivers pci)
+  (loko system logging)
   (loko system unsafe)
   (loko system fibers)
 
@@ -265,6 +266,13 @@
                     (receive-loop iface)))
      (spawn-fiber (lambda ()
                     (driver·kernel·tun devname iface))))))
+
+(current-log-callback
+ (lambda (e)
+   (print "[")
+   (print (cdr (assq 'SEVERITY e)))
+   (print "] ")
+   (println (cdr (assq 'MESSAGE e)))))
 
 ;; Keep the screen updated. Not multiprocessing safe, but fibers are
 ;; cooperative in Loko.
