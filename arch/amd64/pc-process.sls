@@ -188,6 +188,19 @@
          (bytevector-u8-set! buf i (fxand (some-fixnum) #xff)))))
     buf))
 
+;; The last moment the time was updated
+(define pc-time-ticks 0)
+(define pc-time-second 0)
+
+(define (pc-current-time/utc)
+  (let ((t (fx- (pc-current-ticks) pc-time-ticks)))
+    (let-values ([(s ms) (fxdiv-and-mod t 1000)])
+      (values (fx+ pc-time-second s) (fx* ms #e1e6)))))
+
+(define (pc-set-current-time/utc s ticks)
+  (set! pc-time-ticks ticks)
+  (set! pc-time-second s))
+
 (define (pc-process-init)
   (init-set! 'exit process-exit)
   (init-set! 'command-line (get-command-line))
@@ -195,6 +208,8 @@
   (init-set! 'machine-type '#(amd64 pc))
   (init-set! 'open-i/o-poller pc-open-i/o-poller)
   (init-set! 'get-random-seed pc-get-random-seed)
+  (time-init-set! 'current-time/utc pc-current-time/utc)
+  (time-init-set! 'set-current-time/utc pc-set-current-time/utc)
   (time-init-set! 'current-ticks pc-current-ticks)
   (let ((pid (get-pid)))
     (case (pid-value pid)

@@ -1142,6 +1142,7 @@
     (current-time/process     time)
     (current-time/utc         time)
     (current-time/monotonic   time)
+    (set-current-time/utc     time)
 
     ;; The (loko system unsafe) library
     (get-i/o-u8    lsu) (get-i/o-u16    lsu) (get-i/o-u32    lsu)

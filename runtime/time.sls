@@ -22,7 +22,7 @@
 (library (loko runtime time)
   (export
     current-time/process
-    current-time/utc
+    current-time/utc set-current-time/utc
     current-time/monotonic
     current-second                      ;TAI
     current-ticks                       ;milliseconds
@@ -56,6 +56,16 @@
   (let-values ([(s ns) (*current-time/utc*)])
     (make-time 'time-utc ns s)))
 
+(define *set-current-time/utc*
+  (lambda (s)
+    (error 'set-current-time/utc
+           "No such procedure installed" s)))
+(define (set-current-time/utc t ticks)
+  (assert (eq? (time-type t) 'time-utc))
+  (assert (eqv? (time-nanosecond t) 0))
+  (assert (and (fixnum? ticks) (fx>=? ticks 0)))
+  (*set-current-time/utc* (time-second t) ticks))
+
 (define *current-time/monotonic* (lambda () (values 0 0)))
 (define (current-time/monotonic)
   (let-values ([(s ns) (*current-time/monotonic*)])
@@ -63,18 +73,18 @@
 
 (define *current-second*
   (lambda () (error 'current-second
-                    "No current-second procedure installed")))
+                    "No such procedure installed")))
 (define (current-second)
   (*current-second*))
 
 (define *current-ticks*
   (lambda () (error 'current-ticks
-                    "No current-ticks procedure installed")))
+                    "No such procedure installed")))
 (define (current-ticks)
   (*current-ticks*))
 
 (define *nanosleep*
-  (lambda _ (error 'nanosleep "No nanosleep procedure installed")))
+  (lambda _ (error 'nanosleep "No such procedure installed")))
 (define (nanosleep seconds)
   ;; The process sleeps for the given amount. Can be less than a second.
   (*nanosleep* seconds))
@@ -86,6 +96,7 @@
     ((current-time/utc) (set! *current-time/utc* value))
     ((current-second) (set! *current-second* value))
     ((current-ticks) (set! *current-ticks* value))
+    ((set-current-time/utc) (set! *set-current-time/utc* value))
     ((nanosleep) (set! *nanosleep* value))
     (else
      (error 'time-init-set! "Unrecognized key" what value)))))
