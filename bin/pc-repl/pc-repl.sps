@@ -50,6 +50,10 @@
   (loko drivers ps2 keyboard)
   (loko drivers usb hid-numbers)
 
+  (loko drivers rtc)
+  (loko drivers rtc mc146818)
+  (srfi :19 time)
+
   (loko drivers ata core)
   (loko drivers ata drive)
   (loko drivers ata ide)
@@ -565,7 +569,7 @@
         (print line)
         (clreol)
         (gotoxy (fx+ cur prompt-width) (wherey)))
-      (update-screen)
+      (update-screen+time)
 
       (match (perform-operation
               (choice-operation
@@ -724,13 +728,49 @@
 
 ;;; Screen refresh
 
+(define update-screen+time
+  (let ((prev-time ""))
+    (lambda ()
+      ;; Always show the date and time in the upper-left corner of the screen
+      (let ((now (current-date)))
+        (let ((x (wherex)) (y (wherey))
+              (str (if (not now)
+                       "????-??-?? ??:?? UTC"
+                       (date->string now "~Y-~m-~d ~H:~M UTC"))))
+          (unless (string=? prev-time str)
+            (gotoxy (fx- (window-maxx) (string-length str)) 0)
+            (text-color Yellow)
+            (print str)
+            (gotoxy x y))))
+      ;; Get the screen contents onto the framebuffer
+      (update-screen))))
+
 (define (screen-refresh)
   (extend-bounding-box! 0 0)
   (extend-bounding-box! w h)
   (let lp ()
-    (update-screen)
+    (update-screen+time)
     (sleep 1/10)
     (lp)))
+
+;;; Real-time clock
+
+(let ((rtc (make-rtc-device)))
+  (spawn-fiber
+   (lambda ()
+     (driver·rtc·mc146818 rtc)))
+  (spawn-fiber
+   (lambda ()
+     ;; Update the system clock from the RTC once at boot. (It's
+     ;; certainly possible to do much better than this, but then you
+     ;; should look in to how NTP works).
+     (let retry ()
+       (let-values ([(now ticks) (rtc-device-get-date rtc)])
+         (cond (now
+                (set-current-time/utc (date->time-utc now) ticks))
+               (else
+                (sleep 0.5)
+                (retry))))))))
 
 ;;; Disk stuff
 
