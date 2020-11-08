@@ -159,10 +159,6 @@
 
   (when (not valid-time?)
     (send-log WARNING "The mc146818 RTC time is not valid"))
-  (send-log DEBUG (string-append "POST diagnostics status byte: #x"
-                                 (number->string (rtc-read RTC_POST_Diagnostics) 16)))
-  (send-log DEBUG (string-append "Shutdown status byte: #x"
-                                 (number->string (rtc-read RTC_ShutdownReason) 16)))
 
   ;; Enable and acknowledge IRQs
   (enable-irq irq)
