@@ -204,7 +204,7 @@
 
 (define (rtl8139-netpkt-ok? pkt)
   (and (eqv? (length (netpkt-bufs pkt)) 1)
-       (fx<=? (netpkt-length pkt) #x700)
+       (fx<=? 60 (netpkt-length pkt) #x700)
        (for-all (lambda (buf)
                   (let ((addr (car buf)) (len (cdr buf)))
                     ;; Completely within 32-bit address space and not
@@ -216,16 +216,27 @@
 ;; Check if the netpkt follows our rules. If it doesn't then we need
 ;; to allocate a new netpkt and copy the data into it. The caller must
 ;; then use the return value and not the value given as an argument.
-(define (rtl8139-netpkt-fixup! pkt)
-  (cond ((rtl8139-netpkt-ok? pkt)
-         pkt)
-        ((fx>? (netpkt-length pkt) #x700)
-         #f)
-        (else
-         ;; FIXME: Pad with zeros to at least 60 bytes
-         (let ((new-pkt (netpkt-copy pkt #xFFFFFFF0)))
-           (netpkt-free! pkt)
-           new-pkt))))
+(define (rtl8139-netpkt-fixup! iface pkt)
+  (let ((len (netpkt-length pkt)))
+    (cond ((rtl8139-netpkt-ok? pkt)
+           pkt)
+          ((fx>? len #x700)
+           #f)
+          ((fx<? len 60)
+           ;; The RTL8139 does not pad frames itself, so we need to do
+           ;; it here. The minimum L2 frame (minus FCS) is 60 bytes.
+           ;; TODO: Do this in a way that's better for performance!
+           (let* ((pad (fx- 60 len))
+                  (padpkt (netpkt-tx-allocate iface pad)))
+             (do ((i 0 (fx+ i 1)))
+                 ((fx=? i pad))
+               (netpkt-u8-set! padpkt i 0))
+             (netpkt-transplant! pkt padpkt)
+             (rtl8139-netpkt-fixup! iface pkt)))
+          (else
+           (let ((new-pkt (netpkt-copy pkt #xFFFFFFF0)))
+             (netpkt-free! pkt)
+             new-pkt)))))
 
 ;; Dequeue a packet from the receive buffer
 (define (rtl8139-rx-dequeue! regs &rxbuf offset rx-pkt)
@@ -296,7 +307,7 @@
          (lp offset rx-pkt next-txd))]
 
       [('tx . pkt)
-       (let ((pkt (rtl8139-netpkt-fixup! pkt)))
+       (let ((pkt (rtl8139-netpkt-fixup! iface pkt)))
          (cond ((vector-ref tx-pkts next-txd)
                 => netpkt-free!))
          (cond ((not pkt)

@@ -600,7 +600,6 @@
         (print line)
         (clreol)
         (gotoxy (fx+ cur prompt-width) (wherey)))
-      (update-screen+time)
 
       (match (perform-operation
               (choice-operation
@@ -702,7 +701,10 @@
               (set! line (string-append (substring line 0 cur)
                                         (string char)
                                         (substring line cur (string-length line))))
-              (set! cur (fx+ cur 1)))))]
+              (set! cur (fx+ cur 1)))))
+
+         ;; Update the screen immediately after handling user input
+         (update-screen+time)]
 
         [('log . e)
          (let ((severity (cdr (assq 'SEVERITY e)))
