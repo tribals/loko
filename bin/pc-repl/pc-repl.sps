@@ -19,12 +19,12 @@
 
 ;;; REPL that runs on a framebuffer.
 
-;; Sorry for the mess.
+;; Sorry for the mess. I'll clean up when I'm done. :)
 
 (import
   (rnrs)
   (rnrs eval)
-  (only (loko) parameterize make-parameter pretty-print include)
+  (only (loko) parameterize make-parameter pretty-print include library-directories)
   (loko match)
   (loko queues)
   (loko system fibers)
@@ -40,6 +40,7 @@
 
   (loko drivers pci)
   (loko drivers video bga)
+  (loko drivers video vbe)
   (loko font font-6x13)
 
   (loko drivers mouse)
@@ -79,26 +80,66 @@
   (text-mode console events)
   (text-mode console model))
 
-(define devs (pci-scan-bus #f))
+(define (log/x severity . x*)
+  (send-log severity
+            (call-with-string-output-port
+              (lambda (p)
+                (for-each (lambda (x) (display x p)) x*)))))
 
+(define (log/debug . x*) (apply log/x DEBUG x*))
+(define (log/info . x*) (apply log/x INFO x*))
+(define (log/error . x*) (apply log/x ERROR x*))
+
+(define devs (pci-scan-bus #f))
 
 (define font-h 13)
 (define font-w 6)
 
-;;; Bochs Graphics Array
+;;; VBE graphics or Bochs Graphics Array
 
-;; TODO: Make a nice API for getting any kind of fb working, with a mouse
+;; TODO: Make a nice API for getting any kind of fb working, with a
+;; mouse. Could be based on the direct rendering manager API, it seems
+;; pretty solid.
 
-(define w 1280)
-(define h 720)
+(define w 1024)
+(define h 768)
 
 (define framebuffer
-  (let ((dev (find probe·pci·bga? devs)))
-    (when (not dev)
-      (error #f "Could not find Bochs graphics"))
-    (let ((bga (make·pci·bga dev)))
-      (bga-set-mode bga w h 32 #t #t)
-      (bga-framebuffer-address bga))))
+  (cond
+    #;
+    ((find probe·pci·bga? devs) =>
+     (lambda (dev)
+       (let ((bga (make·pci·bga dev)))
+         (bga-set-mode bga w h 32 #t #t)
+         (bga-framebuffer-address bga))))
+    ((find probe·pci·vbe? devs) =>
+     (lambda (dev)
+       (display "Attempting to set a graphics mode with VBE...\n")
+       (let ((VBE (make·pci·vbe dev)))
+         (define (get-modes vbe)
+           (let ((BIOS (vbe-bios vbe))
+                 (info (vbe-supervga-info vbe)))
+             (map (lambda (mode) (vesa-get-mode-info BIOS mode))
+                  (supervga-info-VideoModes info))))
+         (let* ((modes (get-modes VBE))
+                (mode (find (lambda (info)
+                              (and (eqv? (supervga-mode-XResolution info) w)
+                                   (eqv? (supervga-mode-YResolution info) h)
+                                   (eqv? (supervga-mode-BitsPerPixel info) 32)
+                                   (eqv? (supervga-mode-MemoryModel info) 6)))
+                            modes)))
+           (when (not mode)
+             (error #f "Did not find a suitable direct color graphics mode" modes))
+           (log/info "Using VBE mode: " mode)
+           (vesa-set-mode (vbe-bios VBE) (supervga-mode-Number mode) 'lfb #f #f)
+           (let ((modeinfo (vesa-get-mode-info (vbe-bios VBE)
+                                               (vesa-get-mode (vbe-bios VBE)))))
+             ;; TODO: the mode info has a bunch of more information
+             ;; about the layout of the framebuffer that can't just be
+             ;; ignored like it is here.
+             (supervga-mode-PhysBasePtr modeinfo))))))
+    (else
+     (error #f "Could not find Bochs or VBE graphics"))))
 
 (define framebuffer-copy
   (let ((&buf (dma-allocate (* w h 4) -1)))
@@ -369,16 +410,6 @@
 (current-console (make-console (framebuffer-textmode-backend)))
 
 ;;; the repl
-
-(define (log/x severity . x*)
-  (send-log severity
-            (call-with-string-output-port
-              (lambda (p)
-                (for-each (lambda (x) (display x p)) x*)))))
-
-(define (log/debug . x*) (apply log/x DEBUG x*))
-(define (log/info . x*) (apply log/x INFO x*))
-(define (log/error . x*) (apply log/x ERROR x*))
 
 (define (buffer-channel in-ch out-ch len)
   (define q (make-queue))
@@ -738,6 +769,7 @@
                        "????-??-?? ??:?? UTC"
                        (date->string now "~Y-~m-~d ~H:~M UTC"))))
           (unless (string=? prev-time str)
+            (set! prev-time str)
             (gotoxy (fx- (window-maxx) (string-length str)) 0)
             (text-color Yellow)
             (print str)
@@ -982,7 +1014,8 @@
                           (install-vfs 'open-file open-file
                                        'file-exists? file-exists?
                                        'directory-files directory-files
-                                       ))))
+                                       )
+                          (library-directories (cons "/lib" (library-directories))))))
                     (parttable-partitions table))))))))])
      (lp))))
 

@@ -16,13 +16,15 @@ run: pc-repl testdisk.img
 	qemu-system-x86_64 -enable-kvm -kernel pc-repl -m 1024 -serial stdio -debugcon vc \
 	  -nic user,model=virtio-net-pci \
 	  -k sv -hda testdisk.img \
-	  -append 'LOKO_LIBRARY_PATH=/lib CONSOLE=com1'
+	  -initrd '.akku/lib/zabavno/cpu/x86.sls,.akku/lib/zabavno/cpu/compat.sls,.akku/lib/zabavno/cpu/x86-utils.sls' \
+	  -append 'LOKO_LIBRARY_PATH=/boot/.akku/lib CONSOLE=com1'
 
 run-tap: pc-repl testdisk.img
 	qemu-system-x86_64 -enable-kvm -kernel pc-repl -m 1024 -serial stdio -debugcon vc \
 	  -nic tap,model=rtl8139,ifname=tap0,script=no,downscript=no \
 	  -k sv -hda testdisk.img \
-	  -append 'LOKO_LIBRARY_PATH=/lib CONSOLE=com1'
+	  -initrd '.akku/lib/zabavno/cpu/x86.sls,.akku/lib/zabavno/cpu/compat.sls,.akku/lib/zabavno/cpu/x86-utils.sls' \
+	  -append 'LOKO_LIBRARY_PATH=/boot/.akku/lib CONSOLE=com1'
 
 testpart.img: .akku/lib
 	dd if=/dev/zero of=$@.tmp bs=512 count=32768
