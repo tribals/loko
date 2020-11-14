@@ -25,6 +25,7 @@
   (rnrs)
   (rnrs eval)
   (only (loko) parameterize make-parameter pretty-print include library-directories)
+  (only (loko system r7rs) current-output-port* current-input-port* current-error-port*)
   (loko match)
   (loko queues)
   (loko system fibers)
@@ -1077,7 +1078,51 @@
                                    (append '(SUBSYSTEM "dhcpv4")
                                            (current-log-fields))])
                      (net·ethernet·dhcpv4-client ether))))
-    (spawn-fiber (lambda () (net·tcp/ip tcp)))))
+    (spawn-fiber (lambda () (net·tcp/ip tcp)))
+    (spawn-fiber
+     (lambda ()
+       ;; Wait for an IP address
+       (let lp ()
+         (sleep 1)
+         (unless (ether-default-ipv4-source ether)
+           (lp)))
+       ;; Listen to the telnet port and start a repl when anyone
+       ;; connects.
+       (let* ((local-addr (ether-default-ipv4-source ether))
+              (local-port 23)
+              (telnet-server (tcp-open tcp local-addr local-port '* '* 'passive)))
+         (let lp ()
+           (let-values ([(conn addresses) (tcp-accept telnet-server)])
+             (spawn-fiber
+              (lambda ()
+                (let ((p (transcoded-port (tcp-conn-input/output-port conn addresses)
+                                          (make-transcoder (utf-8-codec)
+                                                           (eol-style crlf)))))
+                  (parameterize ([current-input-port* p]
+                                 [current-output-port* p]
+                                 [current-error-port* p]
+                                 [interaction-environment (new-interaction-environment)])
+                    (banner (current-output-port))
+                    (let loop ()
+                      (flush-output-port (current-error-port))
+                      (display "> ")
+                      (flush-output-port (current-output-port))
+                      (let ((datum (read (current-input-port))))
+                        (cond ((eof-object? datum)
+                               (display "\nEnd of file read.\n")
+                               (close-port p))
+                              (else
+                               (call-with-values
+                                 (lambda ()
+                                   (eval datum (interaction-environment)))
+                                 (case-lambda
+                                   (() #f)
+                                   ((x)
+                                    (pretty-print x))
+                                   (x*
+                                    (for-each pretty-print x*))))
+                               (loop)))))))))
+             (lp))))))))
 
 (for-each (lambda (dev)
             (cond ((probe·pci·virtio-net? dev)
