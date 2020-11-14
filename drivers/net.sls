@@ -25,6 +25,7 @@
     netpkt-copy
     netpkt-free!
     netpkt-free->bytevector!
+    netpkt-netinfo netpkt-netinfo-set!
 
     netpkt-tx-allocate
 
@@ -75,7 +76,8 @@
   (sealed #t)
   (fields header                        ;offloading stuff
           (mutable addrs)               ;addresses for dma-free
-          (mutable bufs))               ;((addr . len) ...)
+          (mutable bufs)                ;((addr . len) ...)
+          (mutable netinfo))            ;Internet-level info
   (protocol
    (lambda (p)
      (lambda (header addrs bufs)
@@ -86,7 +88,7 @@
                                (fixnum? (cdr x))
                                (fx<=? 0 (cdr x) 65535)))
                         bufs))
-       (p header addrs bufs)))))
+       (p header addrs bufs #f)))))
 
 ;; Get the total length of all bytes in the packet's buffers.
 (define (netpkt-length pkt)

@@ -761,6 +761,7 @@
          (else
           (let ((sport (netpkt-u16-ref pkt offsetof-tcphdr-th_sport))
                 (dport (netpkt-u16-ref pkt offsetof-tcphdr-th_dport)))
+            (netpkt-netinfo-set! pkt (vector src sport dst dport))
             (cond ((ether-find-listener ether 'tcp src sport dst dport)
                    => (lambda (recv-ch) (put-message recv-ch pkt)))
                   (else
@@ -1037,7 +1038,10 @@
                (assertion-violation 'send-udp "Bad addresses" ether src sport dst dport)))))))
 
 (define (send-tcp ether src sport dst dport seq ack tcp-flags window-size option-length urgent-pointer payload)
-  (assert (and (fx<=? 0 sport 65535) (fx<=? 0 dport 65535)))
+  (assert (and (fixnum? sport) (fx<=? 0 sport 65535)))
+  (assert (and (fixnum? dport) (fx<=? 0 dport 65535)))
+  (assert (or (ipv4-address? src) (ipv6-address? src)))
+  (assert (or (ipv4-address? dst) (ipv6-address? dst)))
   (let ((resp-ch (make-channel))
         (hlim DEFAULT-HLIM)
         (dont-fragment? #f)

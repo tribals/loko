@@ -36,12 +36,14 @@
     net·tcp/ip
 
     tcp-open
+    tcp-accept
     tcp-send
     tcp-receive-some
     tcp-receive-n!
     tcp-close
     tcp-abort
     tcp-status
+    tcp-conn-input/output-port
     )
   (import
     (rnrs)
@@ -63,6 +65,13 @@
 
 (define (log/debug . x*)
   (send-log DEBUG
+            (call-with-string-output-port
+              (lambda (p)
+                (for-each (lambda (x) (display x p)) x*)))
+            'SUBSYSTEM 'tcp))
+
+(define (log/error . x*)
+  (send-log ERROR
             (call-with-string-output-port
               (lambda (p)
                 (for-each (lambda (x) (display x p)) x*)))
@@ -91,33 +100,44 @@
               active/passive timeout precedence security/compartment options)
        ;; Look up the connection for the given addresses. If none
        ;; exists then create a new one.
-       ;; TODO: Select a local port number that is unique to the address triple
-       (let ((local-port (if (eq? local-port '*) (random-u16) local-port)))
-         (let ((addresses (list local-addr local-port remote-addr remote-port)))
-           (cond ((find (lambda (conn)
-                          (equal? addresses (tcp-conn-addresses conn)))
-                        conns)
-                  => (lambda (conn)
-                       (put-message resp-ch conn)
-                       (lp conns)))
-                 (else
-                  (let ((conn (make-tcp-conn tcp addresses (make-channel) (make-channel))))
-                    (spawn-fiber
-                     (lambda ()
-                       (tcp-tcb conn local-addr local-port remote-addr remote-port active/passive
-                                timeout precedence security/compartment options)))
-                    (put-message resp-ch conn)
-                    (lp (cons conn conns)))))))]
+       ;; FIXME: Select a local port number that is unique to the address triple
+       (let* ((local-port (if (eq? local-port '*) (random-u16) local-port))
+              (addresses (list local-addr local-port remote-addr remote-port)))
+         (cond ((find (lambda (conn)
+                        (equal? addresses (tcp-conn-addresses conn)))
+                      conns)
+                => (lambda (conn)
+                     (put-message resp-ch conn)
+                     (lp conns)))
+               (else
+                (let ((conn (make-tcp-conn tcp addresses
+                                           (make-channel) (make-channel)
+                                           (make-channel) (make-cvar))))
+                  (spawn-fiber
+                   (lambda ()
+                     (tcp-tcb conn local-addr local-port remote-addr remote-port active/passive
+                              timeout precedence security/compartment options)))
+                  (put-message resp-ch conn)
+                  (lp (cons conn conns))))))]
+      [('accept conn local-addr local-port remote-addr remote-port
+                timeout precedence security/compartment options)
+       (spawn-fiber
+        (lambda ()
+          (tcp-tcb conn local-addr local-port remote-addr remote-port 'active
+                   timeout precedence security/compartment options)))
+       (lp (cons conn conns))]
       [('close conn)
        (lp (remq conn conns))])))
 
 ;; A TCP connection
 (define-record-type tcp-conn
   (sealed #t)
-  (fields tcp
-          addresses
-          rx-ch
-          tx-ch))
+  (fields tcp                           ;the TCP
+          addresses                     ;(local-addr local-port remote-addr remote-port)
+          rx-ch                         ;for app to receive data
+          tx-ch                         ;for app to transmit data
+          listen-ch                     ;for app to listen for connections
+          established-cvar))
 
 (define tcp-conn-writer
   (record-writer (record-type-descriptor tcp-conn)
@@ -164,7 +184,6 @@
                          active/passive timeout precedence security/compartment options))
       (let ((conn (get-message resp-ch)))
         (assert (tcp-conn? conn))
-        ;; FIXME: Have a cvar to signal that the connection is established?
         conn))))
 
 ;; Queue the given data to be sent on the TCP connection. Returns the
@@ -186,7 +205,8 @@
      (assert (or (not timeout) (real? timeout)))
      (let ((resp-ch (make-channel))
            (sent-cvar (make-cvar)))
-       ;; FIXME: If urgent? is true then use a different channel?
+       ;; FIXME: it should be possible to pass through urgent? even if
+       ;; the TCP send buffers are full
        (put-message (tcp-conn-tx-ch conn)
                     (list resp-ch sent-cvar bv start count push? urgent? timeout))
        (match (get-message resp-ch)
@@ -253,6 +273,24 @@
   (let ((resp-ch (make-channel)))
     (put-message (tcp-conn-tx-ch conn) (list 'status? resp-ch))
     (get-message resp-ch)))
+
+(define (tcp-accept conn)
+  (let ((new-conn (get-message (tcp-conn-listen-ch conn))))
+    (values new-conn
+            (tcp-conn-addresses new-conn))))
+
+(define (tcp-conn-input/output-port conn addresses)
+  (define id "tcp")
+  (define (read! bv start count)
+    (tcp-receive-n! conn bv start count))
+  (define (write! bv start count)
+    (let-values ([(n _sent-cvar) (tcp-send conn bv start count #f #f)])
+      n))
+  (define (close)
+    (tcp-close conn))
+  (define p
+    (make-custom-binary-input/output-port id read! write! #f #f close))
+  p)
 
 ;;; Segments
 
@@ -407,6 +445,8 @@
   (define choice choice-operation)
   (define wrap wrap-operation)
 
+  (define netinfo #f)
+
   (define (parse-packet pkt)
     ;; What's known: there's a TCP header, the checksum and the
     ;; addresses/ports match. The packet starts with the TCP header.
@@ -430,6 +470,7 @@
            (netpkt-consume! pkt sizeof-tcphdr)
            (let ((seg (make-segment SEQ ACK LEN WND UP PRC CTL option-length pkt #f)))
              (log/debug "<= " seg)
+             (set! netinfo (netpkt-netinfo pkt))
              seg))))))
 
   (define (prune-queue!)
@@ -448,21 +489,27 @@
       (set! SND.UNA (segment-ACK seg))
       (prune-queue!)))
 
+  (define (send-space-available)
+    (fx- SND.WND (seq- SND.NXT SND.UNA)))
+
   (define (send segment)
     (guard (exn
             ((and (who-condition? exn)
                   (memq (condition-who exn) '(send-ipv4 send-ipv6)))
              #f))
       (log/debug "=> " segment)
-      (send-tcp (tcp-ether (tcp-conn-tcp conn))
-                local-addr local-port remote-addr remote-port
-                (segment-SEQ segment)
-                (segment-ACK segment)
-                (segment-CTL segment)
-                (segment-WND segment)
-                (segment-option-length segment)
-                (segment-UP segment)
-                (segment-buffer segment))
+      ;; FIXME: This is also used for RST when the remote address/port can be '*
+      (when (and (not (eq? local-addr '*)) (fixnum? local-port)
+                 (not (eq? remote-addr '*)) (fixnum? remote-port))
+        (send-tcp (tcp-ether (tcp-conn-tcp conn))
+                  local-addr local-port remote-addr remote-port
+                  (segment-SEQ segment)
+                  (segment-ACK segment)
+                  (segment-CTL segment)
+                  (segment-WND segment)
+                  (segment-option-length segment)
+                  (segment-UP segment)
+                  (segment-buffer segment)))
       #t))
 
   (define (send/enqueue segment)
@@ -475,21 +522,23 @@
         (send pkt))))
 
   (define (enqueue-tx-data resp-ch sent-cvar bv start count push? urgent?)
-    (let ((n (fxdiv count MSS-OUT)))
-      ;; FIXME: segmentize, and only accept as much as there is
-      ;; available buffer space
-      (let ((buffer (make-bytevector count)))
-        (bytevector-copy! bv start buffer 0 count)
-        (when urgent?
-          (set! SND.UP (seq- SND.NXT 1)))
-        (send/enqueue (make-segment SND.NXT RCV.NXT count RCV.WND 0 precedence
-                                    (fxior (if push? TH_ACK 0)
-                                           (if urgent? TH_URG 0)
-                                           TH_ACK)
-                                    0
-                                    buffer sent-cvar))
-        (set! SND.NXT (seq+ SND.NXT count))
-        (put-message resp-ch (cons 'ok count)))))
+    ;; The count is adjusted to only accept up to one segment of data,
+    ;; and only up to the amount of data the remote is willing to
+    ;; receive.
+    (let* ((count (fxmin count (send-space-available) MSS-OUT))
+           (buffer (make-bytevector count)))
+      (log/debug "Accepting " count " bytes for tx: " (list count (send-space-available) MSS-OUT))
+      (bytevector-copy! bv start buffer 0 count)
+      (when urgent?
+        (set! SND.UP (seq- SND.NXT 1)))
+      (send/enqueue (make-segment SND.NXT RCV.NXT count RCV.WND 0 precedence
+                                  (fxior (if push? TH_ACK 0)
+                                         (if urgent? TH_URG 0)
+                                         TH_ACK)
+                                  0
+                                  buffer sent-cvar))
+      (set! SND.NXT (seq+ SND.NXT count))
+      (put-message resp-ch (cons 'ok count))))
 
   ;; Acceptability test for incoming segments
   (define (incoming-segment-ok? seg)
@@ -555,7 +604,70 @@
 
   (define (LISTEN)
     (set-state 'LISTEN)
-    (error #f "TODO: LISTEN"))
+    (match (perform (choice (wrap (get-operation packet-rx-ch)
+                                  (lambda (x) (cons 'rx (parse-packet x))))))
+      [('rx . seg)
+       (cond
+         ((segment-RST? seg)
+          (segment-free! seg)
+          (LISTEN))
+
+         ((segment-ACK? seg)
+          ;; <SEQ=SEG.ACK><CTL=RST>
+          (send (make-segment (segment-ACK seg) 0 0 0 0 precedence TH_RST 0 #vu8() #f))
+          (segment-free! seg)
+          (LISTEN))
+
+         ((segment-SYN? seg)
+          (cond
+            ((eq? active/passive 'passive)
+             (segment-detach seg)
+             (match netinfo
+               [#(src sport dst dport)
+                (let ((remote-addr (if (eq? remote-addr '*) src remote-addr))
+                      (remote-port (if (eq? remote-port '*) sport remote-port))
+                      (local-addr (if (eq? local-addr '*) dst local-addr)))
+                  ;; There's an incoming connection request. We let
+                  ;; the application know the details and wait for it
+                  ;; to (possibly) accept the connection.
+                  (log/debug "New connection request: "
+                             remote-addr ":" remote-port " -> "
+                             local-addr ":" local-port)
+                  (let ((new-conn (make-tcp-conn (tcp-conn-tcp conn)
+                                                 (list local-addr local-port
+                                                       remote-addr remote-port)
+                                                 (make-channel) (make-channel)
+                                                 (make-channel) (make-cvar))))
+                    (match (perform (choice (wrap (put-operation (tcp-conn-listen-ch conn)
+                                                                 new-conn)
+                                                  (lambda _ 'accept))
+                                            (wrap (sleep-operation 5) (lambda _ 'timeout))))
+                      ['accept
+                       (put-message (tcp-ctrl-ch (tcp-conn-tcp conn))
+                                    (list 'accept new-conn local-addr local-port
+                                          remote-addr remote-port timeout precedence
+                                          security/compartment options))
+                       (LISTEN)]
+                      ['timeout
+                       (LISTEN)])))]
+               [x (log/error "Invalid netinfo: " x)])
+             (LISTEN))
+            (else                       ;active
+             (set! RCV.NXT (seq+ (segment-SEQ seg) 1))
+             (set! IRS (segment-SEQ seg))
+             (handle-ACK seg)
+             ;; FIXME: parse options to find MSS
+             ;; FIXME: queue handling of data and control
+             (segment-free! seg)
+             ;; <SEQ=ISS><ACK=RCV.NXT><CTL=SYN,ACK>
+             (send/enqueue (make-segment ISS RCV.NXT 0 0 0 precedence
+                                         (fxior TH_SYN TH_ACK) 0 #vu8() #f))
+             (set! SND.UNA ISS)
+             (set! SND.NXT (seq+ ISS 1))
+             (SYN-RECEIVED))))
+         (else
+          (segment-free! seg)
+          (LISTEN)))]))
 
   (define (SYN-SENT)
     (set-state 'SYN-SENT)
@@ -596,11 +708,15 @@
                    ;; the segment then continue processing at the
                    ;; sixth step below where the URG bit is checked,
                    ;; otherwise return."
+                   (set! SND.WND (segment-WND seg))
+                   (set! SND.WL1 (segment-SEQ seg))
+                   (set! SND.WL2 (segment-ACK seg))
+                   (signal-cvar! (tcp-conn-established-cvar conn))
                    (ESTABLISHED))
                   (else
                    ;; <SEQ=ISS><ACK=RCV.NXT><CTL=SYN,ACK>
-                   (send/enqueue (make-segment ISS RCV.NXT 0 0 0 precedence
-                                               (fxior TH_RST TH_ACK) 0 #vu8() #f))
+                   (send/enqueue (make-segment ISS RCV.NXT 0 RCV.WND 0 precedence
+                                               (fxior TH_SYN TH_ACK) 0 #vu8() #f))
                    (SYN-RECEIVED))))
            (else
             (segment-free! seg)
@@ -627,10 +743,19 @@
 
   (define (active)
     (let lp ((timeout 10))
+      #;
+      (log/debug (list 'state state
+                       'SND.UNA SND.UNA
+                       'SND.WND SND.WND
+                       'SND.WL1 SND.WL1
+                       'SND.WL2 SND.WL2
+                       'avail (send-space-available)))
       (match (perform (choice (wrap (get-operation packet-rx-ch)
                                     (lambda (x) (cons 'net-rx (parse-packet x))))
-                              (wrap (get-operation (tcp-conn-tx-ch conn))
-                                    (lambda (x) (cons 'tx x)))
+                              (if (not (fxpositive? (send-space-available)))
+                                  (choice)
+                                  (wrap (get-operation (tcp-conn-tx-ch conn))
+                                        (lambda (x) (cons 'tx x))))
                               (if (queue-empty? text-rx-queue)
                                   (choice)
                                   (wrap (get-operation (tcp-conn-rx-ch conn))
@@ -675,52 +800,69 @@
              ;; Step 5, ACK
              ((not (segment-ACK? seg))
               (active))
+
              (else
-              (when (and (seq< SND.UNA (segment-ACK seg))
-                         (seq<=        (segment-ACK seg) SND.NXT))
-                (handle-ACK seg))
+              (let reprocess ()
+                (case state
+                  ((SYN-RECEIVED)
+                   (cond ((and (seq<= SND.UNA (segment-ACK seg))
+                               (seq<=         (segment-ACK seg) SND.NXT))
+                          (set! SND.WND (segment-WND seg))
+                          (set! SND.WL1 (segment-SEQ seg))
+                          (set! SND.WL2 (segment-ACK seg))
+                          (signal-cvar! (tcp-conn-established-cvar conn))
+                          (set-state 'ESTABLISHED)
+                          (reprocess))
+                         (else
+                          (send (make-segment (segment-ACK seg) 0 0 0 0
+                                              precedence TH_RST 0 #vu8() #f))
+                          (SYN-RECEIVED))))
+                  (else
+                   (when (and (seq< SND.UNA (segment-ACK seg))
+                              (seq<=        (segment-ACK seg) SND.NXT))
+                     (handle-ACK seg))
 
-              (cond
-                ((seq> (segment-ACK seg) SND.NXT)
-                 ;; The ACK is for something not yet sent by us
-                 (send (make-segment SND.NXT RCV.NXT 0 RCV.WND 0 precedence
-                                     TH_ACK 0 #vu8() #f))
-                 (active))
-                (else
-                 (when (and (seq< SND.UNA (segment-ACK seg))
-                            (seq<= (segment-ACK seg) SND.NXT))
-                   ;; Update the send window
-                   (when (or (seq< SND.WL1 (segment-SEQ seg))
-                             (and (seq= SND.WL1 (segment-SEQ seg))
-                                  (seq<= SND.WL2 (segment-ACK seg))))
-                     (set! SND.WND (segment-WND seg))
-                     (set! SND.WL1 (segment-SEQ seg))
-                     (set! SND.WL2 (segment-ACK seg))))
+                   (cond
+                     ((seq> (segment-ACK seg) SND.NXT)
+                      ;; The ACK is for something not yet sent by us
+                      (send (make-segment SND.NXT RCV.NXT 0 RCV.WND 0 precedence
+                                          TH_ACK 0 #vu8() #f))
+                      (active))
+                     (else
+                      (when (and (seq< SND.UNA (segment-ACK seg))
+                                 (seq<= (segment-ACK seg) SND.NXT))
+                        ;; Update the send window
+                        (when (or (seq< SND.WL1 (segment-SEQ seg))
+                                  (and (seq= SND.WL1 (segment-SEQ seg))
+                                       (seq<= SND.WL2 (segment-ACK seg))))
+                          (set! SND.WND (segment-WND seg))
+                          (set! SND.WL1 (segment-SEQ seg))
+                          (set! SND.WL2 (segment-ACK seg))))
 
-                 ;; Step 6, URG
-                 (when (segment-URG? seg)
-                   (set! RCV.UP (seq-max RCV.UP (segment-UP seg))))
+                      ;; Step 6, URG
+                      (when (segment-URG? seg)
+                        (set! RCV.UP (seq-max RCV.UP (segment-UP seg))))
 
-                 ;; Step 7, process the text segment
-                 (unless (eqv? (segment-LEN seg) 0)
-                   (set! RCV.NXT (seq+ RCV.NXT (segment-LEN seg)))
-                   (set! RCV.WND (seq- RCV.WND (segment-LEN seg)))
-                   (enqueue! text-rx-queue seg))
+                      ;; Step 7, process the text segment
+                      (unless (eqv? (segment-LEN seg) 0)
+                        (set! RCV.NXT (seq+ RCV.NXT (segment-LEN seg)))
+                        (set! RCV.WND (seq- RCV.WND (segment-LEN seg)))
+                        (enqueue! text-rx-queue seg))
 
-                 ;; <SEQ=SND.NXT><ACK=RCV.NXT><CTL=ACK>
-                 (send (make-segment SND.NXT RCV.NXT 0 RCV.WND 0 precedence
-                                     TH_ACK 0 #vu8() #f))
+                      ;; <SEQ=SND.NXT><ACK=RCV.NXT><CTL=ACK>
+                      (send (make-segment SND.NXT RCV.NXT 0 RCV.WND 0 precedence
+                                          TH_ACK 0 #vu8() #f))
 
-                 ;; Step 8, FIN
-                 (cond
-                   ((segment-FIN? seg)
-                    ;; TODO: signal the user "connection closing"
-                    (set! RCV.NXT (seq+ RCV.NXT 1))
-                    (send (make-segment SND.NXT RCV.NXT 0 RCV.WND 0 precedence
-                                        TH_ACK 0 #vu8() #f))
-                    (CLOSE-WAIT))
-                   (else
-                    (active))))))))]
+                      ;; Step 8, FIN
+                      (cond
+                        ((segment-FIN? seg)
+                         ;; TODO: signal the user "connection closing"
+                         (set! RCV.NXT (seq+ RCV.NXT 1))
+                         (send (make-segment SND.NXT RCV.NXT 0 RCV.WND 0 precedence
+                                             TH_ACK 0 #vu8() #f))
+                         (CLOSE-WAIT))
+                        (else
+                         (active)))))))))))]
 
         [('tx . (resp-ch sent-cvar bv start count push? urgent? new-timeout))
          (when new-timeout
