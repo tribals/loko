@@ -34,7 +34,7 @@
   (loko system unsafe)
 
   (only (loko system $primitives) $void?)
-  (only (loko runtime repl) banner)
+  (only (loko runtime repl) banner repl)
   (only (loko system r7rs) current-output-port* current-error-port*)
 
   (only (psyntax expander) interaction-environment new-interaction-environment)
@@ -1091,6 +1091,7 @@
        (let* ((local-addr (ether-default-ipv4-source ether))
               (local-port 23)
               (telnet-server (tcp-open tcp local-addr local-port '* '* 'passive)))
+         (log/info "Listening on port 23")
          (let lp ()
            (let-values ([(conn addresses) (tcp-accept telnet-server)])
              (spawn-fiber
@@ -1100,28 +1101,9 @@
                                                            (eol-style crlf)))))
                   (parameterize ([current-input-port* p]
                                  [current-output-port* p]
-                                 [current-error-port* p]
-                                 [interaction-environment (new-interaction-environment)])
+                                 [current-error-port* p])
                     (banner (current-output-port))
-                    (let loop ()
-                      (flush-output-port (current-error-port))
-                      (display "> ")
-                      (flush-output-port (current-output-port))
-                      (let ((datum (read (current-input-port))))
-                        (cond ((eof-object? datum)
-                               (display "\nEnd of file read.\n")
-                               (close-port p))
-                              (else
-                               (call-with-values
-                                 (lambda ()
-                                   (eval datum (interaction-environment)))
-                                 (case-lambda
-                                   (() #f)
-                                   ((x)
-                                    (pretty-print x))
-                                   (x*
-                                    (for-each pretty-print x*))))
-                               (loop)))))))))
+                    (repl)))))
              (lp))))))))
 
 (for-each (lambda (dev)
