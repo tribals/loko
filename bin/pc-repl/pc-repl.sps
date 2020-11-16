@@ -1096,12 +1096,13 @@
            (let-values ([(conn addresses) (tcp-accept telnet-server)])
              (spawn-fiber
               (lambda ()
-                (let ((p (transcoded-port (tcp-conn-input/output-port conn addresses)
-                                          (make-transcoder (utf-8-codec)
-                                                           (eol-style crlf)))))
-                  (parameterize ([current-input-port* p]
-                                 [current-output-port* p]
-                                 [current-error-port* p])
+                (let* ((tc (make-transcoder (utf-8-codec) (eol-style crlf)))
+                       (pi (transcoded-port (tcp-conn-input-port conn addresses) tc))
+                       (po (transcoded-port (tcp-conn-output-port conn addresses #f) tc))
+                       (pe (transcoded-port (tcp-conn-output-port conn addresses #t) tc)))
+                  (parameterize ([current-input-port* pi]
+                                 [current-output-port* po]
+                                 [current-error-port* pe])
                     (banner (current-output-port))
                     (repl)))))
              (lp))))))))

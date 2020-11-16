@@ -43,7 +43,10 @@
     tcp-close
     tcp-abort
     tcp-status
+
     tcp-conn-input/output-port
+    tcp-conn-input-port
+    tcp-conn-output-port
     )
   (import
     (rnrs)
@@ -293,6 +296,29 @@
     (make-custom-binary-input/output-port id read! write! #f #f close))
   p)
 
+(define (tcp-conn-input-port conn addresses)
+  (define id "tcp")
+  (define (read! bv start count)
+    (tcp-receive-n! conn bv start count))
+  (define (close)
+    (tcp-close conn))
+  (define p
+    (make-custom-binary-input-port id read! #f #f close))
+  p)
+
+(define (tcp-conn-output-port conn addresses sync?)
+  (define id "tcp")
+  (define (write! bv start count)
+    (let-values ([(n sent-cvar) (tcp-send conn bv start count #f #f)])
+      (when sync?
+        (wait sent-cvar))
+      n))
+  (define (close)
+    (tcp-close conn))
+  (define p
+    (make-custom-binary-output-port id write! #f #f close))
+  p)
+
 ;;; Segments
 
 ;; FIXME: Think about the wrap-around logic here. A lot of this is
@@ -476,8 +502,8 @@
              seg))))))
 
   (define (prune-queue!)
-    ;; FIXME: remove any segments that have been acknowledged
-    ;; according to SND.UNA
+    ;; Remove any segments that have been acknowledged according to
+    ;; SND.UNA
     (unless (queue-empty? retransmit-queue)
       (let ((seg (queue-front retransmit-queue)))
         (when (seq< (seq+ (segment-SEQ seg) (seq- (segment-LEN seg) 1))
