@@ -116,15 +116,16 @@
                   (spawn-fiber
                    (lambda ()
                      (tcp-tcb conn local-addr local-port remote-addr remote-port active/passive
-                              timeout precedence security/compartment options)))
+                              timeout precedence security/compartment options #f)))
                   (put-message resp-ch conn)
                   (lp (cons conn conns))))))]
       [('accept conn local-addr local-port remote-addr remote-port
-                timeout precedence security/compartment options)
+                timeout precedence security/compartment options
+                segment-0)
        (spawn-fiber
         (lambda ()
           (tcp-tcb conn local-addr local-port remote-addr remote-port 'active
-                   timeout precedence security/compartment options)))
+                   timeout precedence security/compartment options segment-0)))
        (lp (cons conn conns))]
       [('close conn)
        (lp (remq conn conns))])))
@@ -413,7 +414,8 @@
 ;; timeouts.
 
 (define (tcp-tcb conn local-addr local-port remote-addr remote-port
-                 active/passive timeout precedence^ security/compartment options)
+                 active/passive timeout precedence^ security/compartment options
+                 segment-0)
   (define security #f)
   (define precedence (or precedence^ 0))
   (define packet-rx-ch (make-channel))  ;packets from the network
@@ -604,8 +606,15 @@
 
   (define (LISTEN)
     (set-state 'LISTEN)
-    (match (perform (choice (wrap (get-operation packet-rx-ch)
-                                  (lambda (x) (cons 'rx (parse-packet x))))))
+    (match (cond (segment-0
+                  ;; Get the segment passed to us from the original
+                  ;; passive LISTEN.
+                  (let ((seg segment-0))
+                    (set! segment-0 #f)
+                    (cons 'rx seg)))
+                 (else
+                  (perform (choice (wrap (get-operation packet-rx-ch)
+                                         (lambda (x) (cons 'rx (parse-packet x))))))))
       [('rx . seg)
        (cond
          ((segment-RST? seg)
@@ -646,7 +655,7 @@
                        (put-message (tcp-ctrl-ch (tcp-conn-tcp conn))
                                     (list 'accept new-conn local-addr local-port
                                           remote-addr remote-port timeout precedence
-                                          security/compartment options))
+                                          security/compartment options seg))
                        (LISTEN)]
                       ['timeout
                        (LISTEN)])))]
@@ -660,7 +669,7 @@
              ;; FIXME: queue handling of data and control
              (segment-free! seg)
              ;; <SEQ=ISS><ACK=RCV.NXT><CTL=SYN,ACK>
-             (send/enqueue (make-segment ISS RCV.NXT 0 0 0 precedence
+             (send/enqueue (make-segment ISS RCV.NXT 0 RCV.WND 0 precedence
                                          (fxior TH_SYN TH_ACK) 0 #vu8() #f))
              (set! SND.UNA ISS)
              (set! SND.NXT (seq+ ISS 1))
@@ -948,19 +957,24 @@
   ;; We get here from the initial CLOSED state
   (case active/passive
     ((active)
-     (let* ((mss-option (pack "!CCS" 2 4 MSS-IN))
-            ;; <SEQ=ISS><CTL=SYN>
-            (initial-syn (make-segment ISS 0 0 SND.WND 0 precedence TH_SYN
-                                       (bytevector-length mss-option)
-                                       mss-option #f)))
-       ;; Instruct the lower layer to send matching packets our way
-       (listen-tcp (tcp-ether (tcp-conn-tcp conn)) packet-rx-ch
-                   remote-addr remote-port local-addr local-port)
-       ;; Send the initial SYN
-       (send/enqueue initial-syn)
-       (set! SND.UNA ISS)
-       (set! SND.NXT (seq+ ISS 1))
-       (SYN-SENT)))
+     (cond (segment-0
+            (listen-tcp (tcp-ether (tcp-conn-tcp conn)) packet-rx-ch
+                        remote-addr remote-port local-addr local-port)
+            (LISTEN))
+           (else
+            (let* ((mss-option (pack "!CCS" 2 4 MSS-IN))
+                   ;; <SEQ=ISS><CTL=SYN>
+                   (initial-syn (make-segment ISS 0 0 SND.WND 0 precedence TH_SYN
+                                              (bytevector-length mss-option)
+                                              mss-option #f)))
+              ;; Instruct the lower layer to send matching packets our way
+              (listen-tcp (tcp-ether (tcp-conn-tcp conn)) packet-rx-ch
+                          remote-addr remote-port local-addr local-port)
+              ;; Send the initial SYN
+              (send/enqueue initial-syn)
+              (set! SND.UNA ISS)
+              (set! SND.NXT (seq+ ISS 1))
+              (SYN-SENT)))))
     (else
      (listen-tcp (tcp-ether (tcp-conn-tcp conn)) packet-rx-ch
                  remote-addr remote-port local-addr local-port)
