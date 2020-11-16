@@ -751,7 +751,7 @@
   (define (TIME-WAIT) (set-state 'TIME-WAIT) (active))
 
   (define (active)
-    (let lp ((timeout 10))
+    (let lp ((timeout 0.1))
       #;
       (log/debug (list 'state state
                        'SND.UNA SND.UNA
@@ -856,11 +856,11 @@
                       (unless (eqv? (segment-LEN seg) 0)
                         (set! RCV.NXT (seq+ RCV.NXT (segment-LEN seg)))
                         (set! RCV.WND (seq- RCV.WND (segment-LEN seg)))
-                        (enqueue! text-rx-queue seg))
+                        (enqueue! text-rx-queue seg)
 
-                      ;; <SEQ=SND.NXT><ACK=RCV.NXT><CTL=ACK>
-                      (send (make-segment SND.NXT RCV.NXT 0 RCV.WND 0 precedence
-                                          TH_ACK 0 #vu8() #f))
+                        ;; <SEQ=SND.NXT><ACK=RCV.NXT><CTL=ACK>
+                        (send (make-segment SND.NXT RCV.NXT 0 RCV.WND 0 precedence
+                                            TH_ACK 0 #vu8() #f)))
 
                       ;; Step 8, FIN
                       (cond
