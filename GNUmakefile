@@ -146,6 +146,17 @@ loko-$(VERSION).tar.gz: loko-$(VERSION).tar
 
 .INTERMEDIATE: loko-$(VERSION).tar
 
+distimg: loko-hdd-$(VERSION).img.gz
+
+loko-hdd-$(VERSION).img: loko
+	make -C bin/pc-repl loko-hdd.img
+	ln bin/pc-repl/loko-hdd.img $@
+
+loko-hdd-$(VERSION).img.gz: loko-hdd-$(VERSION).img
+	gzip -v9 < $< > $@
+
+.INTERMEDIATE: loko-hdd-$(VERSION).img
+
 clean:
 	rm -f loko loko.out loko.old loko-prebuilt.old
 	rm -f scheme-script scheme-script.old

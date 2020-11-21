@@ -4,45 +4,65 @@
 ROOT = ../..
 export LOKO_SOURCE=$(ROOT)/.akku/lib
 
+# These paths work on Debian
+SYSLINUX_LIB = /usr/lib/SYSLINUX
+SYSLINUX_MODS_BIOS = /usr/lib/syslinux/modules/bios
+
+QEMU_OPTIONS = \
+  -enable-kvm \
+  -hda loko-hdd.img \
+  -m 1024 \
+  -serial stdio \
+  -debugcon vc \
+  -k sv
+
 all: pc-repl
 
 .akku/env:
 	akku install
 
 pc-repl: pc-repl.sps pointer.scm .akku/env $(ROOT)/loko
-	.akku/env $(ROOT)/loko -feval --compile $< --output $@
+	.akku/env $(ROOT)/loko -feval -ftarget=pc --compile $< --output $@
 
-run: pc-repl testdisk.img
-	qemu-system-x86_64 -enable-kvm -kernel pc-repl -m 1024 -serial stdio -debugcon vc \
-	  -nic user,model=virtio-net-pci \
-	  -k sv -hda testdisk.img \
+run: pc-repl loko-hdd.img
+	qemu-system-x86_64 $(QEMU_OPTIONS) -nic user,model=virtio-net-pci
+
+# Run with the network attached to tap0
+run-tap: pc-repl loko-hdd.img
+	qemu-system-x86_64 $(QEMU_OPTIONS) \
+	  -nic tap,model=rtl8139,ifname=tap0,script=no,downscript=no
+
+# Use QEMU as the boot loader
+run-qemuboot: pc-repl loko-hdd.img
+	qemu-system-x86_64 $(QEMU_OPTIONS) \
+	  -kernel pc-repl \
 	  -initrd '.akku/lib/zabavno/cpu/x86.sls,.akku/lib/zabavno/cpu/compat.sls,.akku/lib/zabavno/cpu/x86-utils.sls' \
 	  -append 'LOKO_LIBRARY_PATH=/boot/.akku/lib CONSOLE=com1'
 
-run-tap: pc-repl testdisk.img
-	qemu-system-x86_64 -enable-kvm -kernel pc-repl -m 1024 -serial stdio -debugcon vc \
-	  -nic tap,model=rtl8139,ifname=tap0,script=no,downscript=no \
-	  -k sv -hda testdisk.img \
-	  -initrd '.akku/lib/zabavno/cpu/x86.sls,.akku/lib/zabavno/cpu/compat.sls,.akku/lib/zabavno/cpu/x86-utils.sls' \
-	  -append 'LOKO_LIBRARY_PATH=/boot/.akku/lib CONSOLE=com1'
-
-testpart.img: .akku/lib
-	dd if=/dev/zero of=$@.tmp bs=512 count=32768
+bootpart.img: pc-repl syslinux.cfg
+	mkdir -p tmp/boot/syslinux tmp/lib
+	cp pc-repl tmp/boot/loko
+	cp $(SYSLINUX_MODS_BIOS)/* tmp/boot/syslinux/
+	cp syslinux.cfg tmp/boot/syslinux/syslinux.cfg
+	cp -rL .akku/lib tmp
+	find tmp/lib -ipath '*:*' -delete
+	dd if=/dev/zero of=$@.tmp bs=512 count=100031
 	mformat -i $@.tmp
-	cp -rL .akku/lib lib
-	find lib -ipath '*:*' -delete
-	mcopy -i $@.tmp -sb lib "::"
-	rm -rf lib
+	mcopy -i $@.tmp -sb tmp/lib "::"
+	mcopy -i $@.tmp -sb tmp/boot "::boot"
+	syslinux --install $@.tmp
+	rm -rf tmp
 	mv -f $@.tmp $@
 
-testdisk.img: testpart.img
-	dd if=testpart.img of=$@.tmp bs=512 seek=1
-	echo "start=1, size=32768, type=6" | /sbin/sfdisk $@.tmp
+loko-hdd.img: bootpart.img
+	dd if=bootpart.img of=$@.tmp bs=512 seek=32
+	dd if=$(SYSLINUX_LIB)/mbr.bin of=$@.tmp conv=notrunc
+	echo "start=32, size=100000, type=6, bootable" | /sbin/sfdisk $@.tmp
 	mv -f $@.tmp $@
 
 clean:
-	rm -f testpart.img testdisk.img
-	rm -rf lib
+	rm -f bootpart.img loko-hdd.img
+	rm -rf tmp
 	rm -f pc-repl
 
 distclean:

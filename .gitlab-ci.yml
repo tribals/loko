@@ -12,6 +12,7 @@ cache:
 
 stages:
   - build
+  - build_image
   - test
 
 # Bootstrap from Chez Scheme
@@ -25,6 +26,27 @@ dist:
   artifacts:
     paths:
       - loko-*.tar.gz
+
+# Build a bootable hard drive image. This also embeds SYSLINUX in the
+# image, which is GPL'd.
+dist_hdd_img:
+  stage: build_image
+  image: "akkuscm/akku:loko"
+  interruptible: true
+  variables:
+    GIT_STRATEGY: none
+  needs: ["dist"]
+  before_script:
+    - apt update && apt -y --no-install-recommends install make syslinux syslinux-common
+  script:
+    - tar -xzf loko-*.tar.gz && rm loko-*.tar.gz && cd loko-*
+    - make
+    - make install
+    - make distimg
+    - mv loko-hdd-*.gz ..
+  artifacts:
+    paths:
+      - loko-hdd-*.gz
 
 # Self-compilation for Linux/amd64
 test_linux:
