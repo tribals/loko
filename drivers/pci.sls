@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2020 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
@@ -83,6 +83,7 @@
 
 ;; A PCI device
 (define-record-type pcidev
+  (nongenerative pcidev-a5ee5000-6151-4ee8-bc4f-ce522cbaa21c)
   (sealed #t)
   (fields bus                           ;bus number
           dev                           ;device number
@@ -98,15 +99,18 @@
 ;; they are mapped in either I/O (get-i/o-* / put-i/o-*) space or
 ;; memory (get-mem-* / put-mem-*).
 (define-record-type pcibar
+  (nongenerative pcibar-5b770b3e-3d24-47ef-a981-abece7fef84a)
   (fields reg                           ;config header register
           base                          ;base address of the registers
           size))                        ;size of the registers
 
 (define-record-type pcibar-i/o          ;I/O bus
+  (nongenerative pcibar-i/o-aa0487d4-ab88-406d-8e3d-1613edeb1d5e)
   (sealed #t)
   (parent pcibar))
 
 (define-record-type pcibar-mem          ;memory bus
+  (nongenerative pcibar-mem-27fd4f76-a2ef-4791-99d9-d60fc89dc444)
   (sealed #t)
   (parent pcibar)
   (fields type                          ;32-bit, 64-bit, 20-bit ISA (1 MB)

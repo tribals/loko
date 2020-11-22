@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2020 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
@@ -173,6 +173,7 @@
 ;; A PCI Expansion ROM image. If code-type is ROM-TYPE-x86 then you
 ;; can place the image at C000:0 and do a far call to C000:3.
 (define-record-type pcirom
+  (nongenerative pcirom-9cdd5610-48e1-4329-a792-50fd2ff75cba)
   (sealed #f)
   (fields image
           ;; Part of the PCI Data Structure
