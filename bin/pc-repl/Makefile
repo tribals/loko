@@ -8,6 +8,9 @@ export LOKO_SOURCE=$(ROOT)/.akku/lib
 SYSLINUX_LIB = /usr/lib/SYSLINUX
 SYSLINUX_MODS_BIOS = /usr/lib/syslinux/modules/bios
 
+# Source files to be embedded in the image
+EMBED_SRC =
+
 QEMU_OPTIONS = \
   -enable-kvm \
   -hda loko-hdd.img \
@@ -47,9 +50,11 @@ bootpart.img: pc-repl syslinux.cfg
 	cp -rL .akku/lib tmp
 	find tmp/lib -ipath '*:*' -delete
 	dd if=/dev/zero of=$@.tmp bs=512 count=100031
-	mformat -i $@.tmp
+	mformat -N 00000000 -i $@.tmp
 	mcopy -i $@.tmp -sb tmp/lib "::"
 	mcopy -i $@.tmp -sb tmp/boot "::boot"
+	mmd -i $@.tmp "::src"
+	for x in $(EMBED_SRC); do mcopy -i $@.tmp "$$x" "::src"; done
 	syslinux --install $@.tmp
 	rm -rf tmp
 	mv -f $@.tmp $@
@@ -57,7 +62,7 @@ bootpart.img: pc-repl syslinux.cfg
 loko-hdd.img: bootpart.img
 	dd if=bootpart.img of=$@.tmp bs=512 seek=32
 	dd if=$(SYSLINUX_LIB)/mbr.bin of=$@.tmp conv=notrunc
-	echo "start=32, size=100000, type=6, bootable" | /sbin/sfdisk $@.tmp
+	printf "label: dos\nlabel-id: 0x12345678\n\nstart=32, size=100000, type=6, bootable" | /sbin/sfdisk $@.tmp
 	mv -f $@.tmp $@
 
 clean:

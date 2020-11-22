@@ -37,12 +37,14 @@ dist_hdd_img:
     GIT_STRATEGY: none
   needs: ["dist"]
   before_script:
+    - sed 's/^deb /deb-src /' < /etc/apt/sources.list >> /etc/apt/sources.list
     - apt update && apt -y --no-install-recommends install make syslinux syslinux-common
   script:
-    - tar -xzf loko-*.tar.gz && rm loko-*.tar.gz && cd loko-*
+    - apt-get source -d syslinux
+    - tar -xzf loko-*.tar.gz && cd loko-*/
     - make
     - make install
-    - make distimg
+    - make distimg EMBED_SRC="$(echo $PWD/../loko-*.tar.gz $PWD/../syslinux*)"
     - mv loko-hdd-*.gz ..
   artifacts:
     paths:

@@ -149,7 +149,7 @@ loko-$(VERSION).tar.gz: loko-$(VERSION).tar
 distimg: loko-hdd-$(VERSION).img.gz
 
 loko-hdd-$(VERSION).img: loko
-	make -C bin/pc-repl loko-hdd.img
+	make -C bin/pc-repl loko-hdd.img EMBED_SRC="$(EMBED_SRC)"
 	ln bin/pc-repl/loko-hdd.img $@
 
 loko-hdd-$(VERSION).img.gz: loko-hdd-$(VERSION).img
