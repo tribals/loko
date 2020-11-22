@@ -81,7 +81,7 @@
     (syntax-rules (=>)
       ;; no more clauses, the match failed
       ((match-next v g s)
-       (assertion-violation 'match "no matching pattern"))
+       (assertion-violation 'match "no matching pattern" v))
       ;; named failure continuation
       ((match-next v g s (pat (=> failure) . body) . rest)
        (let ((failure (lambda () (match-next v g s . rest))))
