@@ -195,7 +195,7 @@
 
 (define (synthetic-process? obj)
   (and (process? obj)
-       (channel? (process-wait-ch obj))))
+       (not (channel? (process-wait-ch obj)))))
 
 ;;; Process object accessors
 
