@@ -251,31 +251,17 @@
 
 ;;; Base Address Registers (BARs)
 
-;; Prevent the device from decoding addresses for the dynamic extent
-;; of thunk.
-(define (with-decoding-disabled sel thunk)
-  (define cmd)
-  (dynamic-wind
-    (lambda ()
-      (set! cmd (get-conf-u16 sel PCI-CFG-COMMAND))
-      (put-conf-u16 sel PCI-CFG-COMMAND PCI-CMD-INTERRUPT-DISABLE))
-    thunk
-    (lambda ()
-      (put-conf-u16 sel PCI-CFG-COMMAND cmd))))
-
 (define (pci-probe-base-address-registers sel)
   (define (pci-test-size32 sel reg data mask max)
     ;; Write all ones to this base register. When reading it back
     ;; there will be zeroes in the don't-care bits. TODO: do this for
     ;; 64-bit bars and 32-bit I/O bases
-    (with-decoding-disabled sel
-      (lambda ()
-        (put-conf-u32 sel reg #xffffffff)
-        (let* ((dc (get-conf-u32 sel reg))
-               (size (fx+ 1 (fxxor max (fxand mask dc)))))
-          ;; Restore the BAR
-          (put-conf-u32 sel reg data)
-          size))))
+    (put-conf-u32 sel reg #xffffffff)
+    (let* ((dc (get-conf-u32 sel reg))
+           (size (fx+ 1 (fxxor max (fxand mask dc)))))
+      ;; Restore the BAR
+      (put-conf-u32 sel reg data)
+      size))
   (define (pci-get-BARs sel)
     (let lp ((reg PCI-CFG-00-BASE-ADDRESS-REGISTER-0)
              (ret '()))
