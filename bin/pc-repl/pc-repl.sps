@@ -602,6 +602,7 @@
         (clreol)
         (gotoxy (fx+ cur prompt-width) (wherey)))
 
+      (update-screen+time)
       (match (perform-operation
               (choice-operation
                (wrap-operation (get-operation log-ch) (lambda (x) (cons 'log x)))
