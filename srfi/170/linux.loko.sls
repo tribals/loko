@@ -365,8 +365,9 @@ Known non-conformance and extensions:
        (make-message-condition "Failed to create the link")
        (make-irritants-condition (list oldname newname))
        ;; XXX: This error reporting could be improved
-       (filename-condition syswho errno oldname)
-       (filename-condition syswho errno newname)
+       (if (eqv? errno EEXIST)
+           (filename-condition syswho errno newname)
+           (filename-condition syswho errno oldname))
        (make-syscall-error syswho errno))))
   (let ((oldname-bv (filename->c-string 'create-hard-link oldname))
         (newname-bv (filename->c-string 'create-hard-link newname)))
