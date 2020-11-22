@@ -1,3 +1,45 @@
+# Version 0.7.0
+
+This version fixes bugs, improves performance and adds features.
+
+* A bootable hard drive image with the `bin/pc-repl` program is now
+  available.
+
+* New experimental TCP/IP stack. The `bin/pc-repl` program now has a
+  network REPL that listens to port 23. The TCP/IP stack is also
+  possible to use on Linux with `(loko drivers net tun)`.
+
+* Updated SRFI 170 to match the finalized version.
+
+* Fixed `flround` etc to not require SSE 4.1.
+
+* Fixed transcoding when a codepoint straddles buffers.
+
+* Added `pretty-print` to `(loko)`, based on code by Marc Feeley.
+
+* Fixed `time-it*` for CPUs that have a lower TSC resolution.
+
+* Fixed the condition reported when a program calls a non-procedure.
+
+* Improved speed of `symbol->string`, `string->symbol` and various
+  list procedures.
+
+* Fixed R6RS `assert` syntax so it returns the true value.
+
+* Fixed how R7RS `include` searches for files.
+
+* Various fixes to the `(pre-srfi processes)` library.
+
+* The RTC driver now has an external API.
+
+* The `bin/pc-repl` program now attempts to set a graphics mode using
+  VBE with the Video BIOS from the graphics card.
+
+* Fixed a missed interrupt in the rtl8139 driver. The driver now also
+  pads short frames before transmitting them.
+
+See git for a full list of changes.
+
 # Version 0.6.0
 
 Loko Scheme 0.6.0 introduces support for R7RS-small. The release
