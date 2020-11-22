@@ -285,6 +285,12 @@ Scheme implementations.
 Load and run the R6RS program @var{filename}.
 @end deffn
 
+@deffn Procedure pretty-print obj [port]
+Writes @var{obj} to @var{port} using a @code{write}-compatible
+notation. Extra spaces and newlines are inserted to make the output
+more readable to a human.
+@end deffn
+
 @c Local Variables:
 @c TeX-master: "loko.texi"
 @c End:
