@@ -64,7 +64,7 @@
                               space end more-fields ...)))))
 
 (define-syntax define-registers-aux
-  (syntax-rules (u8 u16 u32 endianness little big)
+  (syntax-rules (u8 u16 u32 u64 u128 endianness little big)
     ((_ name "field" space (offset ...) end type ref)
      (define (ref reg)
        (define-registers-aux name "ref" space type end reg
@@ -77,13 +77,37 @@
     ((_ name "size" u8) 1)
     ((_ name "size" u16) 2)
     ((_ name "size" u32) 4)
+    ((_ name "size" u64) 8)
+    ((_ name "size" u128) 16)
     ;; Read/write I/O space
     ((_ name "ref" "i/o" u8 end reg off) (get-i/o-u8 (fx+ reg off)))
     ((_ name "ref" "i/o" u16 end reg off) (get-i/o-u16 (fx+ reg off)))
     ((_ name "ref" "i/o" u32 end reg off) (get-i/o-u32 (fx+ reg off)))
+    ((_ name "ref" "i/o" u64 (endianness little) reg off)
+     (bitwise-ior
+      (get-i/o-u32 (fx+ reg off))
+      (bitwise-arithmetic-shift-left (get-i/o-u32 (fx+ reg (fx+ off 4))) 32)))
+    ((_ name "ref" "i/o" u128 (endianness little) reg off)
+     (bitwise-ior
+      (get-i/o-u32 (fx+ reg off))
+      (bitwise-arithmetic-shift-left (get-i/o-u32 (fx+ reg (fx+ off 4))) 32)
+      (bitwise-arithmetic-shift-left (get-i/o-u32 (fx+ reg (fx+ off 8))) 64)
+      (bitwise-arithmetic-shift-left (get-i/o-u32 (fx+ reg (fx+ off 12))) 96)))
+
     ((_ name "set" "i/o" u8 end reg off v) (put-i/o-u8 (fx+ reg off) v))
     ((_ name "set" "i/o" u16 end reg off v) (put-i/o-u16 (fx+ reg off) v))
     ((_ name "set" "i/o" u32 end reg off v) (put-i/o-u32 (fx+ reg off) v))
+    ((_ name "set" "i/o" u64 (endianness little) reg off v)
+     (let ((v^ v))
+       (put-i/o-u32 (fx+ reg off) (bitwise-bit-field v 0 32))
+       (put-i/o-u32 (fx+ reg (fx+ off 4)) (bitwise-bit-field v^ 32 64))))
+    ((_ name "set" "i/o" u128 (endianness little) reg off v)
+     (let ((v^ v))
+       (put-i/o-u32 (fx+ reg off) (bitwise-bit-field v 0 32))
+       (put-i/o-u32 (fx+ reg (fx+ off 4)) (bitwise-bit-field v^ 32 64))
+       (put-i/o-u32 (fx+ reg (fx+ off 8)) (bitwise-bit-field v^ 64 96))
+       (put-i/o-u32 (fx+ reg (fx+ off 12)) (bitwise-bit-field v^ 96 128))))
+
     ;; Read/write I/O or shared structures in memory space
     ((_ name "ref" "mem" u8 end reg off) (get-mem-u8 (fx+ reg off)))
     ((_ name "ref" "mem" u16 (endianness little) reg off) (get-mem-u16le (fx+ reg off)))
