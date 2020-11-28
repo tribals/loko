@@ -395,6 +395,42 @@
            (segment-buffer-set! seg buffer))
         (bytevector-u8-set! buffer i (netpkt-u8-ref pkt j))))))
 
+(define (segment-options->bytevector seg)
+  (if (netpkt? (segment-buffer seg))
+      (let ((len (segment-option-length seg))
+            (pkt (segment-buffer seg)))
+        (do ((bv (make-bytevector len))
+             (i 0 (fx+ i 1)))
+            ((fx=? i len) bv)
+          (bytevector-u8-set! bv i (netpkt-u8-ref pkt i))))
+      #vu8()))
+
+;; Parse the TCP options. Currently just returns the outgoing MSS (or #f).
+(define (segment-options/mss seg)
+  (let ((bv (segment-options->bytevector seg)))
+    (let lp ((i 0) (mss #f))
+      (if (fx=? i (bytevector-length bv))
+          mss
+          (let ((kind (unpack "C" bv i)))
+            (case kind
+              ((0) mss)
+              ((1) (lp (fx+ i 1) mss))
+              (else
+               (if (fx<? (fx- (bytevector-length bv) i) (format-size "C"))
+                   #f
+                   (let ((len (unpack "C" bv (fx+ i 1))))
+                     (display (list 'len len (fx- (bytevector-length bv) i)))
+                     (if (or (fx<? len 2) (fx>? len (fx- (bytevector-length bv) i)))
+                         #f
+                         (case kind
+                           ((2)
+                            (and (fx=? len 4)
+                                 (let ((MSS (unpack "!uS" bv (fx+ i 2))))
+                                   (and (fx>=? MSS 64)
+                                        (lp (fx+ i len) MSS)))))
+                           (else
+                            (lp (fx+ i len) mss)))))))))))))
+
 (define (segment-free! seg)
   (when (netpkt? (segment-buffer seg))
     (netpkt-free! (segment-buffer seg))
@@ -472,6 +508,9 @@
   (define perform perform-operation)
   (define choice choice-operation)
   (define wrap wrap-operation)
+
+  (define (make-SYN-options)
+    (pack "!CCS" 2 4 MSS-IN))
 
   (define netinfo #f)
 
@@ -553,7 +592,9 @@
     ;; The count is adjusted to only accept up to one segment of data,
     ;; and only up to the amount of data the remote is willing to
     ;; receive.
-    (let* ((count (fxmin count (send-space-available) MSS-OUT))
+    (let* ((count (fxmin count (send-space-available) MSS-OUT
+                         ;; TODO: Ask the Internet layer for help with the MSS
+                         DEFAULT-IPV6-MSS-IN))
            (buffer (make-bytevector count)))
       (log/debug "Accepting " count " bytes for tx: " (list count (send-space-available) MSS-OUT))
       (bytevector-copy! bv start buffer 0 count)
@@ -656,7 +697,8 @@
          ((segment-SYN? seg)
           (cond
             ((eq? active/passive 'passive)
-             (segment-detach seg)
+             (cond ((segment-options/mss seg) =>
+                    (lambda (MSS) (set! MSS-OUT MSS))))
              (match netinfo
                [#(src sport dst dport)
                 (let ((remote-addr (if (eq? remote-addr '*) src remote-addr))
@@ -684,6 +726,7 @@
                                           security/compartment options seg))
                        (LISTEN)]
                       ['timeout
+                       (segment-detach seg)
                        (LISTEN)])))]
                [x (log/error "Invalid netinfo: " x)])
              (LISTEN))
@@ -691,12 +734,17 @@
              (set! RCV.NXT (seq+ (segment-SEQ seg) 1))
              (set! IRS (segment-SEQ seg))
              (handle-ACK seg)
-             ;; FIXME: parse options to find MSS
-             ;; FIXME: queue handling of data and control
+             (cond ((segment-options/mss seg) =>
+                    (lambda (MSS) (set! MSS-OUT MSS))))
              (segment-free! seg)
-             ;; <SEQ=ISS><ACK=RCV.NXT><CTL=SYN,ACK>
-             (send/enqueue (make-segment ISS RCV.NXT 0 RCV.WND 0 precedence
-                                         (fxior TH_SYN TH_ACK) 0 #vu8() #f))
+             ;; FIXME: enqueue handling of data and control in this
+             ;; segment(?)
+             (let ((options (make-SYN-options)))
+               ;; <SEQ=ISS><ACK=RCV.NXT><CTL=SYN,ACK>
+               (send/enqueue (make-segment ISS RCV.NXT 0 RCV.WND 0 precedence
+                                           (fxior TH_SYN TH_ACK)
+                                           (bytevector-length options)
+                                           options #f)))
              (set! SND.UNA ISS)
              (set! SND.NXT (seq+ ISS 1))
              (SYN-RECEIVED))))
@@ -731,7 +779,8 @@
             (set! RCV.NXT (seq+ (segment-SEQ seg) 1))
             (set! IRS (segment-SEQ seg))
             (handle-ACK seg)
-            ;; FIXME: parse options to find MSS
+            (cond ((segment-options/mss seg) =>
+                   (lambda (MSS) (set! MSS-OUT MSS))))
             (segment-free! seg)
             (cond ((seq> SND.UNA ISS)
                    ;; <SEQ=SND.NXT><ACK=RCV.NXT><CTL=ACK>
@@ -749,9 +798,12 @@
                    (signal-cvar! (tcp-conn-established-cvar conn))
                    (ESTABLISHED))
                   (else
-                   ;; <SEQ=ISS><ACK=RCV.NXT><CTL=SYN,ACK>
-                   (send/enqueue (make-segment ISS RCV.NXT 0 RCV.WND 0 precedence
-                                               (fxior TH_SYN TH_ACK) 0 #vu8() #f))
+                   (let ((options (make-SYN-options)))
+                     ;; <SEQ=ISS><ACK=RCV.NXT><CTL=SYN,ACK>
+                     (send/enqueue (make-segment ISS RCV.NXT 0 RCV.WND 0 precedence
+                                                 (fxior TH_SYN TH_ACK)
+                                                 (bytevector-length options)
+                                                 options #f)))
                    (SYN-RECEIVED))))
            (else
             (segment-free! seg)
@@ -778,13 +830,6 @@
 
   (define (active)
     (let lp ((timeout 0.1))
-      #;
-      (log/debug (list 'state state
-                       'SND.UNA SND.UNA
-                       'SND.WND SND.WND
-                       'SND.WL1 SND.WL1
-                       'SND.WL2 SND.WL2
-                       'avail (send-space-available)))
       (match (perform (choice (wrap (get-operation packet-rx-ch)
                                     (lambda (x) (cons 'net-rx (parse-packet x))))
                               (if (not (fxpositive? (send-space-available)))
@@ -988,11 +1033,11 @@
                         remote-addr remote-port local-addr local-port)
             (LISTEN))
            (else
-            (let* ((mss-option (pack "!CCS" 2 4 MSS-IN))
+            (let* ((options (make-SYN-options))
                    ;; <SEQ=ISS><CTL=SYN>
                    (initial-syn (make-segment ISS 0 0 SND.WND 0 precedence TH_SYN
-                                              (bytevector-length mss-option)
-                                              mss-option #f)))
+                                              (bytevector-length options)
+                                              options #f)))
               ;; Instruct the lower layer to send matching packets our way
               (listen-tcp (tcp-ether (tcp-conn-tcp conn)) packet-rx-ch
                           remote-addr remote-port local-addr local-port)
