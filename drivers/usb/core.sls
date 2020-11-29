@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2020 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
@@ -467,19 +467,22 @@
 ;;;
 
 (define (usb-fetch-descriptors dev)
-  (let ((desc (usb-get-device-descriptor dev))
-        (strdesc (get-string-descriptor dev 0 0)))
-
-    ;; Fetch string descriptors
-    (let ((strings
-           (map
-            (lambda (langid)
-              (let ((manufacturer  (get-string-descriptor* dev langid (devdesc-iManufacturer desc)))
-                    (product       (get-string-descriptor* dev langid (devdesc-iProduct desc)))
-                    (serial-number (get-string-descriptor* dev langid (devdesc-iSerialNumber desc))))
-                (list langid manufacturer product serial-number)))
-            (string-language-descriptor->list strdesc))))
-      (usb-device-$device-strings-set! dev strings))
+  (let ((desc (usb-get-device-descriptor dev)))
+    (cond
+      ((get-string-descriptor dev 0 0) =>
+       (lambda (strdesc)
+         ;; Fetch string descriptors
+         (let ((strings
+                (map
+                 (lambda (langid)
+                   (let ((manufacturer  (get-string-descriptor* dev langid (devdesc-iManufacturer desc)))
+                         (product       (get-string-descriptor* dev langid (devdesc-iProduct desc)))
+                         (serial-number (get-string-descriptor* dev langid (devdesc-iSerialNumber desc))))
+                     (list langid manufacturer product serial-number)))
+                 (string-language-descriptor->list strdesc))))
+           (usb-device-$device-strings-set! dev strings))))
+      (else
+       (usb-device-$device-strings-set! dev '((1033 "(Unknown manufacturer)" "(Unknown product)" #f)))))
 
     ;; Fetch configuration descriptors
     (do ((conf 0 (fx+ conf 1))
