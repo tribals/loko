@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2020 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
@@ -62,6 +62,7 @@
       [(PORT_RESET) PORT_RESET]
       [(PORT_SUSPEND) PORT_SUSPEND]
       [(PORT_ENABLE) PORT_ENABLE]
+      [(PORT_POWER) PORT_POWER]
       [(C_PORT_ENABLE) C_PORT_ENABLE]
       [(C_PORT_CONNECTION) C_PORT_CONNECTION]
       [(C_PORT_RESET) C_PORT_RESET]
@@ -249,6 +250,11 @@
                                (spawn-fiber (lambda ()
                                               (driver·usb·hub dev new-hub)))
                                (fetch-hub-descriptor new-hub)
+                               ;; Enable power to the ports
+                               (let ((hubdesc (usb-hub-descriptor new-hub)))
+                                 (do ((i 0 (fx+ i 1)))
+                                     ((fx>? i (hubdesc-bNbrPorts hubdesc)))
+                                   (hub-set-port-feature new-hub port 'PORT_POWER)))
                                (set! hubs (cons new-hub hubs))))
 
                            ;; Send a notification that there's a new
