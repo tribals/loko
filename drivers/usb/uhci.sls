@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2020 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
@@ -34,67 +34,43 @@ reclamation.
     (rnrs (6))
     (loko match)
     (loko system fibers)
+    (loko system logging)
     (loko system unsafe)
     (only (loko system $host) dma-allocate dma-free
           enable-irq acknowledge-irq wait-irq-operation)
     (loko drivers pci)
+    (loko drivers utils)
     (loko drivers usb core)
     (loko drivers usb hub)
     (struct pack))
 
-(define (driver·uhci reg-type^ reg-base reg-size irq controller)
-  (define reg-type 'i/o)
-  (define _dummy (assert (eq? reg-type^ reg-type)))
-  (define (log/error . x)
-    (for-each display x) (newline))
-  (define log/debug (lambda _ #f))
+(define (log/x severity x*)
+  (send-log severity
+            (call-with-string-output-port
+              (lambda (p)
+                (for-each (lambda (x) (display x p)) x*)))
+            'SUBSYSTEM 'usb-uhci))
 
-;;; Access to the device registers (independent of i/o vs mem)
+(define (log/debug . x*)
+  '(log/x DEBUG x*))
 
-  (define (reg-u8-ref offset)
-    (assert (fx<? -1 offset reg-size))
-    (case reg-type
-      ((i/o) (get-i/o-u8 (fx+ reg-base offset)))
-      ((mem) (get-mem-u8 (fx+ reg-base offset)))
-      (else (assert #f))))
+(define (log/error . x*)
+  (log/x ERROR x*))
 
-  (define (reg-u16-ref offset)
-    (assert (fx<? -1 offset (fx+ reg-size 1)))
-    (case reg-type
-      ((i/o) (get-i/o-u16 (fx+ reg-base offset)))
-      ((mem) (get-mem-u16 (fx+ reg-base offset)))
-      (else (assert #f))))
+(define (driver·uhci regs regs-size irq controller)
+  (define-i/o uhci-regs (endianness little)
+    (u16 USBCMD-ref USBCMD-set!)
+    (u16 USBSTS-ref USBSTS-set!)
+    (u16 USBINTR-ref USBINTR-set!)
+    (u16 FRNUM-ref FRNUM-set!)
+    (u32 FRBASEADDR-ref FRBASEADDR-set!)
+    (u8 SOFMOD-ref SOFMOD-set!))
 
-  (define (reg-u32-ref offset)
-    (assert (fx<? -1 offset (fx+ reg-size 3)))
-    (case reg-type
-      ((i/o) (get-i/o-u32 (fx+ reg-base offset)))
-      ((mem) (get-mem-u32 (fx+ reg-base offset)))
-      (else (error 'reg-u32-ref "Unsupported register type" offset))))
+  (define (PortSCn-ref regs n)
+    (get-i/o-u16 (fx+ (fx+ regs #x10) (fx* n 2))))
 
-  (define (reg-u8-set! offset v)
-    (assert (fx<? -1 offset (fx+ reg-size 1)))
-    (assert (fx<? -1 v (expt 2 8)))
-    (case reg-type
-      ((i/o) (put-i/o-u8 (fx+ reg-base offset) v))
-      ((mem) (put-mem-u8 (fx+ reg-base offset) v))
-      (else (assert #f))))
-
-  (define (reg-u16-set! offset v)
-    (assert (fx<? -1 offset (fx+ reg-size 1)))
-    (assert (fx<? -1 v (expt 2 16)))
-    (case reg-type
-      ((i/o) (put-i/o-u16 (fx+ reg-base offset) v))
-      ((mem) (put-mem-u16 (fx+ reg-base offset) v))
-      (else (assert #f))))
-
-  (define (reg-u32-set! offset v)
-    (assert (fx<? -1 offset (fx+ reg-size 1)))
-    (assert (fx<? -1 v (expt 2 32)))
-    (case reg-type
-      ((i/o) (put-i/o-u32 (fx+ reg-base offset) v))
-      ((mem) (put-mem-u32 (fx+ reg-base offset) v))
-      (else (assert #f))))
+  (define (PortSCn-set! regs n v)
+    (put-i/o-u16 (fx+ (fx+ regs #x10) (fx* n 2)) v))
 
   (define (reg-flush-writes)
     ;; So... should read something. Only on some busses/archs, where
@@ -118,9 +94,6 @@ reclamation.
 ;;; Register definitions
 
   ;; Command register
-
-  (define (USBCMD-ref) (reg-u16-ref #x00))
-  (define (USBCMD-set! v) (reg-u16-set! #x00 v))
   (define CMD-MAXP     #b10000000)      ;Max Packet, 64/32 bytes
   (define CMD-CF       #b01000000)      ;Tell BIOS to go away
   (define CMD-SWDBG    #b00100000)      ;Software Debug
@@ -131,9 +104,6 @@ reclamation.
   (define CMD-RS       #b00000001)      ;Run/Stop
 
   ;; Status register
-
-  (define (USBSTS-ref) (reg-u16-ref #x02))
-  (define (USBSTS-set! v) (reg-u16-set! #x02 v))
   (define STS-HCHalted #b100000)        ;Host Controller halted
   (define STS-HCPError #b010000)        ;Host Controller Process Error
   (define STS-HSError  #b001000)        ;Host System Error
@@ -141,39 +111,22 @@ reclamation.
   (define STS-USBError #b000010)        ;USB Error Interrupt
   (define STS-USBINT   #b000001)        ;USB Interrupt
   (define STS-all-bits #b111111)
-  (define (USBSTS-clear!)               ;clear all status bits
-    (USBSTS-set! STS-all-bits))
+  (define (USBSTS-clear! regs)          ;clear all status bits
+    (USBSTS-set! regs STS-all-bits))
 
   ;; Interrupt enable register
-
-  (define (USBINTR-ref) (reg-u16-ref #x04))
-  (define (USBINTR-set! v) (reg-u16-set! #x04 v))
   (define INTR-Short       #b1000) ;Short Packet Interrupt Enable
   (define INTR-IOC         #b0100) ;Interrupt On Complete (IOC) Enable
   (define INTR-Resume      #b0010) ;Resume Interrupt Enable
   (define INTR-Timeout/CRC #b0001) ;Timeout/CRC Interrupt Enable
 
   ;; Frame number register
-
-  (define (FRNUM-ref) (reg-u16-ref #x06))
-  (define (FRNUM-set! v) (reg-u16-set! #x06 v))
   (define FRNUM-MAX 1024)
 
-  ;; Frame list base address register
-
-  (define (FRBASEADD-ref) (reg-u32-ref #x08))
-  (define (FRBASEADD-set! v) (reg-u32-set! #x08 v))
-
   ;; Start of frame (SOF) modify register
-
-  (define (SOFMOD-ref) (reg-u8-ref #x0C))
-  (define (SOFMOD-set! v) (reg-u8-set! #x0C v))
   (define SOF-base 11936)               ;timing
 
   ;; Port status and control register
-
-  (define (PortSCn-ref n) (reg-u16-ref (fx+ #x10 (fx* n 2))))
-  (define (PortSCn-set! n v) (reg-u16-set! (fx+ #x10 (fx* n 2)) v))
   (define PortSC-Suspend        #b1000000000000) ;Port suspend
   (define PortSC-Reset          #b0001000000000) ;Port reset
   (define PortSC-Low-Speed      #b0000100000000) ;Low speed device attached
@@ -342,9 +295,8 @@ reclamation.
 
 ;;; Driver state
 
-  (define %devices (make-vector 256 #f))
   ;; %num-ports
-  (define %original-SOF (SOFMOD-ref))   ;SOF determined by BIOS (1ms timing)
+  (define %original-SOF (SOFMOD-ref regs)) ;SOF determined by BIOS (1ms timing)
   (define %&frame-list #f)              ;address of the frame list
   (define %&queues #f)                  ;vector of skeleton queue heads
 
@@ -354,20 +306,13 @@ reclamation.
 
 ;;; Driver
 
-  ;; The address that will be assigned to the next device that shows up
-  (define (next-free-address)
-    (let lp ((i 1))
-      (cond ((fx=? i (vector-length %devices)) #f)
-            ((eqv? #f (vector-ref %devices i)) i)
-            (else (lp (fx+ i 1))))))
-
   (define (millisleep ms)
     (sleep (/ ms 1000)))
 
   ;; FIXME: Make this and the callers asynchronous
   (define (await-transfer-descriptor &td timeout)
     (let lp ((waited 1))
-      (millisleep 1)                    ;XXX: might not be working
+      (millisleep 1)
       (cond ((TD-status-active? &td)
              (if (fx>=? waited timeout)
                  'timeout
@@ -378,50 +323,50 @@ reclamation.
 
   ;; Reset the controller and attached devices
   (define (global-reset)
-    (USBCMD-set! CMD-GRESET)
+    (USBCMD-set! regs CMD-GRESET)
     (millisleep 11)
-    (USBCMD-set! 0))
+    (USBCMD-set! regs 0))
 
   ;; True if a UHCI controller is detected.
   (define (detect-controller)
     (do ((i 0 (fx+ i 1)))
         ((fx=? i 5))
       (global-reset))
-    (and (fxzero? (USBCMD-ref))
-         (fx=? (USBSTS-ref) STS-HCHalted)
+    (and (fxzero? (USBCMD-ref regs))
+         (fx=? (USBSTS-ref regs) STS-HCHalted)
          (begin
-           (USBSTS-clear!)
-           (and (fx=? (SOFMOD-ref) #x40) ;default SOFMOD
+           (USBSTS-clear! regs)
+           (and (fx=? (SOFMOD-ref regs) #x40) ;default SOFMOD
                 (begin
                   ;; See if the controller resets bit 1.
-                  (USBCMD-set! CMD-HCRESET)
+                  (USBCMD-set! regs CMD-HCRESET)
                   (millisleep 50)
-                  (fxzero? (fxand (USBCMD-ref) CMD-HCRESET)))))))
+                  (fxzero? (fxand (USBCMD-ref regs) CMD-HCRESET)))))))
 
   (define (count-ports)
     ;; Check if a port is present by testing bit 7, which always is 1
-    (do ((maxports (fxdiv (fx- reg-size 16) 2))
+    (do ((maxports (fxdiv (fx- regs-size 16) 2))
          (i 0 (fx+ i 1)))
         ((or (fx=? i maxports)
-             (fxzero? (fxand PortSC-Reserved-1 (PortSCn-ref i))))
+             (fxzero? (fxand PortSC-Reserved-1 (PortSCn-ref regs i))))
          i)))
 
   (define (init-controller)
     (log/debug "Starting UHCI controller...")
-    (USBINTR-set! (fxior INTR-Short INTR-IOC INTR-Resume INTR-Timeout/CRC))
-    (FRNUM-set! #x0000)
+    (USBINTR-set! regs (fxior INTR-Short INTR-IOC INTR-Resume INTR-Timeout/CRC))
+    (FRNUM-set! regs #x0000)
     (%allocate-frame-list!)             ;set %&frame-list and %&queues
-    (FRBASEADD-set! %&frame-list)
-    (SOFMOD-set! %original-SOF)
-    (USBSTS-clear!)
-    (USBCMD-set! (fxior CMD-CF CMD-RS))
+    (FRBASEADDR-set! regs %&frame-list)
+    (SOFMOD-set! regs %original-SOF)
+    (USBSTS-clear! regs)
+    (USBCMD-set! regs (fxior CMD-CF CMD-RS))
     (reg-flush-writes))
 
   (define (uninit-controller)
     (log/debug "Stopping UHCI controller...")
     (global-reset)
     (millisleep 50)
-    (SOFMOD-set! %original-SOF))
+    (SOFMOD-set! regs %original-SOF))
 
   ;; Indices into the %&queues vector
   (define idx-Q1 0)
@@ -446,18 +391,18 @@ reclamation.
     ;; TODO: check that the order and use of the queues actually makes sense.
     ;; Allocate addresses for the queue heads pointed to from the
     ;; frame list.
-    (let ((Q1 (fx+ &queues (* 16 0))) ;every 1ms
-          (Q2 (fx+ &queues (* 16 1))) ;every 2ms
-          (Q4 (fx+ &queues (* 16 2))) ;etc
-          (Q8 (fx+ &queues (* 16 3)))
-          (Q16 (fx+ &queues (* 16 4)))
-          (Q32 (fx+ &queues (* 16 5)))
-          (Q64 (fx+ &queues (* 16 6)))
-          (Q128 (fx+ &queues (* 16 7))) ;every 128ms
+    (let ((Q1 (fx+ &queues (* 16 idx-Q1))) ;every 1ms
+          (Q2 (fx+ &queues (* 16 idx-Q2))) ;every 2ms
+          (Q4 (fx+ &queues (* 16 idx-Q4))) ;etc
+          (Q8 (fx+ &queues (* 16 idx-Q8)))
+          (Q16 (fx+ &queues (* 16 idx-Q16)))
+          (Q32 (fx+ &queues (* 16 idx-Q32)))
+          (Q64 (fx+ &queues (* 16 idx-Q64)))
+          (Q128 (fx+ &queues (* 16 idx-Q128))) ;every 128ms
           ;; Control, bulk and isochronous
-          (QISO (fx+ &queues (* 16 8)))
-          (QLS (fx+ &queues (* 16 9)))
-          (QFS (fx+ &queues (* 16 10))))
+          (QISO (fx+ &queues (* 16 idx-QISO)))
+          (QLS (fx+ &queues (* 16 idx-QLS)))
+          (QFS (fx+ &queues (* 16 idx-QFS))))
       (set! %&frame-list &frame)
       (set! %&queues (vector Q1 Q2 Q4 Q8 Q16 Q32 Q64 Q128 QISO QLS QFS))
 
@@ -500,29 +445,29 @@ reclamation.
 
   (define (reset-and-enable-port port)
     (log/debug "Resetting port " port)
-    (PortSCn-set! port PortSC-Reset)
+    (PortSCn-set! regs port PortSC-Reset)
     (reg-flush-writes)
     (millisleep 50)
-    (PortSCn-set! port 0)
+    (PortSCn-set! regs port 0)
     (reg-flush-writes)
     (let lp ((i 0))
       (millisleep 10)
-      (let ((x (PortSCn-ref port)))
+      (let ((x (PortSCn-ref regs port)))
         (cond
           ((eqv? i 10)
-           (log/error "Timed out trying to enable the port")
+           (log/error "Timed out trying to enable port " port)
            #f)
           ((eqv? 0 (fxand x PortSC-Connect))
-           (log/debug "Nothing attached")
+           (log/debug "Nothing attached to port " port)
            #f)
           ((not (eqv? 0 (fxand x (fxior PortSC-Connect-Change PortSC-Enable-Change))))
-           (PortSCn-set! port (fxior PortSC-Connect-Change PortSC-Enable-Change))
+           (PortSCn-set! regs port (fxior PortSC-Connect-Change PortSC-Enable-Change))
            (lp (fx+ i 1)))
           ((not (eqv? 0 (fxand x PortSC-Enable)))
            (log/debug "Port " port " enabled!")
            #t)
           (else
-           (PortSCn-set! port PortSC-Enable)
+           (PortSCn-set! regs port PortSC-Enable)
            (lp (fx+ i 1)))))))
 
   ;; Perform a control transfer and read back a response from the
@@ -541,7 +486,7 @@ reclamation.
              (&data-in (fx+ &probe-mem 2048)))  ;IN data
         (assert (fx<? (bytevector-length devreq) 1024))
         (assert (fx<? total-length 2048)) ;1280 is max anyway
-        (log/debug "-> " devreq)
+        (log/debug "Devreq/response -> " devreq)
         (copy-bytevector-to-memory devreq &data-setup)
         (TD-link-td!     &td0 &td1)
         (TD-set-control! &td0 low-speed? #f #f)
@@ -574,11 +519,11 @@ reclamation.
               ((ok)
                ;; TODO: a better API will take the bytevector as an argument
                (let ((resp (copy-memory-to-bytevector &data-in (make-bytevector total-length))))
-                 (log/debug "<- " resp)
+                 (log/debug "Devreq/response <- " resp)
                  (values 'ok resp)))
               (else
-               (log/debug "TD0: " (TD->list &td0))
-               (log/debug "Last TD: " (TD->list &last-td))
+               (log/debug "Error in control transfer with data. td0=" (TD->list &td0)
+                          " last-td=" (TD->list &last-td))
                (values status #f))))))))
 
   (define (perform-devreq/nodata dev endpoint req timeout)
@@ -587,17 +532,17 @@ reclamation.
       (let* ((&td0 &probe-mem)
              (&td1 (fx+ &td0 TD-size))
              (&data-setup (fx+ &td1 TD-size)))
-        (log/debug "-> " req)
+        (log/debug "Devreq/nodata -> " req)
         (copy-bytevector-to-memory req &data-setup)
         ;; Set the configuration
         (TD-link-td!     &td0 &td1)
         (TD-set-control! &td0 low-speed? #f #f)
-        (TD-set-token!   &td0 (bytevector-length req) DATA0 EndPt0 address PID-SETUP)
+        (TD-set-token!   &td0 (bytevector-length req) DATA0 endpoint address PID-SETUP)
         (TD-set-address! &td0 &data-setup)
         ;; Read back the status
         (TD-link-terminate! &td1)
         (TD-set-control!    &td1 low-speed? #f #f)
-        (TD-set-token!      &td1 Length0 DATA1 EndPt0 address PID-IN)
+        (TD-set-token!      &td1 Length0 DATA1 endpoint address PID-IN)
         (TD-set-address!    &td1 0)       ;unused
         ;; Wait for the transfer to complete
         (schedule-insert-td (if low-speed? idx-QLS idx-QFS) &td0)
@@ -606,9 +551,8 @@ reclamation.
             ((ok)
              (values 'ok #vu8()))
             (else
-             (log/debug "Control transfer error")
-             (log/debug "TD0: " (TD->list &td0))
-             (log/debug "TD1: " (TD->list &td1))
+             (log/debug "Error in control transfer without data. td0="
+                        (TD->list &td0) " td1=" (TD->list &td1))
              (values status #f)))))))
 
   ;; TODO: perform-devreq/output
@@ -627,7 +571,7 @@ reclamation.
              (&data0 (fx+ &probe-mem 2048)))
         (assert (fx<? (bytevector-length data) 2048))
         (when (endpoint:host->device? endpoint)
-          (log/debug "-> (" endpoint ") " data)
+          (log/debug "Perform bulk -> (" endpoint ") " data)
           (copy-bytevector-to-memory data &data0))
         (do ((index 0 (fx+ index bytes/req))
              (&td &td0 (fx+ &td TD-size))
@@ -669,7 +613,7 @@ reclamation.
              (&td1 (fx+ &td0 TD-size))
              (&data-setup (fx+ &td1 TD-size)))
         (let ((bv (make-devreq-set-address new-address)))
-          (log/debug "-> " bv)
+          (log/debug "Set address -> " bv)
           (copy-bytevector-to-memory bv &data-setup)
           ;; Set the address
           (TD-link-td!     &td0 &td1)
@@ -701,7 +645,7 @@ reclamation.
              (&td1 (fx+ &td0 TD-size))
              (&data-setup (fx+ &td1 TD-size)))
         (let ((bv (make-devreq-set-configuration address)))
-          (log/debug "-> " bv)
+          (log/debug "Set config -> " bv)
           (copy-bytevector-to-memory bv &data-setup)
           ;; Set the configuration
           (TD-link-td!     &td0 &td1)
@@ -728,8 +672,7 @@ reclamation.
   (define %num-ports
     (begin
       (unless (detect-controller)
-        (error 'uhci-driver "The UHCI controller did not do its dance"
-               reg-type reg-base reg-size))
+        (error 'uhci-driver "The UHCI controller did not do its dance" regs))
       (init-controller)
       (count-ports)))
 
@@ -797,7 +740,7 @@ reclamation.
        (if (not (fx<=? 1 port %num-ports))
            (put-message ch (cons 'fail 'bad-port))
            (let* ((port (fx- port 1))
-                  (x (PortSCn-ref port)))
+                  (x (PortSCn-ref regs port)))
              (let ((wPortStatus (PortSCn->wPortStatus x))
                    (wChangeStatus (PortSCn->wChangeStatus x)))
                (put-message ch (cons 'ok (pack "<SS" wPortStatus wChangeStatus))))))]
@@ -807,7 +750,7 @@ reclamation.
        (if (not (fx<=? 1 port %num-ports))
            (put-message ch (cons 'fail 'bad-port))
            (let* ((port (fx- port 1))
-                  (x (PortSCn-ref port))
+                  (x (PortSCn-ref regs port))
                   (ok (case feature
                         [(PORT_RESET)
                          ;; TODO: keep track of "reset change" and do
@@ -816,7 +759,7 @@ reclamation.
                          (reset-and-enable-port port)
                          #t]
                         [(PORT_SUSPEND)
-                         (PortSCn-set! port (fxior PortSC-Suspend (fxand x (fxnot PortSC-R/WC-mask))))
+                         (PortSCn-set! regs port (fxior PortSC-Suspend (fxand x (fxnot PortSC-R/WC-mask))))
                          (reg-flush-writes)
                          #t]
                         [else #f])))
@@ -825,24 +768,24 @@ reclamation.
        (if (not (fx<=? 1 port %num-ports))
            (put-message ch (cons 'fail 'bad-port))
            (let* ((port (fx- port 1))
-                  (x (PortSCn-ref port))
+                  (x (PortSCn-ref regs port))
                   (ok (case feature
                         [(C_PORT_RESET)
                          ;; FIXME: See PORT_RESET above
                          #t]
                        [(PORT_SUSPEND)
-                        (PortSCn-set! port (fxand x (fxnot (fxior PortSC-Suspend PortSC-R/WC-mask))))
+                        (PortSCn-set! regs port (fxand x (fxnot (fxior PortSC-Suspend PortSC-R/WC-mask))))
                         #t]
                        [(PORT_ENABLE)
-                        (PortSCn-set! port (fxand x (fxnot (fxior PortSC-Enable PortSC-R/WC-mask))))
+                        (PortSCn-set! regs port (fxand x (fxnot (fxior PortSC-Enable PortSC-R/WC-mask))))
                         #t]
                        [(C_PORT_CONNECTION)
-                        (PortSCn-set! port (fxior PortSC-Connect-Change
-                                                  (fxand x (fxnot PortSC-R/WC-mask))))
+                        (PortSCn-set! regs port (fxior PortSC-Connect-Change
+                                                       (fxand x (fxnot PortSC-R/WC-mask))))
                         #t]
                        [(C_PORT_ENABLE)
-                        (PortSCn-set! port (fxior PortSC-Enable-Change
-                                                  (fxand x (fxnot PortSC-R/WC-mask))))
+                        (PortSCn-set! regs port (fxior PortSC-Enable-Change
+                                                       (fxand x (fxnot PortSC-R/WC-mask))))
                         #t]
                        [else #f])))
              (reg-flush-writes)
@@ -858,7 +801,7 @@ reclamation.
         (if (fx=? port %num-ports)
             change-report
             (lp (fx+ port 1)
-                (if (fxzero? (fxand (PortSCn-ref port) PortSC-Connect-Change))
+                (if (fxzero? (fxand (PortSCn-ref regs port) PortSC-Connect-Change))
                     change-report
                     (fxior change-report (fxarithmetic-shift-left 1 (fx+ port 1))))))))
 
@@ -885,7 +828,7 @@ reclamation.
          ;; Someone received our notification
          (loop sleep-op #f)]
         [('req ch . req)
-         (log/debug "root hub req: " req)
+         (log/debug "Hub req: " req)
          (handle-hub-request ch req)
          (loop sleep-op notify-op)]
         ['shutdown #f])))
@@ -911,7 +854,7 @@ reclamation.
       [('set-address ch dev address)
        (put-message ch (if (set-address dev address) (cons 'ok address) '(fail . #f)))]
       [(req-type ch . _)
-       (log/debug "unknown request: " req-type)
+       (log/error "Unknown HCI request: " req-type)
        (put-message ch (cons 'fail 'unknown-req))]))
 
   (define root-hub (usb-controller-root-hub controller))
@@ -924,9 +867,7 @@ reclamation.
 
   (guard (exn
           (else
-           (display "UHCI crashed\n" (current-error-port))
-           (write exn (current-error-port))
-           (newline)
+           (log/debug "UHCI driver crashed: " exn)
            (cleanup)
            (raise exn)))
     (spawn-fiber root-hub-task)
@@ -935,16 +876,15 @@ reclamation.
     (let loop ()
       (let ((x (perform-operation
                 (choice-operation
+                 ;; (wrap-operation TIMEOUT (lambda _ '(stop)))
                  (wrap-operation (get-operation request-ch)
-                                 (lambda (req) (cons 'req req)))
-                 #;
-                 (wrap-operation TIMEOUT (lambda _ '(stop)))))))
+                                 (lambda (req) (cons 'req req)))))))
         (case (car x)
           ((req)
            (handle-hci-request (cdr x))
            (loop)))))
     (signal-cvar! shutdown-cvar)
-    (display "UHCI exited\n" (current-error-port))
+    (log/debug "UHCI driver stopped")
     (cleanup)))
 
 ;; Check that this is a device the driver supports
@@ -956,12 +896,18 @@ reclamation.
 ;; Main procedure for UHCI devices connected by PCI
 (define (driver·pci·uhci dev controller)
   (let ((bar (vector-ref (pcidev-BARs dev) 4)))
+    (assert (pcibar-i/o? bar))
+    ;; Enable I/O (BAR0), bus mastering and unmask interrupts. Disable
+    ;; the memory mapped registers.
+    (pci-put-u8 dev PCI-CFG-COMMAND
+                (fxand (fxior (fxior PCI-CMD-I/O-SPACE
+                                     PCI-CMD-BUS-MASTER)
+                              (pci-get-u8 dev PCI-CFG-COMMAND))
+                       (fxnot (fxior PCI-CMD-INTERRUPT-DISABLE
+                                     PCI-CMD-MEM-SPACE))))
     ;; Disable keyboard and mouse legacy support
-    (pci-put-u16 dev #xC0 #x0000)
-    (driver·uhci (if (pcibar-i/o? bar) 'i/o 'mem)
-                 (pcibar-base bar)
+    (pci-put-u16 dev #xC0 #x8f00)
+    (driver·uhci (pcibar-base bar)
                  (pcibar-size bar)
                  (pcidev-irq dev)
-                 controller)))
-
-)
+                 controller))))

@@ -14,8 +14,20 @@
     (rnrs (6))
     (struct pack)
     (loko match)
+    (loko system logging)
     (loko system fibers)
     (loko drivers usb core))
+
+(define (log/x severity x*)
+  (send-log severity
+            (call-with-string-output-port
+              (lambda (p)
+                (for-each (lambda (x) (display x p)) x*)))
+            'SUBSYSTEM 'usb-hub))
+
+(define (log/debug . x*) '(log/x DEBUG x*))
+(define (log/error . x*) (log/x ERROR x*))
+(define (log/info . x*) (log/x INFO x*))
 
 ;;; USB hub class (external hubs)
 
@@ -69,8 +81,7 @@
       [else #f]))
 
   (define (handle-hub-request ch req)
-    ;; (write req)
-    ;; (newline)
+    (log/debug "Hub request: " req)
     (match req
       ;; [('ClearHubFeature port) #f]
       ;; [('ClearPortFeature port) #f]
@@ -121,10 +132,6 @@
 
 (define (usb-enumerator controller shutdown-cvar)
   (define root-hub (usb-controller-root-hub controller))
-  (define (log/error . x)
-    (for-each display x) (newline))
-  (define (log/debug . x)
-    (for-each display x) (newline))
   (define (fetch-hub-descriptor hub)
     (let ((ch (make-channel)))
       (put-message (usb-hub-request-channel hub)
@@ -177,14 +184,14 @@
     (define C_PORT_OVER_CURRENT 3)
     (define C_PORT_RESET        4)
 
-    ;; (log/debug "Resetting port " port)
+    (log/debug "Resetting port " port)
     (hub-set-port-feature hub port 'PORT_RESET) ;initiate a reset
-    ;; (log/debug "Waiting for reset")
+    (log/debug "Waiting for reset")
     (let lp ((i 0))
       (sleep (/ 10 1000))
       (let-values ([(wPortStatus wPortChange) (hub-get-port-status hub port)])
-        ;; (log/debug "port status: " port " = #b" (number->string wPortStatus 2)
-        ;;            " " (number->string wPortChange 2))
+        (log/debug "Port status: " port " = #b" (number->string wPortStatus 2)
+                   " " (number->string wPortChange 2))
         (cond ((and (fxbit-set? wPortChange C_PORT_RESET)
                     (fxbit-set? wPortStatus PORT_ENABLE)))
               ((eqv? i 10)
@@ -221,6 +228,7 @@
   ;; BIG TODO: Use interrupt descriptors instead of polling
 
   (fetch-hub-descriptor root-hub)
+
   (let loop ()
     (case (perform-operation
            (choice-operation
@@ -234,9 +242,8 @@
                 (port 1 (fx+ port 1)))
                ((fx>? port num-ports))
              (let-values ([(wPortStatus wPortChange) (hub-get-port-status hub port)])
-               #;
-               (log/debug "port status: " port " = #b" (number->string wPortStatus 2)
-                          " " (number->string wPortChange 2))
+               (log/debug "Port " port "/" num-ports " status=#b" (number->string wPortStatus 2)
+                          " change=#b" (number->string wPortChange 2))
                (when (fxbit-set? wPortChange 0)
                  (cond
                    ((fxbit-set? wPortStatus 0)
@@ -245,7 +252,9 @@
                         ((reset-and-create-device hub port low-speed?) =>
                          (lambda (dev)
                            (usb-fetch-descriptors dev)
+                           (log/info "New USB device: " dev)
                            (when (probe·usb·hub? dev)
+                             (log/debug "Found a USB hub")
                              (let ((new-hub (make-usb-hub)))
                                (spawn-fiber (lambda ()
                                               (driver·usb·hub dev new-hub)))

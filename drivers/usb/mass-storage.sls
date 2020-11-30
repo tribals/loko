@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2020 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
@@ -16,10 +16,19 @@
     (rnrs (6))
     (struct pack)
     (loko system fibers)
+    (loko system logging)
     (loko drivers storage)
     (loko drivers usb core))
 
-(define (print . x) (for-each display x) (newline))
+(define (log/x severity x*)
+  (send-log severity
+            (call-with-string-output-port
+              (lambda (p)
+                (for-each (lambda (x) (display x p)) x*)))
+            'SUBSYSTEM 'usb-msc))
+
+(define (log/debug . x*)
+  (log/x DEBUG x*))
 
 (define (intdesc? desc)
   (eqv? (desc-bDescriptorType desc) desctype-INTERFACE))
@@ -72,7 +81,7 @@
              #x80 LUN (format-size "!uCxxSx"))
       ;; command block
       (pack! "!uCxxSx" data 15 SCSI-INQUIRE (bytevector-length resp))
-      ;; (print "CBW: " data)
+      ;; (log/debug "CBW: " data)
       ;; TODO: Check amount transferred, check for errors
       (usb-bulk-transfer dev ep-out data timeout)
       (usb-bulk-transfer dev ep-in resp timeout)
@@ -93,7 +102,7 @@
       (pack! "<LLLCCC" data 0 CBW-SIGNATURE %tag (bytevector-length resp)
              #x80 LUN (format-size "!uCCLxxCC"))
       (pack! "!uCCLxxCC" data 15 SCSI-READ-CAPACITY-10 0 0 0 0)
-      ;; (print "CBW: " data)
+      ;; (log/debug "CBW: " data)
       ;; TODO: Check amount transferred, check for errors
       (usb-bulk-transfer dev ep-out data timeout)
       (usb-bulk-transfer dev ep-in resp timeout)
@@ -109,7 +118,7 @@
       resp))
 
   (define (scsi-READ_10 LUN LBA #;bytevector #;start blocks block-length)
-    ;; (print (list 'LUN LUN 'LBA LBA 'blocks blocks))
+    ;; (log/debug (list 'LUN LUN 'LBA LBA 'blocks blocks))
     (set! %tag (fxand #x3fffff (fx+ %tag 1)))
     (let ((data (make-bytevector 31))
           (resp (make-bytevector (fx* block-length blocks))))
@@ -117,7 +126,7 @@
              #x80 LUN (format-size "!uCCLxS"))
       (let ((flags 0))
         (pack! "!uCCLxS" data 15 SCSI-READ-10 flags LBA blocks))
-      ;; (print "CBW: " data)
+      ;; (log/debug "CBW: " data)
       ;; FIXME: Check amount transferred, check for errors
       (usb-bulk-transfer dev ep-out data timeout)
       (usb-bulk-transfer dev ep-in resp timeout)
@@ -132,24 +141,24 @@
           (error 'usb-msc-command "Bad status" (bytevector-u8-ref CSW 12))))
       resp))
 
-  (print "Welcome to USB Mass Storage Class, Bulk-Only Transport (with SCSI)")
-  (print "Max LUN: " (get-max-lun dev interface))
-  (print "Sending INQUIRY")
-  ;; FIXME: Make every LUN available
+  (log/debug "Welcome to USB Mass Storage Class, Bulk-Only Transport (with SCSI)")
+  (log/debug "Max LUN: " (get-max-lun dev interface))
+  (log/debug "Sending INQUIRY")
+  ;; FIXME: Make every LUN available with the SCSI driver
   (let* ((LUN 0)
          (inq (scsi-INQUIRY LUN))
          (PDT (fxbit-field (bytevector-u8-ref inq 0) 0 4)))
-    (print "INQUIRY resp: " inq)
+    (log/debug "INQUIRY resp: " inq)
     (when (eqv? 0 PDT) ;disk
       (let ((cap (scsi-READ-CAPACITY_10 LUN)))
         (let-values ([(lba block-length) (unpack "!LL" cap)])
           (unless (eqv? lba #xFFFFFFFF)
-            (print "READ_CAPACITY_10: " lba "·" block-length " = "
+            (log/debug "READ_CAPACITY_10: " lba "·" block-length " = "
                    (* (+ lba 1) block-length) " bytes = "
                    (div (* (+ lba 1) block-length) (* 1024 1024))
                    " MiB")
 
-            ;; (print "READ_10(0,0): ")
+            ;; (log/debug "READ_10(0,0): ")
             ;; (write (utf8->string (scsi-READ_10 0 0 1 block-length)))
             ;; (newline)
 
