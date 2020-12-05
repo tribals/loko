@@ -13,6 +13,7 @@
   (loko drivers pci)
   ;;(loko drivers storage)
   (loko drivers usb core)
+  (loko drivers usb hid)
   ;;(loko drivers usb mass-storage)
   (loko drivers usb uhci))
 
@@ -76,13 +77,19 @@
                                            cfgdesc*))
                                (usb-device-$configurations usbdev))
                      (write usbdev p))))
-       #;
        (cond
+         #;
          ((probe·usb·mass-storage? usbdev)
           (let ((storage (make-storage-device "usb" 512)))
             (spawn-fiber
              (lambda ()
-               (driver·usb·mass-storage usbdev storage))))))])
+               (driver·usb·mass-storage usbdev storage)))))
+
+         ((probe·usb·hid? usbdev)
+          (spawn-fiber
+           (lambda ()
+             (driver·usb·hid usbdev))))
+         )])
     (lp)))
 
 (send-log INFO "Scanning the PCI bus")

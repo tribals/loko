@@ -54,6 +54,7 @@
     desctype-STRING
     desctype-INTERFACE
     desctype-ENDPOINT
+    desctype-HID
 
     ;; USB device requests
     devreq-bmRequestType
@@ -210,7 +211,7 @@
 
 (define (make-devreq-get-descriptor desctype descindex index length)
   (let ((bv (make-bytevector 8)))
-    (bytevector-u8-set! bv 0 #x80) ;device to host
+    (bytevector-u8-set! bv 0 #x80) ;device to host, standard, device
     (bytevector-u8-set! bv 1 devreq-GET_DESCRIPTOR)
     (bytevector-u16-set! bv 2
                          (fxior (fxarithmetic-shift-left desctype 8) descindex)
@@ -301,54 +302,54 @@
      (let ((type (desc-bDescriptorType desc)))
        (cond
          ((eqv? type desctype-DEVICE)
-          (print "Device descriptor of length " (desc-bLength desc)
+          (print "• Device descriptor of length " (desc-bLength desc)
                  ", USB version " (fmt (devdesc-bcdUSB desc))
                  ", Max packet size: " (devdesc-bMaxPacketSize0 desc))
           (when (fx>=? (bytevector-length desc) devdesc-standard-length)
-            (print " Class: #x" (fmt (devdesc-bDeviceClass desc))
+            (print "  Class: #x" (fmt (devdesc-bDeviceClass desc))
                    ", SubClass: #x" (fmt (devdesc-bDeviceSubClass desc))
                    ", Protocol: #x" (fmt (devdesc-bDeviceProtocol desc)))
-            (print " Vendor: #x" (fmt (devdesc-idVendor desc))
+            (print "  Vendor: #x" (fmt (devdesc-idVendor desc))
                    ", Product: #x" (fmt (devdesc-idProduct desc)))
-            (print " Number of configurations: " (devdesc-bNumConfigurations desc))))
+            (print "  Number of configurations: " (devdesc-bNumConfigurations desc))))
          ((eqv? type desctype-STRING)
-          (print "String descriptor of length " (desc-bLength desc)))
+          (print "  • String descriptor of length " (desc-bLength desc)))
          ((eqv? type desctype-CONFIGURATION)
-          (print "  Configuration descriptor of length " (desc-bLength desc))
-          (print "   Number of interfaces: " (cfgdesc-bNumInterfaces desc))
-          (print "   Attributes: #b" (number->string (cfgdesc-bmAttributes desc) 2))
-          (print "   Max power: " (fx* 2 (cfgdesc-MaxPower desc)) " mA"))
+          (print "  • Configuration descriptor of length " (desc-bLength desc))
+          (print "    Number of interfaces: " (cfgdesc-bNumInterfaces desc))
+          (print "    Attributes: #b" (number->string (cfgdesc-bmAttributes desc) 2))
+          (print "    Max power: " (fx* 2 (cfgdesc-MaxPower desc)) " mA"))
          ((eqv? type desctype-INTERFACE)
-          (print "   Interface descriptor of length " (desc-bLength desc))
-          (print "    Interface number " (intdesc-bInterfaceNumber desc))
-          (print "    Class: #x" (fmt (intdesc-bInterfaceClass desc))
+          (print "    • Interface descriptor of length " (desc-bLength desc))
+          (print "      Interface number " (intdesc-bInterfaceNumber desc))
+          (print "      Class: #x" (fmt (intdesc-bInterfaceClass desc))
                  ", SubClass: #x" (fmt (intdesc-bInterfaceSubClass desc))
                  ", Protocol: #x" (fmt (intdesc-bInterfaceProtocol desc)))
-          (print "    Number of endpoints: " (intdesc-bNumEndpoints desc)))
+          (print "      Number of endpoints: " (intdesc-bNumEndpoints desc)))
          ((eqv? type desctype-ENDPOINT)
-          (print "    Endpoint descriptor of length " (desc-bLength desc))
+          (print "      • Endpoint descriptor of length " (desc-bLength desc))
           (let ((addr (epdesc-bEndpointAddress desc)))
-            (print "     Address: #x" (fmt addr) "  EP " (fxbit-field addr 0 4) " "
+            (print "        Address: #x" (fmt addr) "  EP " (fxbit-field addr 0 4) " "
                    (if (fxbit-set? addr 7) "IN" "OUT")))
-          (print "     Attributes: #b" (number->string (epdesc-bmAttributes desc) 2) " "
+          (print "        Attributes: #b" (number->string (epdesc-bmAttributes desc) 2) " "
                  (case (fxbit-field (epdesc-bmAttributes desc) 0 2)
                    ((#b00) "Control")
                    ((#b01) "Isochronous")
                    ((#b10) "Bulk")
                    (else "Interrupt")))
-          (print "     Max packet size: " (epdesc-wMaxPacketSize desc))
-          (print "     Interval: " (epdesc-bInterval desc)))
+          (print "        Max packet size: " (epdesc-wMaxPacketSize desc))
+          (print "        Interval: " (epdesc-bInterval desc)))
          ((eqv? type desctype-HID)
-          (print "     HID descriptor of length " (desc-bLength desc)
+          (print "      • HID descriptor of length " (desc-bLength desc)
                  ", HID Release " (fmt (hiddesc-bcdHID desc)))
-          (print "      Number of descriptors: " (hiddesc-bNumDescriptors desc))
-          (print "      Country code: " (hiddesc-bCountryCode desc))
+          (print "        Number of descriptors: " (hiddesc-bNumDescriptors desc))
+          (print "        Country code: " (hiddesc-bCountryCode desc))
           (do ((i 0 (fx+ i 1)))
               ((fx=? i (hiddesc-bNumDescriptors desc)))
-            (print "       Descriptor type " (hiddesc-bDescriptorType desc i)
+            (print "        • Descriptor type " (hiddesc-bDescriptorType desc i)
                    " of length " (hiddesc-wDescriptorLength desc i))))
          (else
-          (print "Unknown device descriptor type: #x" (fmt type) ": " desc)))))
+          (print "• Unknown device descriptor type: #x" (fmt type) ": " desc)))))
     ((desc)
      (print-usb-descriptor desc (current-output-port)))))
 
