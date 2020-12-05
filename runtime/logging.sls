@@ -23,7 +23,7 @@
 ;; kind of library that needs to generate logs. Applications can hook
 ;; it up to a log originator.
 
-;; Any extra fields passed to sendlog should use the conventions from
+;; Any extra fields passed to send-log should use the conventions from
 ;; systemd.journal-fields(7).
 
 (library (loko runtime logging)
@@ -111,7 +111,7 @@
     (assertion-violation 'send-log "Expected message to be a string"
                          severity message plist))
   (let* ((fields (append plist (current-log-fields)))
-         (alist (field-list->alist 'sendlog fields)))
+         (alist (field-list->alist 'send-log fields)))
     ((current-log-callback) `((SEVERITY . ,severity)
                               (MESSAGE . ,(string-copy message))
                               (JIFFY . ,(current-ticks))

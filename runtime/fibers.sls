@@ -60,6 +60,7 @@
     (rnrs mutable-pairs (6))
     (pfds heaps)
     (loko match)
+    (loko system logging)
     (only (loko runtime control) print-condition)
     (only (loko runtime time) current-ticks)
     (only (loko runtime init) open-i/o-poller))
@@ -172,9 +173,16 @@
    (lambda ()
      (guard (exn
              (else
-              (display "Exception from fiber: " (current-error-port))
-              (write thunk (current-error-port))
-              (newline (current-error-port))
+              (send-log ERROR
+                        (call-with-string-output-port
+                          (lambda (p)
+                            (display "Unhandled exception in fiber " p)
+                            (write thunk p)
+                            (when (message-condition? exn)
+                              (display ": " p)
+                              (display (condition-message exn) p))))
+                        'EXCEPTION exn)
+              #;
               (print-condition exn (current-error-port))))
        (thunk))))
   (debug 'SPAWNED))
