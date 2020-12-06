@@ -607,9 +607,13 @@
         (cvar-waiting-set! cvar '())
         (call-resume waiting)))
     (values))
+  (unless (cvar? cvar)
+    (assertion-violation 'wait-operation "Expected a cvar" cvar))
   (make-base-operation #f wait-try-fn wait-block-fn))
 
 (define (signal-cvar! cvar)
+  (unless (cvar? cvar)
+    (assertion-violation 'signal-cvar! "Expected a cvar" cvar))
   (unless (cvar-state cvar)
     (cvar-state-set! cvar #t)
     (let ((waiting (cvar-waiting cvar)))
@@ -617,4 +621,6 @@
       (call-resume waiting))))
 
 (define (wait cvar)
+  (unless (cvar? cvar)
+    (assertion-violation 'wait "Expected a cvar" cvar))
   (perform-operation (wait-operation cvar))))
