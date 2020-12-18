@@ -221,7 +221,7 @@
                   (loop-bucket (cdr obucket)
                                (and all-immobile (immobile? key))))))))))
 
-(define cleared '(*key-cleared*))
+(define cleared (vector '*key-cleared*))
 
 (define (hashtable-ref ht key default)
   (unless (hashtable? ht)
@@ -376,14 +376,16 @@
                       (if (pair? b)
                           (let* ((k (caar b))
                                  (v (cdar b)))
-                            (hashtable-set! new-ht k v)
+                            (unless (eq? v cleared)
+                              (hashtable-set! new-ht k v))
                             (loop-bucket (fx+ j 1) (cdr b)))
                           (loop-vector j (fx+ i 1))))))))
              (else
               (do ((i 0 (fx+ i 1))
                    (vals vals (cdr vals)))
                   ((not (pair? vals)))
-                (hashtable-set! new-ht (caar vals) (cdar vals)))))
+                (unless (eq? (cdar vals) cleared)
+                  (hashtable-set! new-ht (caar vals) (cdar vals))))))
        (when (not mutable?)
          (hashtable-mutable?-set! new-ht #f))
        new-ht))))
