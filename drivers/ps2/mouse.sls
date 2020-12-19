@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2020 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
@@ -90,12 +90,15 @@
 (define (parse-mouse-flags flags x y)
   (define (decode-signed-9-bit sign byte)
     (fx- byte (fxarithmetic-shift-left sign 8)))
+  ;; TODO: Use the overflow flags?
   (let ((y-overflow (fxand flags #b10000000))
         (x-overflow (fxand flags #b01000000))
         (y-sign     (fxand flags #b00100000))
         (x-sign     (fxand flags #b00010000)))
+    ;; XXX: the y axis is inverted, proving that reverse mouse was
+    ;; always the correct option in games
     (values (decode-signed-9-bit (fxarithmetic-shift-right x-sign 4) x)
-            (decode-signed-9-bit (fxarithmetic-shift-right y-sign 5) y))))
+            (fx- (decode-signed-9-bit (fxarithmetic-shift-right y-sign 5) y)))))
 
 (define (driver·PS/2·mouse port hotplug-channel device-type mouse)
   (define (decode-s8 x)

@@ -384,9 +384,8 @@
                               (keyboard-event-channel keyboard-manager))
                              (lambda (x) (cons 'kbd x)))))
       [('mouse . #(xd yd zd buttons _))
-       ;; XXX: y axis is inverted, as it should always be
        (let ((x (fxmax 0 (fxmin (* mouse-scale (fx- w 1)) (fx+ mouse-x xd))))
-             (y (fxmax 0 (fxmin (* mouse-scale (fx- h 1)) (fx- mouse-y yd)))))
+             (y (fxmax 0 (fxmin (* mouse-scale (fx- h 1)) (fx+ mouse-y yd)))))
          ;;(println (list x y 'mouse xd yd buttons))
          (move-mouse-cursor x y)
          (lp))]

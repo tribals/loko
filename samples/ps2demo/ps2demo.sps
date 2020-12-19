@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2020 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: MIT
 #!r6rs
 
@@ -125,9 +125,9 @@
                                              (keyboard-event-channel keyboard-manager))
                                             (lambda (x) (cons 'kbd x)))))
     [('mouse . #(xd yd zd buttons _))
-     ;; XXX: y axis is inverted, as it should always be
+     ;; XXX: y axis is inverted from the normal PS/2 orientation
      (let ((x (fxmax 0 (fxmin (* mouse-scale (fx- screen-width 1)) (fx+ x xd))))
-           (y (fxmax 0 (fxmin (* mouse-scale (fx- screen-height 1)) (fx- y yd))))
+           (y (fxmax 0 (fxmin (* mouse-scale (fx- screen-height 1)) (fx+ y yd))))
            (z (+ z zd)))
        (put-text (->string (list x y z key-presses 'mouse xd yd z buttons)))
        (draw-pointer x y)
