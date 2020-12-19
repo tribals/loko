@@ -239,7 +239,7 @@
                         ((reset-and-create-device hub port low-speed?) =>
                          (lambda (dev)
                            (usb-fetch-descriptors dev)
-                           (log/info "New USB device: " dev)
+                           (log/debug "New USB device: " dev)
 
                            ;; To keep things simple, always use the
                            ;; first configuration. Most devices have a

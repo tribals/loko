@@ -32,6 +32,7 @@
 
     usb-device-$descriptor
     usb-device-$configurations
+    usb-device-$strings
 
     ;; bmRequestType constants
     devreq-GET_STATUS
@@ -423,7 +424,7 @@
           ;; ((cfgdesc intdesc0 desc00 ... epdesc00 ... . _) ...)
           (mutable $configurations)
           ;; ((lang-id manufacturer product serial-no) ...)
-          (mutable $device-strings)
+          (mutable $strings)
           (mutable $interfaces)
           (mutable $default-control-pipe))
   (protocol
@@ -590,7 +591,7 @@
 (define (usb-fetch-descriptors dev)
   (assert (not (usb-device-$configurations dev)))
   (let ((desc (usb-get-device-descriptor dev)))
-    (usb-device-$device-strings-set! dev '((1033 "(Unknown manufacturer)" "(Unknown product)" #f)))
+    (usb-device-$strings-set! dev '((1033 "(Unknown manufacturer)" "(Unknown product)" #f)))
     (cond
       ((and (eqv? 0 (devdesc-iManufacturer desc))
             (eqv? 0 (devdesc-iProduct desc))
@@ -608,7 +609,7 @@
                          (serial-number (get-string-descriptor* dev langid (devdesc-iSerialNumber desc))))
                      (list langid manufacturer product serial-number)))
                  (string-language-descriptor->list strdesc))))
-           (usb-device-$device-strings-set! dev strings))))
+           (usb-device-$strings-set! dev strings))))
       (else
        (log/warn "Could not get device string descriptors")))
 
