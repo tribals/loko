@@ -419,7 +419,6 @@
                (if (fx<? (fx- (bytevector-length bv) i) (format-size "C"))
                    #f
                    (let ((len (unpack "C" bv (fx+ i 1))))
-                     (display (list 'len len (fx- (bytevector-length bv) i)))
                      (if (or (fx<? len 2) (fx>? len (fx- (bytevector-length bv) i)))
                          #f
                          (case kind
