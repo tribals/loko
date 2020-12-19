@@ -30,9 +30,7 @@
     usb-get-device-descriptor
     usb-get-configuration-descriptors
 
-    usb-device-$descriptor-set!
     usb-device-$descriptor
-    usb-device-$configurations-set!
     usb-device-$configurations
 
     ;; bmRequestType constants
@@ -68,11 +66,6 @@
     endpoint:device->host?
     endpoint:host->device?
 
-    make-devreq-get-descriptor
-    make-devreq-set-address
-    make-devreq-set-configuration
-    make-devreq-get-interface
-
     ;; Common to all descriptors
     desc-bLength
     desc-bDescriptorType
@@ -93,6 +86,7 @@
     devdesc-standard-length
 
     ;; Configuration descriptor
+    cfgdesc?
     cfgdesc-wTotalLength
     cfgdesc-bNumInterfaces
     cfgdesc-bConfigurationValue
@@ -102,6 +96,7 @@
     cfgdesc-standard-length
 
     ;; Interface descriptor
+    intdesc?
     intdesc-bInterfaceNumber
     intdesc-bAlternateSetting
     intdesc-bNumEndpoints
@@ -115,8 +110,10 @@
     epdesc-bmAttributes
     epdesc-wMaxPacketSize
     epdesc-bInterval
+    epdesc-transfer-type
 
     ;; HID descriptor
+    hiddesc?
     hiddesc-bcdHID
     hiddesc-bCountryCode
     hiddesc-bNumDescriptors
@@ -131,22 +128,42 @@
     ;; Perform USB transfers (synchronous calls)
     usb-control-transfer
     usb-bulk-transfer
-    ;; usb-interrupt-transfer
+    usb-interrupt-transfer
 
     ;; Change a device's configuration (synchronous call)
     usb-set-configuration
     ;; Change a device's address (synchronous call)
     usb-set-address
 
+    ;; Pipes give asynchronous access to USB endpoints.
+    usb-setup-default-control-pipe
+    usb-configure-device
+    usb-setup-pipes
+    usb-device-default-control-pipe
+    usb-device-interfaces
+    usb-interface?
+    usb-interface-descriptor
+    usb-interface-descriptor*
+    usb-interface-pipes
+    make-usb-pipe
+    usb-pipe?
+    usb-pipe-descriptor
+    usb-pipe-out-operation
+    usb-pipe-in-operation
+    usb-pipe-in?
+    usb-pipe-out?
+
     ;; Fetch and cache the device's string and configuration descriptors
     usb-fetch-descriptors
-    usb-fetch-device-descriptor   ;involves bus access
-    )
+    usb-fetch-device-descriptor)
   (import
     (rnrs (6))
+    (struct pack)
     (loko match)
     (loko system logging)
     (loko system fibers))
+
+(define DEFAULT-TIMEOUT 100)
 
 (define (log/x severity x*)
   (send-log severity
@@ -209,39 +226,6 @@
 
 (define (endpoint:host->device? x) (not (fxbit-set? x 7)))
 
-(define (make-devreq-get-descriptor desctype descindex index length)
-  (let ((bv (make-bytevector 8)))
-    (bytevector-u8-set! bv 0 #x80) ;device to host, standard, device
-    (bytevector-u8-set! bv 1 devreq-GET_DESCRIPTOR)
-    (bytevector-u16-set! bv 2
-                         (fxior (fxarithmetic-shift-left desctype 8) descindex)
-                         (endianness little))
-    (bytevector-u16-set! bv 4 index (endianness little))
-    (bytevector-u16-set! bv 6 length (endianness little))
-    bv))
-
-(define (make-devreq-set-address address)
-  (let ((bv (make-bytevector 8 0)))
-    (bytevector-u8-set! bv 0 0)
-    (bytevector-u8-set! bv 1 devreq-SET_ADDRESS)
-    (bytevector-u16-set! bv 2 address (endianness little))
-    bv))
-
-(define (make-devreq-set-configuration configuration)
-  (let ((bv (make-bytevector 8 0)))
-    (bytevector-u8-set! bv 0 0)
-    (bytevector-u8-set! bv 1 devreq-SET_CONFIGURATION)
-    (bytevector-u16-set! bv 2 configuration (endianness little))
-    bv))
-
-(define (make-devreq-get-interface interface)
-  (let ((bv (make-bytevector 8 0)))
-    (bytevector-u8-set! bv 0 #x81)
-    (bytevector-u8-set! bv 1 devreq-GET_INTERFACE)
-    (bytevector-u16-set! bv 4 interface (endianness little))
-    (bytevector-u16-set! bv 6 1 (endianness little))
-    bv))
-
 ;; Descriptor fields
 (define-vu8-ref desc-bLength                  0)
 (define-vu8-ref desc-bDescriptorType          1)
@@ -270,6 +254,9 @@
 (define-vu8-ref cfgdesc-MaxPower             8)
 (define cfgdesc-standard-length 9)
 
+(define (cfgdesc? desc)
+  (eqv? (desc-bDescriptorType desc) desctype-CONFIGURATION))
+
 ;; Interface descriptor fields
 (define-vu8-ref intdesc-bInterfaceNumber   2)
 (define-vu8-ref intdesc-bAlternateSetting  3)
@@ -279,11 +266,21 @@
 (define-vu8-ref intdesc-bInterfaceProtocol 7)
 (define-vu8-ref intdesc-iInterface         8)
 
+(define (intdesc? desc)
+  (eqv? (desc-bDescriptorType desc) desctype-INTERFACE))
+
 ;; Endpoint descriptor fields
 (define-vu8-ref epdesc-bEndpointAddress 2)
 (define-vu8-ref epdesc-bmAttributes     3)
 (define-vu8-ref epdesc-wMaxPacketSize   4 2)
 (define-vu8-ref epdesc-bInterval        6)
+
+(define (epdesc? desc)
+  (eqv? (desc-bDescriptorType desc) desctype-ENDPOINT))
+
+(define (epdesc-transfer-type desc)
+  (vector-ref '#(control isochronous bulk interrupt)
+              (fxbit-field (epdesc-bmAttributes desc) 0 2)))
 
 ;; HID descriptor fields
 (define-vu8-ref hiddesc-bcdHID            2 2)
@@ -293,6 +290,9 @@
   (bytevector-u8-ref desc (fx+ 6 (fx* 2 i))))
 (define (hiddesc-wDescriptorLength desc i)
   (bytevector-u16-ref desc (fx+ 7 (fx* 2 i)) (endianness little)))
+
+(define (hiddesc? desc)
+  (eqv? (desc-bDescriptorType desc) desctype-HID))
 
 (define print-usb-descriptor
   (case-lambda
@@ -330,13 +330,9 @@
           (print "      • Endpoint descriptor of length " (desc-bLength desc))
           (let ((addr (epdesc-bEndpointAddress desc)))
             (print "        Address: #x" (fmt addr) "  EP " (fxbit-field addr 0 4) " "
-                   (if (fxbit-set? addr 7) "IN" "OUT")))
+                   (if (endpoint:device->host? addr) "IN" "OUT")))
           (print "        Attributes: #b" (number->string (epdesc-bmAttributes desc) 2) " "
-                 (case (fxbit-field (epdesc-bmAttributes desc) 0 2)
-                   ((#b00) "Control")
-                   ((#b01) "Isochronous")
-                   ((#b10) "Bulk")
-                   (else "Interrupt")))
+                 (epdesc-transfer-type desc))
           (print "        Max packet size: " (epdesc-wMaxPacketSize desc))
           (print "        Interval: " (epdesc-bInterval desc)))
          ((eqv? type desctype-HID)
@@ -369,6 +365,25 @@
                                                    2))))
                  (endianness little)))
 
+;; Takes a list of descriptors for a single configuration and groups
+;; them by the interface descriptors.
+;; Something like: (C I H E E I H E) => ((I H E E) (I H E))
+(define (group-by-interface-descriptor desc*)
+  (if (null? desc*)
+      '()
+      (let ((intdesc (car desc*)))
+        (if (not (eqv? (desc-bDescriptorType intdesc) desctype-INTERFACE))
+            (group-by-interface-descriptor (cdr desc*)) ;ignore
+            (let lp ((desc* (cdr desc*))
+                     (keep* (list intdesc)))
+              (cond ((null? desc*)
+                     (list (reverse keep*)))
+                    ((eqv? (desc-bDescriptorType (car desc*)) desctype-INTERFACE)
+                     (cons (reverse keep*) (group-by-interface-descriptor desc*)))
+                    (else
+                     (lp (cdr desc*) (cons (car desc*) keep*)))))))))
+
+;; Split a configuration descriptor
 (define (split-configuration-descriptor desc)
   (assert (eqv? (desc-bDescriptorType desc) desctype-CONFIGURATION))
   (let ((p (open-bytevector-input-port desc)))
@@ -380,6 +395,7 @@
 
 ;; Each USB controller (HCI) gets one of these
 (define-record-type usb-controller
+  (sealed #t)
   (fields
    ;; Requests to the controller.
    request-channel
@@ -396,23 +412,45 @@
 
 ;; Each device on the USB gets one of these
 (define-record-type usb-device
+  (sealed #t)
   (fields controller hub
           port
           address
           max-packet-size-0          ;max packet size for endpoint 0
           speed                      ;low, full, high, super, super+
           (mutable $descriptor)
-          ;; ((cfgdesc intdesc ... epdesc ...) ...)
+          ;; TODO: it would be better to have records for these
+          ;; ((cfgdesc intdesc0 desc00 ... epdesc00 ... . _) ...)
           (mutable $configurations)
           ;; ((lang-id manufacturer product serial-no) ...)
-          (mutable $device-strings))
+          (mutable $device-strings)
+          (mutable $interfaces)
+          (mutable $default-control-pipe))
   (protocol
    (lambda (p)
      (lambda (controller hub port address max-packet-size-0 speed desc)
-       (p controller hub port address max-packet-size-0 speed desc #f #f)))))
+       (p controller hub port address max-packet-size-0 speed desc #f #f #f #f)))))
+
+;; Gets the USB device descriptor without generating bus traffic.
+(define usb-get-device-descriptor usb-device-$descriptor)
+
+;; Same as above for the configuration descriptors. The
+;; usb-fetch-descriptors procedure must be called first.
+(define usb-get-configuration-descriptors usb-device-$configurations)
+
+(define (usb-device-default-control-pipe dev)
+  (or (usb-device-$default-control-pipe dev)
+      (assertion-violation 'usb-device-default-control-pipe
+                           "Must call usb-setup-default-control-pipe first" dev)))
+
+(define (usb-device-interfaces dev)
+  (or (usb-device-$interfaces dev)
+      (assertion-violation 'usb-device-interfaces
+                           "Must call usb-fetch-descriptors first" dev)))
 
 ;; Each USB hub gets one of these and the controller also gets one
 (define-record-type usb-hub
+  (sealed #t)
   (fields
    ;; Control requests to the hub
    request-channel
@@ -425,12 +463,41 @@
      (lambda ()
        (p (make-channel) (make-channel) #f)))))
 
-;; Gets the USB device descriptor without generating bus traffic.
-(define usb-get-device-descriptor usb-device-$descriptor)
+;; An interface is a collection of pipes
+(define-record-type usb-interface
+  (sealed #t)
+  (fields descriptor                    ;interface descriptor
+          descriptor*                   ;list of other descriptors
+          pipes))
 
-;; Same as above for the configuration descriptors. The
-;; usb-fetch-descriptors procedure must be called first.
-(define usb-get-configuration-descriptors usb-device-$configurations)
+;; Each endpoint on a device gets one of these. They are used to
+;; communicate with the endpoints on an interface.
+(define-record-type usb-pipe
+  (sealed #t)
+  (fields descriptor                    ;endpoint descriptor
+          (mutable $ch))
+  (protocol
+   (lambda (p)
+     (case-lambda
+       ((ep-desc)
+        (p ep-desc #f))
+       ((ep-desc ch)
+        (p ep-desc ch))))))
+
+(define (usb-pipe-in? pipe)
+  (let ((epdesc (usb-pipe-descriptor pipe)))
+    (and (endpoint:device->host? (epdesc-bEndpointAddress epdesc))
+         (not (eqv? 0 (fxbit-field (epdesc-bmAttributes epdesc) 0 2))))))
+
+(define (usb-pipe-out? pipe)
+  (let ((epdesc (usb-pipe-descriptor pipe)))
+    (and (endpoint:host->device? (epdesc-bEndpointAddress epdesc))
+         (not (eqv? 0 (fxbit-field (epdesc-bmAttributes epdesc) 0 2))))))
+
+(define (usb-pipe-ch pipe)
+  (or (usb-pipe-$ch pipe)
+      (assertion-violation 'usb-pipe-ch
+                           "Must call usb-setup-pipes first" pipe)))
 
 ;;; Requests
 
@@ -445,31 +512,31 @@
 
 ;; Synchronous procedure to perform a control transfer on the device.
 ;; The request-type indicates the direction and whether the *data*
-;; bytevector is read or written.
-(define (usb-control-transfer dev request-type bRequest wValue wIndex data timeout)
-  (define (make-devreq request-type bRequest wValue wIndex)
+;; bytevector is read or written. Timeout is in milliseconds.
+(define (usb-control-transfer dev bmRequestType bRequest wValue wIndex data timeout)
+  (define (make-devreq bmRequestType bRequest wValue wIndex)
     (let ((bv (make-bytevector 8)))
-      (bytevector-u8-set! bv 0 request-type)
+      (bytevector-u8-set! bv 0 bmRequestType)
       (bytevector-u8-set! bv 1 bRequest)
       (bytevector-u16-set! bv 2 wValue (endianness little))
       (bytevector-u16-set! bv 4 wIndex (endianness little))
       (bytevector-u16-set! bv 6 (bytevector-length data) (endianness little))
       bv))
   (assert (fx<? (bytevector-length data) 1280))
-  (let-values ([(status resp)
-                (let ((req (make-devreq request-type bRequest wValue wIndex)))
-                  (if (eqv? (bytevector-length data) 0)
-                      (perform-devreq/response dev EndPt0 req timeout)
-                      (if (request-type:host->device? request-type)
-                          (error 'usb-control-transfer "TODO: Host to device")
-                          (perform-devreq/response dev EndPt0 req timeout))))])
-    (case status
-      ((ok)
-       ;; XXX: This data is copied twice
-       (bytevector-copy! resp 0 data 0 (fxmin (bytevector-length resp)
-                                              (bytevector-length data))))
-      (else (error 'usb-control-transfer "Transfer error"
-                   dev request-type bRequest wValue wIndex data timeout)))))
+  (unless (< 0 timeout 10000)
+    (assertion-violation 'usb-control-transfer "Invalid timeout"
+                         dev bmRequestType bRequest wValue wIndex data timeout))
+  (let ((req (make-devreq bmRequestType bRequest wValue wIndex)))
+    (let ((resp-ch (make-channel))
+          (pipe (usb-device-default-control-pipe dev)))
+      ;; This will update the data bytevector if it's a write request
+      (put-message (usb-pipe-ch pipe) (list resp-ch (usb-device-speed dev) req data timeout))
+      (match (get-message resp-ch)
+        ['error
+         (error 'usb-control-transfer "Transfer error"
+                dev bmRequestType bRequest wValue wIndex data timeout)]
+        [actual-length actual-length
+                       (values 'ok data)]))))
 
 ;; Synchronous procedure to perform a bulk transfer.
 (define (usb-bulk-transfer dev endpoint data timeout)
@@ -485,33 +552,43 @@
       ((ok) resp)                     ;actual length
       (else (error 'usb-bulk-transfer "Transfer error" dev endpoint timeout)))))
 
-;; Synchronous procedure to select a device configuration. Only one
-;; device configuration can be active at any time.
-(define (usb-set-configuration dev configuration)
-  (define (perform-set-configuration dev configuration)
+;; Synchronous procedure to perform an interrupt transfer.
+;; FIXME: this API can be provided, but it should use the usb-pipe mechanism
+(define (usb-interrupt-transfer dev endpoint data timeout)
+  (define (perform-interrupt dev endpoint data timeout)
     (let ((ch (make-channel)))
       (put-message (usb-controller-request-channel (usb-device-controller dev))
-                   (list 'set-configuration ch dev configuration))
+                   (list 'perform-interrupt ch dev endpoint data timeout))
       (let ((resp (get-message ch)))
         (values (car resp) (cdr resp)))))
-  (let-values ([(status resp) (perform-set-configuration dev configuration)])
+  (assert (fx<=? 0 endpoint #xff))
+  (assert (fx<=? (bytevector-length data)
+                 (case (usb-device-speed dev)
+                   ((low) 8)
+                   ((full) 64)
+                   (else 1024))))
+  (assert (fx<=? 0 timeout (greatest-fixnum)))
+  (let-values ([(status resp) (perform-interrupt dev endpoint data timeout)])
     (case status
-      ((ok) resp)
-      (else (error 'usb-set-configuration "Failed" dev configuration)))))
-
-(define (usb-set-address dev address)
-  (let ((ch (make-channel)))
-    (put-message (usb-controller-request-channel (usb-device-controller dev))
-                 (list 'set-address ch dev address))
-    (match (get-message ch)
-      [('ok . resp)
-       resp]
-      [('fail . resp)
-       (error 'usb-set-address "Failed to set address" dev address resp)])))
+      ((ok) resp)                     ;actual length
+      (else (error 'usb-interrupt-transfer "Transfer error" dev endpoint timeout)))))
 
 ;;;
 
+;; Synchronous procedure to select a device configuration. Only one
+;; device configuration can be active at any time.
+(define (usb-set-configuration dev configuration)
+  (usb-control-transfer dev 0 devreq-SET_CONFIGURATION configuration 0 #vu8() DEFAULT-TIMEOUT))
+
+(define (usb-set-address dev address)
+  ;; TODO: Verify that the device switches to the new address
+  (usb-control-transfer dev 0 devreq-SET_ADDRESS address 0 #vu8() DEFAULT-TIMEOUT))
+
+;;;
+
+
 (define (usb-fetch-descriptors dev)
+  (assert (not (usb-device-$configurations dev)))
   (let ((desc (usb-get-device-descriptor dev)))
     (usb-device-$device-strings-set! dev '((1033 "(Unknown manufacturer)" "(Unknown product)" #f)))
     (cond
@@ -546,35 +623,38 @@
          (usb-device-$configurations-set! dev (reverse cfgdesc**))))))
 
 (define (usb-fetch-device-descriptor dev total-length)
-  (let ((req0 (make-devreq-get-descriptor desctype-DEVICE 0 0 total-length)))
-    (let-values ([(status resp) (perform-devreq/response dev EndPt0 req0 100)])
-      (unless (eqv? status 'ok)
-        (error 'get-device-descriptor "Could not retrieve device descriptor"
-               dev total-length status))
-      (usb-device-$descriptor-set! dev resp))))
+  (let ((resp (make-bytevector total-length)))
+    (usb-control-transfer dev #x80 devreq-GET_DESCRIPTOR
+                          (fxior (fxarithmetic-shift-left desctype-DEVICE 8)
+                                 0)
+                          0
+                          resp DEFAULT-TIMEOUT)
+    (usb-device-$descriptor-set! dev resp)))
 
 (define (get-full-descriptor dev index descindex desctype)
-  (let ((req0 (make-devreq-get-descriptor desctype descindex index 8)))
-    (let-values ([(status0 resp0) (perform-devreq/response dev EndPt0 req0 100)])
-      (case status0
-        ((ok)
-         (let ((full-length (if (eqv? desctype desctype-CONFIGURATION)
-                                (cfgdesc-wTotalLength resp0)
-                                (desc-bLength resp0))))
-           (if (fx>? full-length 8)
-               (let ((req1 (make-devreq-get-descriptor desctype descindex index full-length)))
-                 (let-values ([(status1 resp1) (perform-devreq/response dev EndPt0 req1 100)])
-                   (case status1
-                     ((ok)
-                      resp1)
-                     (else
-                      (log/error "Could not retrieve full descriptor: " status1)
-                      resp1))))
-               ;; XXX: subbytevector?
-               resp0)))
-        (else
-         (log/error "Could not retrieve descriptor: " status0)
-         resp0)))))
+  (let ((resp0 (make-bytevector 8)))
+    (usb-control-transfer dev #x80 devreq-GET_DESCRIPTOR
+                          (fxior (fxarithmetic-shift-left desctype 8)
+                                 descindex)
+                          index
+                          resp0 DEFAULT-TIMEOUT)
+    (let ((full-length (if (eqv? desctype desctype-CONFIGURATION)
+                           (cfgdesc-wTotalLength resp0)
+                           (desc-bLength resp0))))
+      (cond ((fx=? full-length 8)
+             resp0)
+            ((fx>? full-length 8)
+             (let ((resp1 (make-bytevector full-length)))
+               (usb-control-transfer dev #x80 devreq-GET_DESCRIPTOR
+                                     (fxior (fxarithmetic-shift-left desctype 8)
+                                            descindex)
+                                     index
+                                     resp1 DEFAULT-TIMEOUT)
+               resp1))
+            (else
+             (let ((resp (make-bytevector full-length)))
+               (bytevector-copy! resp0 0 resp 0 full-length)
+               resp))))))
 
 (define (get-string-descriptor dev langid descindex)
   (get-full-descriptor dev langid descindex desctype-STRING))
@@ -588,4 +668,57 @@
 (define (get-configuration-descriptor dev descindex)
   (get-full-descriptor dev 0 descindex desctype-CONFIGURATION))
 
-)
+;; Select the nth configuration and create the interfaces.
+(define (usb-configure-device dev n)
+  (let ((conf (list-ref (usb-device-$configurations dev) n)))
+    (usb-set-configuration dev (cfgdesc-bConfigurationValue (car conf)))
+    (let ((interfaces
+           (map (match-lambda
+                 [(intdesc . desc*)
+                  (let ((pipes (map (lambda (epdesc) (make-usb-pipe epdesc))
+                                    (filter (lambda (desc)
+                                              (eqv? (desc-bDescriptorType desc) desctype-ENDPOINT))
+                                            desc*))))
+                    (make-usb-interface intdesc desc* pipes))])
+                (group-by-interface-descriptor conf))))
+      (usb-device-$interfaces-set! dev interfaces))))
+
+;;; Pipes
+
+(define (perform-setup-pipe dev epdesc)
+  (let ((ch (make-channel)))
+    (put-message (usb-controller-request-channel (usb-device-controller dev))
+                 (list 'setup-pipe ch dev epdesc (usb-device-speed dev)))
+    (match (get-message ch)
+      [('ok . pipe-ch) pipe-ch]
+      [('error . reason)
+       (error 'perform-setup-pipe "Failed to setup pipe" dev epdesc reason)])))
+
+(define (usb-setup-default-control-pipe dev)
+  (unless (not (usb-device-$default-control-pipe dev))
+    (assertion-violation 'usb-setup-default-control-pipe
+                         "Control pipe already setup" dev))
+  (let* ((epdesc (pack "<CC CCSC" (format-size "<CC CCSC") desctype-ENDPOINT
+                       0 0 (usb-device-max-packet-size-0 dev) 1))
+         (pipe (make-usb-pipe epdesc (perform-setup-pipe dev epdesc))))
+    (usb-device-$default-control-pipe-set! dev pipe)))
+
+;; Once the bus manager has successfully used usb-set-configuration
+;; and decided on a driver for an interface, it should call this
+;; procedure to allocate resources for its endpoints.
+(define (usb-setup-pipes dev int)
+  (for-each (lambda (pipe)
+              (unless (usb-pipe-$ch pipe)
+                (usb-pipe-$ch-set! pipe (perform-setup-pipe dev (usb-pipe-descriptor pipe)))))
+            (usb-interface-pipes int)))
+
+(define (usb-pipe-in-operation pipe)
+  (unless (usb-pipe-in? pipe)
+    (assertion-violation 'usb-pipe-in-operation "Not an IN endpoint" pipe))
+  (get-operation (usb-pipe-ch pipe)))
+
+(define (usb-pipe-out-operation pipe msg)
+  (unless (usb-pipe-out? pipe)
+    (assertion-violation 'usb-pipe-in-operation "Not an OUT endpoint" pipe))
+  ;; FIXME: check the type of the message
+  (put-operation (usb-pipe-ch pipe) msg)))

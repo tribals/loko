@@ -31,30 +31,13 @@
 
 ;;; USB hub class (external hubs)
 
-;; These need to talk with usb-enumerator using the same protocol as
-;; root hubs.
+;; These hubs are real hubs and the driver needs to talk with
+;; usb-enumerator using the same protocol as root hubs.
 
-(define (intdesc? desc)
-  (eqv? (desc-bDescriptorType desc) desctype-INTERFACE))
+(define (probe·usb·hub? _dev interface)
+  (eqv? #x09 (intdesc-bInterfaceClass (usb-interface-descriptor interface))))
 
-(define (conf-hub? conf)
-  (exists (lambda (desc)
-            (and (intdesc? desc)
-                 (eqv? #x09 (intdesc-bInterfaceClass desc))))
-          conf))
-
-(define (probe·usb·hub? dev)
-  (find conf-hub? (usb-device-$configurations dev)))
-
-(define (driver·usb·hub dev hub)
-  (cond
-    ((find conf-hub? (usb-device-$configurations dev)) =>
-     (lambda (conf)
-       (usb-set-configuration dev (cfgdesc-bConfigurationValue (car conf)))
-       (usb-hub-driver dev conf hub)))
-    (else #f)))
-
-(define (usb-hub-driver dev conf hub)
+(define (driver·usb·hub dev interface hub)
   (define C_HUB_LOCAL_POWER     0)  ;Hub
   (define C_HUB_OVER_CURRENT    1)  ;Hub
   (define PORT_CONNECTION       0)  ;Port
@@ -69,6 +52,7 @@
   (define C_PORT_SUSPEND       18)  ;Port
   (define C_PORT_OVER_CURRENT  19)  ;Port
   (define C_PORT_RESET         20)  ;Port
+  (define DEFAULT-TIMEOUT 500)
   (define (feature-selector feature)
     (case feature
       [(PORT_RESET) PORT_RESET]
@@ -80,6 +64,7 @@
       [(C_PORT_RESET) C_PORT_RESET]
       [else #f]))
 
+  ;; FIXME: Do any of these need to target the interface number?
   (define (handle-hub-request ch req)
     (log/debug "Hub request: " req)
     (match req
@@ -88,12 +73,12 @@
       ;; [('GetBusState port) #f]
       [#('GetHubDescriptor)
        (let ((data (make-bytevector (format-size "<uCCCSCC CC"))))
-         (usb-control-transfer dev #b10100000 devreq-GET_DESCRIPTOR 0 0 data 100)
+         (usb-control-transfer dev #b10100000 devreq-GET_DESCRIPTOR 0 0 data DEFAULT-TIMEOUT)
          (put-message ch (cons 'ok data)))]
       ;; [('GetHubStatus port) #f]
       [#('GetPortStatus port)
        (let ((data (make-bytevector (format-size "<SS"))))
-         (usb-control-transfer dev #b10100011 devreq-GET_STATUS 0 port data 100)
+         (usb-control-transfer dev #b10100011 devreq-GET_STATUS 0 port data DEFAULT-TIMEOUT)
          (put-message ch (cons 'ok data)))]
       ;; [('SetHubDescriptor port) #f]
       ;; [('SetHubFeature port) #f]
@@ -102,20 +87,21 @@
          (cond ((not wValue)
                 (put-message ch '(fail . bad-request)))
                (else
-                (usb-control-transfer dev #b00100011 devreq-SET_FEATURE wValue port #vu8() 100)
+                (usb-control-transfer dev #b00100011 devreq-SET_FEATURE wValue port #vu8() DEFAULT-TIMEOUT)
                 (put-message ch '(ok . #vu8())))))]
       [#('ClearPortFeature feature port)
        (let ((wValue (feature-selector feature)))
          (cond ((not wValue)
                 (put-message ch '(fail . bad-request)))
                (else
-                (usb-control-transfer dev #b00100011 devreq-CLEAR_FEATURE wValue port #vu8() 100)
+                (usb-control-transfer dev #b00100011 devreq-CLEAR_FEATURE wValue port #vu8() DEFAULT-TIMEOUT)
                 (put-message ch '(ok . #vu8())))))]
       [_ (put-message ch '(fail . unknown-req))]))
 
   (define request-ch (usb-hub-request-channel hub))
   (define notify-ch (usb-hub-notify-channel hub)) ;TODO: set up an interrupt transfer
 
+  (usb-setup-pipes dev interface)
   (let loop ()
     (match (get-message request-ch)
       [(ch . req)
@@ -202,7 +188,7 @@
     (guard (exn
             ((serious-condition? exn)
              ;; Disable the port if anything goes wrong
-             (log/debug "USB: Reset and create failed: " exn)
+             (log/error "USB: Reset and create failed: " exn)
              (hub-clear-port-feature hub port 'PORT_ENABLE)
              #f))
       (let ((address (next-free-address)))
@@ -210,22 +196,23 @@
           (error 'reset-and-create-device "No more free addresses" hub port))
         (reset-port hub port)
         (let ((dev0 (make-usb-device controller hub port 0 8 (if low-speed? 'low 'full) #f)))
+          (usb-setup-default-control-pipe dev0)
           (usb-fetch-device-descriptor dev0 8)
           (let ((desc (usb-get-device-descriptor dev0)))
             (usb-set-address dev0 address)
+            (sleep 0.002)
             (let ((dev (make-usb-device controller hub
                                         port address
                                         (devdesc-bMaxPacketSize0 desc)
                                         (usb-device-speed dev0)
                                         desc)))
+              (usb-setup-default-control-pipe dev)
               (usb-fetch-device-descriptor dev (desc-bLength desc))
               (hub-clear-port-feature hub port 'C_PORT_CONNECTION)
               (vector-set! devices address dev)
               dev))))))
 
   (define hubs (list root-hub))
-
-  ;; BIG TODO: Use interrupt descriptors instead of polling
 
   (fetch-hub-descriptor root-hub)
 
@@ -253,18 +240,27 @@
                          (lambda (dev)
                            (usb-fetch-descriptors dev)
                            (log/info "New USB device: " dev)
-                           (when (probe·usb·hub? dev)
-                             (log/debug "Found a USB hub")
-                             (let ((new-hub (make-usb-hub)))
-                               (spawn-fiber (lambda ()
-                                              (driver·usb·hub dev new-hub)))
-                               (fetch-hub-descriptor new-hub)
-                               ;; Enable power to the ports
-                               (let ((hubdesc (usb-hub-descriptor new-hub)))
-                                 (do ((i 0 (fx+ i 1)))
-                                     ((fx>? i (hubdesc-bNbrPorts hubdesc)))
-                                   (hub-set-port-feature new-hub port 'PORT_POWER)))
-                               (set! hubs (cons new-hub hubs))))
+
+                           ;; To keep things simple, always use the
+                           ;; first configuration. Most devices have a
+                           ;; single configuration.
+                           (usb-configure-device dev 0)
+
+                           (for-each
+                            (lambda (interface)
+                              (when (probe·usb·hub? dev interface)
+                                (log/debug "Found a USB hub")
+                                (let ((new-hub (make-usb-hub)))
+                                  (spawn-fiber (lambda ()
+                                                 (driver·usb·hub dev interface new-hub)))
+                                  (fetch-hub-descriptor new-hub)
+                                  ;; Enable power to the ports
+                                  (let ((hubdesc (usb-hub-descriptor new-hub)))
+                                    (do ((i 1 (fx+ i 1)))
+                                        ((fx>? i (hubdesc-bNbrPorts hubdesc)))
+                                      (hub-set-port-feature new-hub i 'PORT_POWER)))
+                                  (set! hubs (cons new-hub hubs)))))
+                            (usb-device-interfaces dev))
 
                            ;; Send a notification that there's a new
                            ;; device. If it's not a hub then whatever

@@ -13,9 +13,19 @@
   (loko drivers pci)
   ;;(loko drivers storage)
   (loko drivers usb core)
-  (loko drivers usb hid)
+
   ;;(loko drivers usb mass-storage)
-  (loko drivers usb uhci))
+  (loko drivers usb uhci)
+  (loko drivers usb ehci)
+
+  (loko drivers usb hid)
+
+  (loko drivers mouse)
+  (loko drivers usb hid-mouse)
+
+  (loko drivers keyboard)
+  (loko drivers usb hid-keyboard)
+  )
 
 (define logch (make-channel))
 
@@ -56,53 +66,94 @@
               (lambda (p)
                 (for-each (lambda (x) (display x p)) x*)))))
 
+(define (find-hid-driver hiddev)
+  ;; Check if it's a keyboard, mouse, joystick, etc and call the
+  ;; appropriate driver.
+  (cond
+    ((probe·usb·hid·mouse? hiddev)
+     (let ((mouse (make-mouse)))
+       (spawn-fiber (lambda () (driver·usb·hid·mouse hiddev mouse)))
+       (let lp ()
+         (logprint INFO "Mouse: " (get-message (mouse-event-channel mouse)))
+         (lp))))
+    ((probe·usb·hid·keyboard? hiddev)
+     (let* ((keyboard-manager (make-keyboard-manager))
+            (keyboard (make-managed-keyboard keyboard-manager)))
+       (spawn-fiber (lambda () (driver·usb·hid·keyboard hiddev keyboard)))
+       (let lp ()
+         (logprint INFO "Keyboard: "
+                   (call-with-string-output-port
+                     (lambda (p)
+                       (write (get-message (keyboard-event-channel keyboard-manager))
+                              p))))
+         (lp))))
+    (else
+     (let lp ()
+       (logprint INFO "HID data: "
+                 (perform-operation (usb-pipe-in-operation (usbhid-device-in-pipe hiddev))))
+       (lp)))))
+
 (define (manage-usb-hci controller)
   (let lp ()
     (match (get-message (usb-controller-notify-channel controller))
-      [('new-device . usbdev)
+      [('new-device . dev)
        (logprint DEBUG "Fetching descriptors...")
-       ;; Fetch all descriptors from the hardware and cache them
-       ;; on the usb-device record
-       ;;(usb-fetch-descriptors usbdev)
+       ;; The device configuration is already set. At this point we
+       ;; should find a driver for the device and spawn a fiber to
+       ;; handle it.
 
-       ;; At this point we should find a driver for the device and
-       ;; spawn a fiber to handle it.
        (logprint INFO
                  (call-with-string-output-port
                    (lambda (p)
-                     (print-usb-descriptor (usb-get-device-descriptor usbdev) p)
+                     (print-usb-descriptor (usb-get-device-descriptor dev) p)
                      (for-each (lambda (cfgdesc*)
                                  (for-each (lambda (desc)
                                              (print-usb-descriptor desc p))
                                            cfgdesc*))
-                               (usb-device-$configurations usbdev))
-                     (write usbdev p))))
-       (cond
-         #;
-         ((probe·usb·mass-storage? usbdev)
-          (let ((storage (make-storage-device "usb" 512)))
-            (spawn-fiber
-             (lambda ()
-               (driver·usb·mass-storage usbdev storage)))))
+                               (usb-device-$configurations dev))
+                     (write dev p))))
 
-         ((probe·usb·hid? usbdev)
-          (spawn-fiber
-           (lambda ()
-             (driver·usb·hid usbdev))))
-         )])
+       (for-each
+        (lambda (interface)
+          (cond
+            #;
+            ((probe·usb·mass-storage? dev interface)
+             (let ((storage (make-storage-device "usb" 512)))
+               (spawn-fiber
+                (lambda ()
+                  (driver·usb·mass-storage dev interface storage)))))
+
+            ((probe·usb·hid? dev interface)
+             (spawn-fiber
+              (lambda ()
+                (driver·usb·hid dev interface find-hid-driver))))))
+        (usb-device-interfaces dev))])
     (lp)))
 
 (send-log INFO "Scanning the PCI bus")
+(define devs (pci-scan-bus #f))
+
+(for-each
+ (lambda (dev)
+   (when (probe·pci·ehci? dev)
+     (logprint INFO "Found an EHCI controller: " dev)
+     (spawn-fiber
+      (lambda ()
+        (let ((controller (make-usb-controller)))
+          ;; (spawn-fiber (lambda () (manage-usb-hci controller)))
+          (driver·pci·ehci dev controller))))))
+ devs)
+
 (for-each
  (lambda (dev)
    (when (probe·pci·uhci? dev)
-     (logprint INFO "Found UHCI controller: " dev)
+     (logprint INFO "Found a UHCI controller: " dev)
      (spawn-fiber
       (lambda ()
         (let ((controller (make-usb-controller)))
           (spawn-fiber (lambda () (manage-usb-hci controller)))
           (driver·pci·uhci dev controller))))))
- (pci-scan-bus #f))
+ devs)
 
 (send-log INFO "Waiting for USB devices")
 

@@ -24,6 +24,8 @@
     Keyboard-RightAlt
     Keyboard-RightGUI
 
+    HID-page-Buttons
+
     HID-modifiers-Control
     HID-modifiers-Shift
     HID-modifiers-Alt
@@ -55,6 +57,9 @@
 (define-inlined Keyboard-RightShift      #xE5)
 (define-inlined Keyboard-RightAlt        #xE6)
 (define-inlined Keyboard-RightGUI        #xE7)
+
+(define-inlined HID-page-Buttons #x09)
+;; XXX: Buttons are just numbered from 1 to 65535
 
 ;; Bitmasks for modifiers
 

@@ -36,8 +36,9 @@ reclamation.
     (loko system fibers)
     (loko system logging)
     (loko system unsafe)
+    (loko system unsafe cache)
     (only (loko system $host) dma-allocate dma-free
-          enable-irq acknowledge-irq wait-irq-operation)
+          enable-irq wait-irq-operation)
     (loko drivers pci)
     (loko drivers utils)
     (loko drivers usb core)
@@ -54,10 +55,18 @@ reclamation.
 (define (log/debug . x*)
   '(log/x DEBUG x*))
 
+(define (log/debug* . x*)
+  (log/x DEBUG x*))
+
 (define (log/error . x*)
   (log/x ERROR x*))
 
+(define (log/warn . x*)
+  (log/x WARNING x*))
+
 (define (driver·uhci regs regs-size irq controller)
+  (define shutdown-cvar (make-cvar))
+
   (define-i/o uhci-regs (endianness little)
     (u16 USBCMD-ref USBCMD-set!)
     (u16 USBSTS-ref USBSTS-set!)
@@ -76,9 +85,6 @@ reclamation.
     ;; So... should read something. Only on some busses/archs, where
     ;; writes need to be posted. And it's not needed if a write is
     ;; followed by a read.
-    #f)
-
-  (define (dma-flush-writes)
     #f)
 
   (define (copy-bytevector-to-memory bv &addr)
@@ -153,15 +159,21 @@ reclamation.
   ;; and status, token, buffer pointer and four u32 reserved for the
   ;; driver (as if).
   (define TD-size 32)
-  (define TD-alignment 16)
+  (define TD-address-mask FLP-mask)
   (define TD0-LINK-LP-mask #xFFFFFFF0) ;valid address bits
   (define TD0-LINK-Vf  #b100)          ;1=depth first, 0=breadth first
   (define TD0-LINK-Q   #b010)          ;1=QH, 0=TD
   (define TD0-LINK-T   #b001)         ;1=Terminate (address not valid)
-  (define (TD-link-td! &addr &queue-physaddr)
-    (put-mem-u32 &addr (fxior TD0-LINK-Vf &queue-physaddr)))
+  (define (TD-link-td! &addr &other-td)
+    (put-mem-u32 &addr (fxior TD0-LINK-Vf &other-td)))
+  (define (TD-link-td/horiz! &addr &queue-physaddr)
+    (put-mem-u32 &addr &queue-physaddr))
   (define (TD-link-terminate! &addr)
     (put-mem-u32 &addr TD0-LINK-T))
+  (define (TD-link-td &addr)
+    (let ((x (get-mem-u32 &addr)))
+      (and (fxzero? (fxand x (fxior TD0-LINK-Q TD0-LINK-T)))
+           (fxand x TD0-LINK-LP-mask))))
 
   (define TD1-CTRL-SPD         #b100000000000000000000000000000) ;Short Packet Detect
   (define TD1-CTRL-Errors-mask #b011000000000000000000000000000) ;Error down counter
@@ -183,7 +195,10 @@ reclamation.
                          (fxior (if low-speed? TD1-CTRL-LS 0)
                                 (if isochronous? TD1-CTRL-ISO 0)
                                 (if ioc? TD1-CTRL-IOC 0)))))
+  (define (TD-set-inactive! &addr)
+    (put-mem-u32 (fx+ &addr 4) 0))
   (define (TD-status-active? &addr)
+    (load-fence)
     (not (fxzero? (fxand (get-mem-u32 (fx+ &addr 4))
                          TD1-STS-Active))))
   (define (TD-status-error? &addr)
@@ -194,6 +209,8 @@ reclamation.
                                 TD1-STS-NAK
                                 TD1-STS-CRC/Timeout
                                 TD1-STS-BitstuffErr)))))
+  (define (TD-actual-length &addr)
+    (fx+ 1 (fxand (get-mem-u32 (fx+ &addr 4)) TD1-STS-ActLen-mask)))
 
   (define TD2-TOKEN-MaxLen  #b11111111111000000000000000000000) ;Maximum Length
   (define TD2-TOKEN-D                   #b10000000000000000000) ;0=DATA0, 1=DATA1
@@ -208,8 +225,6 @@ reclamation.
   (define Length0 0)
   (define DATA1 1)
   (define DATA0 0)
-  (define EndPt0 0)
-  (define Address0 0)
   (define PID-SETUP #x2D)
   (define PID-OUT   #xE1)
   (define PID-IN    #x69)
@@ -240,37 +255,46 @@ reclamation.
            (sts (get-mem-u32 (fx+ &addr 4)))
            (token (get-mem-u32 (fx+ &addr 8))))
       `((Link-LP . ,(fxand link TD0-LINK-LP-mask))
-        (Link-Vf . ,(fxand link TD0-LINK-Vf))
-        (Link-Q . ,(fxand link TD0-LINK-Q))
-        (Link-T . ,(fxand link TD0-LINK-T))
-        (STS-Active . ,(not (fxzero? (fxand sts TD1-STS-Active))))
-        (STS-Stalled . ,(not (fxzero? (fxand sts TD1-STS-Stalled))))
-        (STS-BufferErr . ,(not (fxzero? (fxand sts TD1-STS-BufferErr))))
-        (STS-Babble . ,(not (fxzero? (fxand sts TD1-STS-Babble))))
-        (STS-NAK . ,(not (fxzero? (fxand sts TD1-STS-NAK))))
-        (STS-CRC/Timeout . ,(not (fxzero? (fxand sts TD1-STS-CRC/Timeout))))
-        (STS-BitstuffErr . ,(not (fxzero? (fxand sts TD1-STS-BitstuffErr))))
-        (STS-ActLen . ,(fxand sts TD1-STS-ActLen-mask))
-        (TOKEN-PID . ,(fxbit-field token 0 8))
+        (Link-Vf . ,(fxtest link TD0-LINK-Vf))
+        (Link-Q . ,(fxtest link TD0-LINK-Q))
+        (Link-T . ,(fxtest link TD0-LINK-T))
+        (STS-Active . ,(fxtest sts TD1-STS-Active))
+        (STS-Stalled . ,(fxtest sts TD1-STS-Stalled))
+        (STS-BufferErr . ,(fxtest sts TD1-STS-BufferErr))
+        (STS-Babble . ,(fxtest sts TD1-STS-Babble))
+        (STS-NAK . ,(fxtest sts TD1-STS-NAK))
+        (STS-CRC/Timeout . ,(fxtest sts TD1-STS-CRC/Timeout))
+        (STS-BitstuffErr . ,(fxtest sts TD1-STS-BitstuffErr))
+        (STS-ActLen . ,(fx+ 1 (fxand sts TD1-STS-ActLen-mask)))
+        (TOKEN-PID . ,(let ((pid (fxbit-field token 0 8)))
+                        (cond ((eqv? pid PID-OUT) 'OUT)
+                              ((eqv? pid PID-IN) 'IN)
+                              ((eqv? pid PID-SETUP) 'SETUP)
+                              (else pid))))
         (TOKEN-Address . ,(fxand #b1111111
                                  (fxarithmetic-shift-right token shift-TD2-TOKEN-Address)))
         (TOKEN-EndPt ,(fxand #xf (fxarithmetic-shift-right token shift-TD2-TOKEN-EndPt)))
         (TOKEN-D . ,(fxand 1 (fxarithmetic-shift-right token shift-TD2-TOKEN-D)))
         (TOKEN-MaxLen . ,(fxand mask-TD2-TOKEN-MaxLen
-                                (bitwise-arithmetic-shift-right
-                                 token shift-TD2-TOKEN-MaxLen))))))
+                                (fx+ 1 (bitwise-arithmetic-shift-right
+                                        token shift-TD2-TOKEN-MaxLen)))))))
 
   ;; Queue Head. 16-byte alignment. Two u32 for the controller and two
   ;; reserved for the driver.
   (define QH-size 16)
-  (define QH-alignment 16)
+  (define QH-address-mask #xFFFFFFF0)
   (define QH-HEAD-mask #xFFFFFFF0)    ;address of next object
   (define QH-HEAD-Q #b10)             ;1=QH, 0=TD
   (define QH-HEAD-T #b01)             ;1=Terminate (address not valid)
   (define (QH-HEAD-terminate! &addr)
     (put-mem-u32 &addr QH-HEAD-T))
   (define (QH-HEAD-link-queue! &addr &queue-physaddr)
+    (store-fence)
     (put-mem-u32 &addr (fxior &queue-physaddr QH-HEAD-Q)))
+  (define (QH-HEAD-link-queue &addr)
+    (let ((x (get-mem-u32 &addr)))
+      (and (not (fxzero? (fxand x QH-HEAD-Q)))
+           (fxand x QH-HEAD-mask))))
 
   (define QH-ELEMENT-mask #xFFFFFFF0)   ;valid address bits
   (define QH-ELEMENT-Q #b10)            ;1=QH 0=TD
@@ -278,10 +302,11 @@ reclamation.
   (define (QH-ELEMENT-terminate! &addr)
     (put-mem-u32 (fx+ &addr 4) QH-ELEMENT-T))
   (define (QH-ELEMENT-link-td! &addr &td-physaddr)
+    (store-fence)
     (put-mem-u32 (fx+ &addr 4) &td-physaddr))
   (define (QH-ELEMENT-td &addr)
     (let ((x (get-mem-u32 (fx+ &addr 4))))
-      (and (fxzero? (bitwise-and x QH-ELEMENT-Q))
+      (and (fxzero? (fxand x (fxior QH-ELEMENT-Q QH-ELEMENT-T)))
            (bitwise-and x QH-ELEMENT-mask))))
   (define (QH->list &addr)
     (let ((head (get-mem-u32 &addr))
@@ -293,9 +318,32 @@ reclamation.
         (ELEMENT-Q . ,(bitwise-and element QH-ELEMENT-Q))
         (ELEMENT-T . ,(bitwise-and element QH-ELEMENT-T)))))
 
+;;; Some memory management
+
+  ;; TODO: Slab allcator. The waste here is amazing.
+
+  (define (TD-allocate)
+    (let ((&td (dma-allocate TD-size TD-address-mask)))
+      (TD-link-terminate! &td)
+      (TD-set-inactive! &td)
+      (TD-set-address! &td 0)
+      &td))
+
+  (define (TD-free &td)
+    (dma-free &td))
+
+  (define (QH-allocate)
+    (let ((&qh (dma-allocate QH-size QH-address-mask)))
+      (QH-HEAD-terminate! &qh)
+      (QH-ELEMENT-terminate! &qh)
+      &qh))
+
+  (define (QH-free &qh)
+    (dma-free &qh))
+
 ;;; Driver state
 
-  ;; %num-ports
+  (define %num-ports 2)
   (define %original-SOF (SOFMOD-ref regs)) ;SOF determined by BIOS (1ms timing)
   (define %&frame-list #f)              ;address of the frame list
   (define %&queues #f)                  ;vector of skeleton queue heads
@@ -343,14 +391,6 @@ reclamation.
                   (millisleep 50)
                   (fxzero? (fxand (USBCMD-ref regs) CMD-HCRESET)))))))
 
-  (define (count-ports)
-    ;; Check if a port is present by testing bit 7, which always is 1
-    (do ((maxports (fxdiv (fx- regs-size 16) 2))
-         (i 0 (fx+ i 1)))
-        ((or (fx=? i maxports)
-             (fxzero? (fxand PortSC-Reserved-1 (PortSCn-ref regs i))))
-         i)))
-
   (define (init-controller)
     (log/debug "Starting UHCI controller...")
     (USBINTR-set! regs (fxior INTR-Short INTR-IOC INTR-Resume INTR-Timeout/CRC))
@@ -359,7 +399,7 @@ reclamation.
     (FRBASEADDR-set! regs %&frame-list)
     (SOFMOD-set! regs %original-SOF)
     (USBSTS-clear! regs)
-    (USBCMD-set! regs (fxior CMD-CF CMD-RS))
+    (USBCMD-set! regs (fxior CMD-CF CMD-RS CMD-MAXP))
     (reg-flush-writes))
 
   (define (uninit-controller)
@@ -377,18 +417,46 @@ reclamation.
   (define idx-Q32 5)
   (define idx-Q64 6)
   (define idx-Q128 7)
-  (define idx-QISO 8)
-  (define idx-QLS 9)
-  (define idx-QFS 10)
+  (define idx-QLS 8)
+  (define idx-QFS 9)
+  (define idx-Qbug 10)
 
-  ;; Insert a transfer descriptor in the queue. FIXME: This needs to
-  ;; be cleverer. XXX: the controller removes the td itself.
-  (define (schedule-insert-td queue-index &td-physaddr)
-    (QH-ELEMENT-link-td! (vector-ref %&queues queue-index) &td-physaddr)
-    (dma-flush-writes))
+  ;; Insert a transfer descriptor in the queue. This only handles one element!
+  (define (schedule-insert-td queue-index &td)
+    (QH-ELEMENT-link-td! (vector-ref %&queues queue-index) &td))
+
+  ;; Inserts queue head between two existing queue heads.
+  (define (schedule-insert-qh queue-index &new-qh)
+    ;; Queue heads before are:  &A       -> &C
+    ;; Afterwards they are:     &A -> &B -> &C
+    (let* ((&A (vector-ref %&queues queue-index))
+           (&B &new-qh)
+           (&C (QH-HEAD-link-queue &A)))
+      (assert &C)
+      (QH-HEAD-link-queue! &B &C)
+      (QH-HEAD-link-queue! &A &B)))
+
+  ;; Deletes a queue head previously inserted with schedule-insert-qh.
+  (define (schedule-delete-qh &qh)
+    ;; Scan the schedule and remove &qh.
+    ;; Queue heads before are:  &A -> &B -> &C
+    ;; Afterwards they are:     &A       -> &C
+    (assert (not (QH-ELEMENT-td &qh)))
+    (let lp ((&A (vector-ref %&queues idx-Q128)))
+      (cond ((QH-HEAD-link-queue &A) =>
+             (lambda (&B)
+               (if (fx=? &B &qh)
+                   (cond ((QH-HEAD-link-queue &B) =>
+                          (lambda (&C)
+                            (QH-HEAD-link-queue! &A &C)))
+                         (else
+                          (QH-HEAD-terminate! &A)))
+                   (lp &B))))
+            (else
+             (assertion-violation 'schedule-delete-qh
+                                  "Queue head not in schedule" &qh)))))
 
   (define (%allocate-frame-list!)
-    ;; TODO: check that the order and use of the queues actually makes sense.
     ;; Allocate addresses for the queue heads pointed to from the
     ;; frame list.
     (let ((Q1 (fx+ &queues (* 16 idx-Q1))) ;every 1ms
@@ -399,12 +467,14 @@ reclamation.
           (Q32 (fx+ &queues (* 16 idx-Q32)))
           (Q64 (fx+ &queues (* 16 idx-Q64)))
           (Q128 (fx+ &queues (* 16 idx-Q128))) ;every 128ms
-          ;; Control, bulk and isochronous
-          (QISO (fx+ &queues (* 16 idx-QISO)))
+          ;; Control & bulk
           (QLS (fx+ &queues (* 16 idx-QLS)))
-          (QFS (fx+ &queues (* 16 idx-QFS))))
+          (QFS (fx+ &queues (* 16 idx-QFS)))
+          ;; Workaround for a known hardware bug
+          (Qbug (fx+ &queues (* 16 idx-Qbug)))
+          (&td (fx+ &queues (* 16 (+ idx-Qbug 1)))))
       (set! %&frame-list &frame)
-      (set! %&queues (vector Q1 Q2 Q4 Q8 Q16 Q32 Q64 Q128 QISO QLS QFS))
+      (set! %&queues (vector Q1 Q2 Q4 Q8 Q16 Q32 Q64 Q128 QLS QFS Qbug))
 
       ;; Initialize each queue head and element to T
       (vector-for-each (lambda (&queue)
@@ -412,11 +482,11 @@ reclamation.
                          (QH-ELEMENT-terminate! &queue))
                        %&queues)
 
-      ;; Set up links between the queues. QFS, QLS and QISO are last
-      ;; and appear in every frame. QFS and QLS are for bulk
-      ;; transfers; QISO for isochronous; the numbered queues are for
-      ;; interrupt transfers.
-      (QH-HEAD-link-queue! QLS QISO)
+      ;; Set up links between the queues. QFS & QLS are last and
+      ;; appear in every frame. They are for control & bulk transfers.
+      ;; The numbered queues are for interrupt transfers. Isochronous
+      ;; TDs should be linked directly from the frame list.
+      (QH-HEAD-link-queue! QLS Qbug)
       (QH-HEAD-link-queue! QFS QLS)
       (QH-HEAD-link-queue! Q1 QFS)
       (QH-HEAD-link-queue! Q2 Q1)
@@ -426,6 +496,14 @@ reclamation.
       (QH-HEAD-link-queue! Q32 Q16)
       (QH-HEAD-link-queue! Q64 Q32)
       (QH-HEAD-link-queue! Q128 Q64)
+
+      ;; An inactive TD at the end of Qbug. Workaround for a hardware
+      ;; bug.
+      (TD-link-terminate! &td)
+      (TD-set-inactive! &td)
+      (TD-set-token! &td 0 0 0 0 0)
+      (TD-set-address! &td 0)
+      (QH-ELEMENT-link-td! Qbug &td)
 
       ;; Set up the frame list. This sets e.g. Q4 to be part of every
       ;; fourth frame, because it is either the first QH or linked
@@ -440,8 +518,7 @@ reclamation.
                                ((fx=? 15 (fxmod i 32)) Q16)
                                ((fx=? 31 (fxmod i 64)) Q32)
                                ((fx=? 63 (fxmod i 128)) Q64)
-                               (else Q128))))
-      (dma-flush-writes)))
+                               (else Q128))))))
 
   (define (reset-and-enable-port port)
     (log/debug "Resetting port " port)
@@ -469,93 +546,6 @@ reclamation.
           (else
            (PortSCn-set! regs port PortSC-Enable)
            (lp (fx+ i 1)))))))
-
-  ;; Perform a control transfer and read back a response from the
-  ;; device
-  (define (perform-devreq/response dev endpoint devreq timeout)
-    ;; TODO: Use the technique described on page 11-15 and also fetch
-    ;; the actual length of the received data
-    (let ((address (usb-device-address dev))
-          (low-speed? (eq? (usb-device-speed dev) 'low))
-          (bytes/req (usb-device-max-packet-size-0 dev)))
-      (let* ((total-length (devreq-wLength devreq))
-             ;; Manual memory management for the &probe-mem page
-             (&td0 &probe-mem)             ;TDs
-             (&td1 (fx+ &td0 TD-size))
-             (&data-setup (fx+ &probe-mem 1024)) ;SETUP data
-             (&data-in (fx+ &probe-mem 2048)))  ;IN data
-        (assert (fx<? (bytevector-length devreq) 1024))
-        (assert (fx<? total-length 2048)) ;1280 is max anyway
-        (log/debug "Devreq/response -> " devreq)
-        (copy-bytevector-to-memory devreq &data-setup)
-        (TD-link-td!     &td0 &td1)
-        (TD-set-control! &td0 low-speed? #f #f)
-        (TD-set-token!   &td0 (bytevector-length devreq) DATA0 endpoint address PID-SETUP)
-        (TD-set-address! &td0 &data-setup)
-        (let ((&last-td
-               (do ((index 0 (fx+ index bytes/req))
-                    (&td &td1 (fx+ &td TD-size))
-                    (&data-in &data-in (fx+ &data-in bytes/req))
-                    (D DATA1 (fxxor D 1)))
-                   ((fx>=? index total-length)
-                    &td)
-                 ;; Read the next part of the response
-                 (let ((data-in-len (fxmin (fx- total-length index) bytes/req)))
-                   (assert (fx<? (fx+ &td TD-size) &data-in))
-                   (assert (fx<? (fx- (fx+ &data-in data-in-len) &probe-mem) 4096))
-                   (TD-link-td!     &td (fx+ &td TD-size))
-                   (TD-set-control! &td low-speed? #f #f)
-                   (TD-set-token!   &td data-in-len D endpoint address PID-IN)
-                   (TD-set-address! &td &data-in)))))
-          ;; Acknowledge receipt of the response
-          (TD-link-terminate! &last-td)
-          (TD-set-control!    &last-td low-speed? #f #f)
-          (TD-set-token!      &last-td 0 DATA1 endpoint address PID-OUT)
-          (TD-set-address!    &last-td 0)
-          ;; Wait for the transfer to complete
-          (schedule-insert-td (if low-speed? idx-QLS idx-QFS) &td0)
-          (let ((status (await-transfer-descriptor &last-td timeout)))
-            (case status
-              ((ok)
-               ;; TODO: a better API will take the bytevector as an argument
-               (let ((resp (copy-memory-to-bytevector &data-in (make-bytevector total-length))))
-                 (log/debug "Devreq/response <- " resp)
-                 (values 'ok resp)))
-              (else
-               (log/debug "Error in control transfer with data. td0=" (TD->list &td0)
-                          " last-td=" (TD->list &last-td))
-               (values status #f))))))))
-
-  (define (perform-devreq/nodata dev endpoint req timeout)
-    (let ((low-speed? (eq? (usb-device-speed dev) 'low))
-          (address (usb-device-address dev)))
-      (let* ((&td0 &probe-mem)
-             (&td1 (fx+ &td0 TD-size))
-             (&data-setup (fx+ &td1 TD-size)))
-        (log/debug "Devreq/nodata -> " req)
-        (copy-bytevector-to-memory req &data-setup)
-        ;; Set the configuration
-        (TD-link-td!     &td0 &td1)
-        (TD-set-control! &td0 low-speed? #f #f)
-        (TD-set-token!   &td0 (bytevector-length req) DATA0 endpoint address PID-SETUP)
-        (TD-set-address! &td0 &data-setup)
-        ;; Read back the status
-        (TD-link-terminate! &td1)
-        (TD-set-control!    &td1 low-speed? #f #f)
-        (TD-set-token!      &td1 Length0 DATA1 endpoint address PID-IN)
-        (TD-set-address!    &td1 0)       ;unused
-        ;; Wait for the transfer to complete
-        (schedule-insert-td (if low-speed? idx-QLS idx-QFS) &td0)
-        (let ((status (await-transfer-descriptor &td1 timeout)))
-          (case status
-            ((ok)
-             (values 'ok #vu8()))
-            (else
-             (log/debug "Error in control transfer without data. td0="
-                        (TD->list &td0) " td1=" (TD->list &td1))
-             (values status #f)))))))
-
-  ;; TODO: perform-devreq/output
 
   ;; Synchronous bulk transfer
   (define (perform-bulk dev endpoint data timeout)
@@ -605,78 +595,6 @@ reclamation.
             (TD-set-token!   &td packet-len D endpoint address PID)
             (TD-set-address! &td &data))))))
 
-  (define (set-address dev new-address)
-    (let ((low-speed? (eq? (usb-device-speed dev) 'low))
-          (address (usb-device-address dev)))
-      (log/debug "Setting address...")
-      (let* ((&td0 &probe-mem)
-             (&td1 (fx+ &td0 TD-size))
-             (&data-setup (fx+ &td1 TD-size)))
-        (let ((bv (make-devreq-set-address new-address)))
-          (log/debug "Set address -> " bv)
-          (copy-bytevector-to-memory bv &data-setup)
-          ;; Set the address
-          (TD-link-td!     &td0 &td1)
-          (TD-set-control! &td0 low-speed? #f #f)
-          (TD-set-token!   &td0 (bytevector-length bv) DATA0 EndPt0 address PID-SETUP)
-          (TD-set-address! &td0 &data-setup))
-        ;; Read back the status
-        (TD-link-terminate! &td1)
-        (TD-set-control!    &td1 low-speed? #f #f)
-        (TD-set-token!      &td1 Length0 DATA1 EndPt0 address PID-IN)
-        (TD-set-address!    &td1 0)       ;unused
-        ;; Wait for the transfer to complete
-        (schedule-insert-td (if low-speed? idx-QLS idx-QFS) &td0)
-        (case (await-transfer-descriptor &td1 10)
-          ((ok)
-           (log/debug "Address set to " new-address)
-           new-address)
-          (else
-           (log/debug "Error setting the address")
-           (log/debug "TD0: " (TD->list &td0))
-           (log/debug "TD1: " (TD->list &td1))
-           #f)))))
-
-  (define (set-configuration dev configuration)
-    (let ((low-speed? (eq? (usb-device-speed dev) 'low))
-          (address (usb-device-address dev)))
-      (log/debug "Setting configuration...")
-      (let* ((&td0 &probe-mem)
-             (&td1 (fx+ &td0 TD-size))
-             (&data-setup (fx+ &td1 TD-size)))
-        (let ((bv (make-devreq-set-configuration address)))
-          (log/debug "Set config -> " bv)
-          (copy-bytevector-to-memory bv &data-setup)
-          ;; Set the configuration
-          (TD-link-td!     &td0 &td1)
-          (TD-set-control! &td0 low-speed? #f #f)
-          (TD-set-token!   &td0 (bytevector-length bv) DATA0 EndPt0 address PID-SETUP)
-          (TD-set-address! &td0 &data-setup))
-        ;; Read back the status
-        (TD-link-terminate! &td1)
-        (TD-set-control!    &td1 low-speed? #f #f)
-        (TD-set-token!      &td1 Length0 DATA1 EndPt0 address PID-IN)
-        (TD-set-address!    &td1 0)       ;unused
-        ;; Wait for the transfer to complete
-        (schedule-insert-td (if low-speed? idx-QLS idx-QFS) &td0)
-        (case (await-transfer-descriptor &td1 10)
-          ((ok)
-           (log/debug "Configuration set to " configuration)
-           #t)
-          (else
-           (log/debug "Error setting the configuration")
-           (log/debug "TD0: " (TD->list &td0))
-           (log/debug "TD1: " (TD->list &td1))
-           #f)))))
-
-  (define %num-ports
-    (begin
-      (unless (detect-controller)
-        (error 'uhci-driver "The UHCI controller did not do its dance" regs))
-      (init-controller)
-      (count-ports)))
-
-  (define shutdown-cvar (make-cvar))
   (define (cleanup)
     (signal-cvar! shutdown-cvar)
     (uninit-controller)
@@ -833,26 +751,294 @@ reclamation.
          (loop sleep-op notify-op)]
         ['shutdown #f])))
 
-;;; Main loop
+;;; Pipes
+
+  (define *interrupt-cvar* (make-cvar))
+
+  ;; Each pipe gets a queue head inserted in the schedule. They manage
+  ;; the element pointer of the queue head and insert transfer
+  ;; descriptors there.
+
+  (define (interrupt-in-pipe-task dev epdesc speed pipe-ch &qh)
+    ;; This pipe reads data from the device. This is handled with a
+    ;; ring of transfer descriptors (TDs). The queue head (QH) element
+    ;; points to one of the TDs, which are linked in a ring. When the
+    ;; device has sent data, the head TD is set to inactive and the QH
+    ;; element is set to the next TD in the ring. Our job is to try to
+    ;; keep up with the TDs and ensure that the head element is active.
+    (define low-speed? (eq? speed 'low))
+    (define endpoint (epdesc-bEndpointAddress epdesc))
+    (define address (usb-device-address dev))
+    (define max-packet-size (epdesc-wMaxPacketSize epdesc))
+    (define num-tds 32)
+    (log/debug* "Starting interrupt IN pipe task for endpoint " endpoint)
+    (assert (even? num-tds))
+    (let-values ([(&tdv &datav)
+                  (let lp ((i 0) (&td* '()) (&data* '()))
+                    (cond ((fx=? i num-tds)
+                           (values (list->vector &td*) (list->vector &data*)))
+                          (else
+                           ;; FIXME: use a better allocator for the buffers
+                           (let ((&td (TD-allocate))
+                                 (&data (dma-allocate max-packet-size #xFFFFFFF0)))
+                             (TD-set-control! &td low-speed? #f #t)
+                             (TD-set-token!   &td max-packet-size (if (fxeven? i) DATA0 DATA1)
+                                              endpoint address PID-IN)
+                             (if (null? &td*)
+                                 (TD-link-terminate! &td)
+                                 (TD-link-td/horiz! &td (car &td*)))
+                             (TD-set-address! &td &data)
+                             (lp (fx+ i 1) (cons &td &td*) (cons &data &data*))))))])
+      (define (cleanup)
+        ;; Remove the queue head from the schedule and
+        ;; deallocate everything.
+        (QH-ELEMENT-terminate! &qh)
+        (schedule-delete-qh &qh)
+        (store-fence)
+        (sleep 0.002)
+        (QH-free &qh)
+        (vector-for-each TD-free &tdv)
+        (vector-for-each dma-free &datav))
+      (guard (exn ((serious-condition? exn) (cleanup) (raise exn)))
+        (let lp ((i 0))
+          (define &td (vector-ref &tdv i))
+          (define &data (vector-ref &datav i))
+          (when (and (not (QH-ELEMENT-td &qh)) (TD-status-active? &td))
+            (QH-ELEMENT-link-td! &qh &td))
+          ;; Wait for the TD to become inactive
+          (let poll ()
+            (when (TD-status-active? &td)
+              (wait *interrupt-cvar*)
+              (poll)))
+          ;; Parse the TD status and forward it to whoever is
+          ;; interested.
+          (let ((msg (let ((len (TD-actual-length &td)))
+                       (if (or (TD-status-error? &td)
+                               (fx>? len max-packet-size))
+                           (begin
+                             ;; FIXME: Do something better than just shutting down
+                             (error 'interrupt-in-pipe-task "Transfer error" dev epdesc)
+                             'error)     ;FIXME: better report
+                           (let ((bv (make-bytevector len)))
+                             (copy-memory-to-bytevector &data bv)
+                             ;; XXX: Should include metadata about the transfer!
+                             bv)))))
+            ;; FIXME: also wait for the device shutdown, and
+            ;; deallocate the resources.
+            (put-message pipe-ch msg))
+          ;; The HCI will have popped the TD from the QH. Reactivate
+          ;; the TD and link it onto the end of the ring buffer.
+          (when (eqv? &td (QH-ELEMENT-td &qh))
+            (sleep 0.002))
+          (when (eqv? &td (QH-ELEMENT-td &qh))
+            (error 'interrupt-in-pipe-task "Controller stuck"))
+          (TD-link-terminate! &td)
+          (TD-set-control! &td low-speed? #f #t)
+          (store-fence)
+          (let ((&prev-td (vector-ref &tdv (fxmod (fx- i 1) num-tds))))
+            (TD-link-td/horiz! &prev-td &td))
+          (when (not (QH-ELEMENT-td &qh))
+            ;; The pipe was not drained fast enough and some data was
+            ;; likely lost. If you run into this you either need to
+            ;; fix your driver latency or increase num-tds.
+            (log/debug* "Overflow on EP " (number->string endpoint 16)))
+          (lp (fxmod (fx+ i 1) num-tds))))))
+
+  (define (control-pipe-task dev epdesc _speed pipe-ch &qh)
+    ;; We have our own personal queue head to enqueue tds. Control
+    ;; transfers have three stages: setup, data and status. The data
+    ;; stage is either in, out or absent.
+    (define endpoint (epdesc-bEndpointAddress epdesc))
+    (define address (usb-device-address dev))
+    (define max-packet-size (epdesc-wMaxPacketSize epdesc))
+    (define (cleanup)
+      ;; Remove the queue head from the schedule and
+      ;; deallocate everything.
+      (QH-ELEMENT-terminate! &qh)
+      (schedule-delete-qh &qh)
+      (store-fence)
+      (sleep 0.002)
+      (QH-free &qh))
+    (guard (exn ((serious-condition? exn) (cleanup) (raise exn)))
+      ;; TODO: should also wait for device shutdown
+      (let loop ()
+        (match (get-message pipe-ch)
+          [(resp-ch speed devreq bv timeout)
+           (define low-speed? (eq? speed 'low))
+           ;; A request to do a control transfer. A trusted procedure
+           ;; built the device request. If there is a data stage then data
+           ;; is either written to or read from the bytevector bv. The
+           ;; response contains the actual length of the transfer and any
+           ;; error conditions.
+           ;; (log/debug* "Control transfer: " (list devreq bv))
+           (assert (fx=? (bytevector-length devreq) 8))
+           (assert (fx>=? (bytevector-length bv) (devreq-wLength devreq)))
+           (let* ((total-length (devreq-wLength devreq))
+                  (&td0 (TD-allocate))
+                  ;; &data holds the device request followed by the
+                  ;; transfer payload.
+                  (&data (dma-allocate (fx+ total-length 8) #xFFFFFFF0))
+                  (PID (if (request-type:host->device? (devreq-bmRequestType devreq))
+                           PID-OUT PID-IN)))
+             (copy-bytevector-to-memory devreq &data)
+             (when (eqv? PID PID-OUT)
+               (copy-bytevector-to-memory bv (fx+ &data 8)))
+             ;; Setup stage
+             (TD-set-control! &td0 low-speed? #f #f)
+             (TD-set-token!   &td0 (bytevector-length devreq) DATA0 endpoint address PID-SETUP)
+             (TD-set-address! &td0 &data)
+             ;; Data stage
+             (let lp ((&prev &td0) (&td* (list &td0)) (i 0) (D DATA1))
+               (cond ((fx<? i total-length)
+                      ;; Append a transfer descriptor for part of the data
+                      (let ((&td (TD-allocate))
+                            (len (fxmin (fx- total-length i) max-packet-size)))
+                        (TD-link-td! &prev &td)
+                        (TD-set-control! &td low-speed? #f #f) ;FIXME: Short packet detect?
+                        (TD-set-token!   &td len D endpoint address PID)
+                        (TD-set-address! &td (fx+ (fx+ &data 8) i))
+                        (lp &td (cons &td &td*) (fx+ i len) (fxxor D DATA1))))
+                     (else
+                      ;; Status stage
+                      (let ((&td (TD-allocate)))
+                        (TD-link-td!        &prev &td)
+                        (TD-link-terminate! &td)
+                        (TD-set-control!    &td low-speed? #f #t) ;IRQ
+                        (TD-set-token!      &td 0 DATA1 endpoint address
+                                            (if (or (eqv? 0 total-length)
+                                                    (eqv? PID PID-OUT))
+                                                PID-IN
+                                                PID-OUT))
+                        (TD-set-address!    &td 0)
+                        (QH-ELEMENT-link-td! &qh &td0)
+                        ;; Wait for the transfer to complete.
+                        (let poll ()
+                          (when (TD-status-active? &td)
+                            (match (perform-operation
+                                    (choice-operation
+                                     (wrap-operation (wait-operation *interrupt-cvar*)
+                                                     (lambda _ 'irq))
+                                     ;; XXX: this doesn't actually count down properly
+                                     (wrap-operation (sleep-operation (/ timeout 1000))
+                                                     (lambda _ 'timeout))))
+                              ['irq (poll)]
+                              ['timeout
+                               (let ((false-alarm? (not (TD-status-active? &td))))
+                                 ((if false-alarm? log/warn log/error)
+                                  (if false-alarm?
+                                      (string-append "missing IRQ" (number->string irq))
+                                      "timeout")
+                                  " on control transfer to EP " (number->string endpoint 16)
+                                  " request=" devreq;;  " device=" dev
+                                  " status=" (reverse (map TD->list (cons &td &td*)))))])))
+                        (QH-ELEMENT-terminate! &qh)
+                        (store-fence)
+                        (cond
+                          ((TD-status-active? &td)
+                           (put-message resp-ch 'error)
+                           (sleep 0.001))
+                          ((TD-status-error? &td)
+                           (log/error "Transfer error: "
+                                      (reverse (map TD->list (cons &td &td*))))
+                           (put-message resp-ch 'error))
+                          (else
+                           (when (eqv? PID PID-IN)
+                             (copy-memory-to-bytevector (fx+ &data 8) bv))
+                           ;; FIXME: find the actual length
+                           (put-message resp-ch total-length)))
+                        (dma-free &data)
+                        (dma-free &td)
+                        (for-each dma-free &td*)
+                        (loop))))))]))))
+
+  (define (pipe-task dev epdesc speed pipe-ch &qh)
+    (case (epdesc-transfer-type epdesc)
+      ((control)
+       (control-pipe-task dev epdesc speed pipe-ch &qh))
+      ((interrupt)
+       (if (endpoint:device->host? (epdesc-bEndpointAddress epdesc))
+           (interrupt-in-pipe-task dev epdesc speed pipe-ch &qh)
+           (error 'uhci "TODO: interrupt-out-pipe-task" dev epdesc speed pipe-ch &qh)))
+      #;
+      ((bulk)
+       )
+      #;
+      ((isochronous)
+       )
+      (else
+       (error 'uhci "Internal error: invalid transfer type"
+              (epdesc-transfer-type epdesc)))))
+
+;;; Interrupt handling
+
+  (define (interrupt-task irq-token)
+    (let loop ()
+      (match (perform-operation
+              (choice-operation
+               (wrap-operation (wait-operation shutdown-cvar) (lambda _ 'shutdown))
+               (wrap-operation (wait-irq-operation irq-token) (lambda _ 'irq))))
+        ['irq
+         (let ((status (USBSTS-ref regs)))
+           (log/debug "IRQ: #b" (number->string status 2) "  " (FRNUM-ref regs))
+           ;; Check for serious errors
+           (when (fxtest status STS-HCPError)
+             (signal-cvar! shutdown-cvar)
+             (error 'driver·uhci "Host controller process error" controller status))
+           (when (fxtest status STS-HSError)
+             (signal-cvar! shutdown-cvar)
+             (error 'driver·uhci "Host system error" controller status))
+
+           (when (fxtest status STS-USBINT)
+             ;; IOC or short packet detection -- wake all pipe tasks.
+             (let ((old-cvar *interrupt-cvar*))
+               (set! *interrupt-cvar* (make-cvar))
+               (signal-cvar! old-cvar)))
+
+           (unless (eqv? status 0)
+             (USBSTS-clear! regs))
+
+           (loop))]
+
+        ['shutdown #f])))
+
+;;; Main HCI loop
+
+  (define ep0-dev0-pipe-ch #f)
 
   (define (handle-hci-request req)
     (match req
-      [('perform-devreq/response ch dev endpoint devreq timeout)
-       (let-values ([(status resp)
-                     (if (eqv? 0 (devreq-wLength devreq))
-                         (perform-devreq/nodata dev endpoint devreq timeout)
-                         (perform-devreq/response dev endpoint devreq timeout))])
-         (put-message ch (cons status resp)))]
       [('perform-bulk ch dev endpoint data timeout)
        (let-values ([(status resp) (perform-bulk dev endpoint data timeout)])
          (put-message ch (cons status resp)))]
-      ;; FIXME: Is this necessary?
-      [('set-configuration ch dev configuration)
-       (put-message ch (if (set-configuration dev configuration) (cons 'ok configuration) '(fail . #f)))]
-      ;; This is a special case in how the packets are sent since the
-      ;; address changes in the middle of the request
-      [('set-address ch dev address)
-       (put-message ch (if (set-address dev address) (cons 'ok address) '(fail . #f)))]
+
+      [('setup-pipe ch dev epdesc speed)
+       ;; Called from usb-setup-pipes. Should create a queue for the
+       ;; endpoint, spawn a fiber to handle it and return the pipe.
+       (let ((ep0-dev0 (and (eqv? 0 (usb-device-address dev))
+                            (eqv? 0 (epdesc-bEndpointAddress epdesc)))))
+         (cond
+           ((and ep0-dev0 ep0-dev0-pipe-ch)
+            ;; Endpoint 0 on device address 0 is used when setting up
+            ;; devices. It makes sense to only have a single instance
+            ;; of this task and never take it down.
+            (put-message ch (cons 'ok ep0-dev0-pipe-ch)))
+           (else
+            (log/debug* "Configuring pipe for endpoint #x"
+                        (number->string (epdesc-bEndpointAddress epdesc) 16)
+                        " on dev " dev)
+            (let ((pipe-ch (make-channel))
+                  (&qh (QH-allocate)))
+              ;; Each endpoint gets its own queue head in the schedule. The
+              ;; fiber manages the queue head and removes it when finished.
+              (let ((Q (cond ((eq? (epdesc-transfer-type epdesc) 'interrupt) idx-Q1)
+                             ((or (eq? speed 'low) ep0-dev0) idx-QLS)
+                             (else idx-QFS))))
+                (schedule-insert-qh Q &qh)
+                (spawn-fiber (lambda () (pipe-task dev epdesc speed pipe-ch &qh))))
+              (when ep0-dev0
+                (set! ep0-dev0-pipe-ch pipe-ch))
+              (put-message ch (cons 'ok pipe-ch))))))]
+
       [(req-type ch . _)
        (log/error "Unknown HCI request: " req-type)
        (put-message ch (cons 'fail 'unknown-req))]))
@@ -863,29 +1049,34 @@ reclamation.
 
   (define TIMEOUT (sleep-operation 10)) ;DEBUGGING
 
-  (log/debug "Detected " %num-ports " USB ports")
-
-  (guard (exn
-          (else
-           (log/debug "UHCI driver crashed: " exn)
-           (cleanup)
-           (raise exn)))
-    (spawn-fiber root-hub-task)
-    (spawn-fiber (lambda ()
-                   (usb-enumerator controller shutdown-cvar)))
-    (let loop ()
-      (let ((x (perform-operation
+  (unless (detect-controller)
+    (error 'driver·uhci "The UHCI controller did not do its dance" regs))
+  (init-controller)
+  (let ((irq-token (enable-irq irq)))
+    (guard (exn
+            (else
+             (log/error "UHCI driver crashed: " exn)
+             (signal-cvar! shutdown-cvar)
+             (cleanup)
+             (raise exn)))
+      (spawn-fiber root-hub-task)
+      (spawn-fiber (lambda () (usb-enumerator controller shutdown-cvar)))
+      (spawn-fiber (lambda () (interrupt-task irq-token)))
+      (let loop ()
+        (match (perform-operation
                 (choice-operation
                  ;; (wrap-operation TIMEOUT (lambda _ '(stop)))
+                 (wrap-operation (wait-operation shutdown-cvar)
+                                 (lambda _ 'shutdown))
                  (wrap-operation (get-operation request-ch)
-                                 (lambda (req) (cons 'req req)))))))
-        (case (car x)
-          ((req)
-           (handle-hci-request (cdr x))
-           (loop)))))
-    (signal-cvar! shutdown-cvar)
-    (log/debug "UHCI driver stopped")
-    (cleanup)))
+                                 (lambda (req) (cons 'req req)))))
+          [('req . req)
+           (handle-hci-request req)
+           (loop)]
+          ['shutdown #f]))
+
+      (log/debug "UHCI driver stopping")
+      (cleanup))))
 
 ;; Check that this is a device the driver supports
 (define (probe·pci·uhci? dev)
@@ -905,8 +1096,8 @@ reclamation.
                               (pci-get-u8 dev PCI-CFG-COMMAND))
                        (fxnot (fxior PCI-CMD-INTERRUPT-DISABLE
                                      PCI-CMD-MEM-SPACE))))
-    ;; Disable keyboard and mouse legacy support
-    (pci-put-u16 dev #xC0 #x8f00)
+    ;; Disable keyboard and mouse legacy support, enable PIRQ
+    (pci-put-u16 dev #xC0 #x2000)
     (driver·uhci (pcibar-base bar)
                  (pcibar-size bar)
                  (pcidev-irq dev)
