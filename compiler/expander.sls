@@ -225,6 +225,7 @@
 
     (time        (loko system time)                    #t    #t)
     (lsu         (loko system unsafe)                  #t    #t)
+    (cache       (loko system unsafe cache)            #t    #t)
     (fibers      (loko system fibers)                  #t    #t)
     (fs          (loko system file-system)             #t    #t)
     (r7          (loko system r7rs)                    #t    #t)
@@ -1152,6 +1153,13 @@
     (put-mem-u8    lsu) (put-mem-u16    lsu) (put-mem-u32    lsu) (put-mem-s61 lsu)
     (syscall       lsu)
     (bytevector-address lsu)
+
+    ;; The (loko system unsafe cache) library
+    (cache-line-flush  cache)
+    (cache-line-size   cache)
+    (memory-fence      cache)
+    (load-fence        cache)
+    (store-fence       cache)
 
     ;; The (loko system fibers) library
     (run-fibers               fibers)

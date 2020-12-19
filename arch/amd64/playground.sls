@@ -27,12 +27,13 @@
     collections
     disassemble
     stack-trace
-    valgrind)
+    valgrind
+    cache-line-size)
   (import
     (rnrs (6))
     (loko system time)
     (loko system unsafe)
-    (only (loko system $x86) rdtsc)
+    (only (loko system $x86) rdtsc cpuid)
     (only (loko system $primitives) $box-ref
           $procedure-info $processor-data-ref
           $heap-remaining
@@ -512,5 +513,9 @@
        (bytevector-u64-native-set! req 8 arg0)
        ($valgrind (bytevector-address req))))))
 
-
-)
+;; The size and alignment (in bytes) of cache-line-flush. Usually 64.
+(define cache-line-size
+  (let ((line-size
+         (let-values ([(_a b _c _d) (cpuid #x00000001)])
+           (fx* (fxbit-field b 8 16) 8))))
+    (lambda () line-size))))

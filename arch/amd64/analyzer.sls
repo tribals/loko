@@ -701,6 +701,10 @@
      (values '? (register-set 'rax 'rdx) 0))
     ((rdtscp)
      (values '? (register-set 'rax 'rdx 'rcx) 0))
+    ((clflush)
+     (values '? 0 (operand (cadr inst))))
+    ((mfence lfence sfence)
+     (values '? 0 0))
     ((syscall)
      ;; TODO: the code generator must manually record the registers
      ;; used to pass arguments. it must also do this for calls. this
