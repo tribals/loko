@@ -29,7 +29,7 @@
     (loko system logging)
     (loko system time)
     (loko system unsafe)
-    (only (loko system $host) enable-irq acknowledge-irq wait-irq-operation)
+    (only (loko system $host) enable-irq wait-irq-operation)
     (loko drivers rtc))
 
 ;; TODO: Figure out what API is needed and add channels
@@ -157,12 +157,12 @@
                (fx+ century (decode-byte (rtc-read RTC_Year)))
                tzoffset))
 
+  (define irq-token (enable-irq irq))
+
   (when (not valid-time?)
     (send-log WARNING "The mc146818 RTC time is not valid"))
 
   ;; Enable and acknowledge IRQs
-  (enable-irq irq)
-  (acknowledge-irq irq)
   (rtc-read RTC_RegC)
   ;; Enable update-ended IRQs (1 Hz).
   (rtc-write RTC_RegB (fxior B RegB_UIE))
@@ -170,14 +170,14 @@
     (match (perform-operation
             (choice-operation
              (if valid-time?
-                 (wrap-operation (wait-irq-operation irq) (lambda _ 'irq))
+                 (wrap-operation (wait-irq-operation irq-token) (lambda _ 'int))
                  (choice-operation))
              (if (null? pending)
                  (choice-operation)
                  (wrap-operation (sleep-operation 2) (lambda _ 'timeout)))
              (wrap-operation (get-operation (rtc-device-request-channel dev))
                              (lambda (x) (cons 'req x)))))
-      ['irq
+      ['int
        ;; Check the IRQ reason
        (let ((status (rtc-read RTC_RegC)))
          (cond ((not (fxzero? (fxand status RegC_UF)))
@@ -185,7 +185,6 @@
                 (let ((ticks (current-ticks))
                       (new-date (read-date)))
                   (for-each (lambda (ch) (put-message ch (cons new-date ticks))) pending)
-                  (acknowledge-irq irq)
                   (lp new-date '())))
                (else
                 (lp current-date pending))))]

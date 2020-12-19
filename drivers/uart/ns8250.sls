@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2020 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
@@ -13,7 +13,7 @@
     driver·uart)
   (import
     (rnrs (6))
-    (only (loko system $host) enable-irq acknowledge-irq wait-irq-operation)
+    (only (loko system $host) enable-irq wait-irq-operation)
     (loko match)
     (loko u8rings)
     (loko system fibers)
@@ -128,40 +128,38 @@
 
   (uart-init)
   (uart-handle-irq)
-  (acknowledge-irq irq)
-  (enable-irq irq)
+  (let ((irq-token (enable-irq irq)))
 
-  (let lp ((tx-resp-op #f))
-    (if (u8ring-empty? tx-buf)
-        (put-i/o-u8 IER (fxior IER-READ IER-LINE-STATUS IER-MODEM-STATUS))
-        (put-i/o-u8 IER (fxior IER-R/W IER-LINE-STATUS IER-MODEM-STATUS)))
-    (match (perform-operation
-            (choice-operation
-             (wrap-operation (wait-irq-operation irq) (lambda _ 'int))
-             (or tx-resp-op
-                 (if (u8ring-full? tx-buf)
-                     (choice-operation)
-                     (wrap-operation (get-operation write-ch) (lambda (x) (cons 'tx x)))))
-             (cond ((u8ring-head rx-buf) =>
-                    (lambda (byte)
-                      (wrap-operation (put-operation read-ch byte) (lambda _ 'rx))))
-                   (else (choice-operation)))))
-      ['int
-       (uart-handle-irq)
-       (acknowledge-irq irq)
-       (lp tx-resp-op)]
-      ['rx
-       ;; We've passed on a byte received from the UART
-       ;; TODO: Better RX API
-       (u8ring-dequeue! rx-buf)
-       (lp tx-resp-op)]
-      ['tx-ack
-       (lp #f)]
-      [('tx . #(ch bv start count))
-       ;; We've received a bytevector to transmit to the UART. Enqueue
-       ;; it and write as much as the UART will accept. Avoids IRQs
-       ;; for short bursts. We will respond with how much data we
-       ;; accepted.
-       (let ((n (u8ring-enqueue-bytevector! tx-buf bv start count)))
-         (uart-tx-loop)
-         (lp (wrap-operation (put-operation ch n) (lambda _ 'tx-ack))))]))))
+    (let lp ((tx-resp-op #f))
+      (if (u8ring-empty? tx-buf)
+          (put-i/o-u8 IER (fxior IER-READ IER-LINE-STATUS IER-MODEM-STATUS))
+          (put-i/o-u8 IER (fxior IER-R/W IER-LINE-STATUS IER-MODEM-STATUS)))
+      (match (perform-operation
+              (choice-operation
+               (wrap-operation (wait-irq-operation irq-token) (lambda _ 'int))
+               (or tx-resp-op
+                   (if (u8ring-full? tx-buf)
+                       (choice-operation)
+                       (wrap-operation (get-operation write-ch) (lambda (x) (cons 'tx x)))))
+               (cond ((u8ring-head rx-buf) =>
+                      (lambda (byte)
+                        (wrap-operation (put-operation read-ch byte) (lambda _ 'rx))))
+                     (else (choice-operation)))))
+        ['int
+         (uart-handle-irq)
+         (lp tx-resp-op)]
+        ['rx
+         ;; We've passed on a byte received from the UART
+         ;; TODO: Better RX API
+         (u8ring-dequeue! rx-buf)
+         (lp tx-resp-op)]
+        ['tx-ack
+         (lp #f)]
+        [('tx . #(ch bv start count))
+         ;; We've received a bytevector to transmit to the UART. Enqueue
+         ;; it and write as much as the UART will accept. Avoids IRQs
+         ;; for short bursts. We will respond with how much data we
+         ;; accepted.
+         (let ((n (u8ring-enqueue-bytevector! tx-buf bv start count)))
+           (uart-tx-loop)
+           (lp (wrap-operation (put-operation ch n) (lambda _ 'tx-ack))))])))))

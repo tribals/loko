@@ -20,7 +20,7 @@
     (loko drivers net)
     (loko drivers virtio)
     (only (loko system unsafe) put-mem-u16)
-    (only (loko system $host) enable-irq acknowledge-irq wait-irq-operation
+    (only (loko system $host) enable-irq wait-irq-operation
           dma-allocate dma-free #;memory-barrier))
 
 (define (memory-barrier . type)
@@ -135,6 +135,7 @@
         (txq (virtio-allocate-virtq reg-ctl 1))
         (ctrlq (and (fxbit-set? common-features VIRTIO_NET_F_CTRL_VQ)
                     (virtio-allocate-virtq reg-ctl 2))))
+    (define irq-token (enable-irq irq))
     (spawn-fiber
      (lambda ()
        (let lp ()
@@ -142,7 +143,7 @@
            [('hwaddr? . (? channel? resp-ch))
             (put-message resp-ch (bytevector-copy MAC))])
          (lp))))
-    (enable-irq irq)
+
     (virtio-device-status-set! reg-ctl (fxior VIRTIO_CONFIG_S_DRIVER
                                               VIRTIO_CONFIG_S_ACKNOWLEDGE
                                               VIRTIO_CONFIG_S_DRIVER_OK))
@@ -154,7 +155,7 @@
               (choice-operation
                (if (or (eqv? 0 (virtq-num-free txq))
                        (not rx-pkt))
-                   (wrap-operation (wait-irq-operation irq) (lambda _ 'irq))
+                   (wrap-operation (wait-irq-operation irq-token) (lambda _ 'int))
                    (choice-operation))
                (if (not rx-pkt)
                    (choice-operation)
@@ -164,12 +165,12 @@
                    (choice-operation)
                    (wrap-operation (get-operation (iface-tx-ch iface))
                                    (lambda (x) (cons 'tx x))))))
-        ['irq
+        ['int
          ;; The device wants us to know that it has used a
          ;; descriptor (or it's from another device). If we're not
          ;; trying to forward a netpkt to rx-ch then we try to get a
          ;; buffer from the receive virtq.
-         (virtio-isr-status! reg-ctl)  ;resets interrupt status
+         (virtio-isr-status! reg-ctl)   ;resets interrupt status
          (memory-barrier)
          (let ((rx-pkt (or rx-pkt (rxq-get-frame rxq))))
            (when rx-pkt
@@ -180,7 +181,6 @@
                (when len
                  (netpkt-free! pkt)
                  (lp-free))))
-           (acknowledge-irq irq)
            (lp rx-pkt))]
 
         ['rx-ack

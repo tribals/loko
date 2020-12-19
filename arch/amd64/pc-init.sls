@@ -782,17 +782,6 @@
                   (pcb-msg-set! pcb 'ok))
                  (else
                   (pcb-msg-set! pcb 'error)))))
-        ((disable-irq)
-         (let ((irq (vector-ref msg 1)))
-           (when DEBUG
-             (write msg)
-             (flush-output-port (current-output-port)))
-           ;; XXX: Only one pcb per interrupt
-           (cond ((fx<=? 0 irq 15)
-                  (vector-set! *irq-vectors* (fx+ PIC-vector-offset irq) #f)
-                  (pcb-msg-set! pcb 'ok))
-                 (else
-                  (pcb-msg-set! pcb 'error)))))
         ((acknowledge-irq)
          (let ((irq (vector-ref msg 1)))
            (when DEBUG

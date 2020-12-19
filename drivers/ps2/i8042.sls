@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2020 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
@@ -32,7 +32,7 @@
     (loko drivers ps2 core)
     (loko system fibers)
     (loko system unsafe)
-    (only (loko system $host) enable-irq acknowledge-irq wait-irq-operation))
+    (only (loko system $host) enable-irq wait-irq-operation))
 
 ;; i8042 KBC commands
 (define KBC-READ-COMMAND-BYTE   #x20)
@@ -121,11 +121,10 @@
     (vector-for-each u8ring-clear! rx-bufs)
 
     ;; Normal operations. Enables IRQs and the ports.
-    (acknowledge-irq irq-port-1)
-    (acknowledge-irq irq-port-2)
-    (enable-irq irq-port-1)
-    (enable-irq irq-port-2)
-    (i8042-configure 'normal))
+    (let ((irq-token-1 (enable-irq irq-port-1))
+          (irq-token-2 (enable-irq irq-port-2)))
+      (i8042-configure 'normal)
+      (values irq-token-1 irq-token-2)))
 
   ;; Configure the controller. We may want to talk with the controller
   ;; only, in polling mode, or we want normal operation with IRQs.
@@ -233,56 +232,54 @@
     (wrap-operation (get-operation (PS/2-port-tx-channel (vector-ref data-ports port)))
                     (lambda (data) (cons 'tx (cons port data)))))
 
-  (i8042-init)
-  (let loop ()
-    (match (perform-operation
-            (choice-operation
-             (wrap-operation (wait-irq-operation irq-port-1) (lambda _ 'int-port-1))
-             (wrap-operation (wait-irq-operation irq-port-2) (lambda _ 'int-port-2))
-             (wrap-operation (get-operation command-ch) (lambda (x) (cons 'cmd x)))
-             (tx-op 0)
-             (tx-op 1)
-             (rx-op 0)
-             (rx-op 1)))
-      ;; Handle and acknowledge IRQs
-      ['int-port-1
-       (i8042-handle-irq)
-       (acknowledge-irq irq-port-1)
-       (loop)]
-      ['int-port-2
-       (i8042-handle-irq)
-       (acknowledge-irq irq-port-2)
-       (loop)]
+  (let-values ([(irq-token-1 irq-token-2) (i8042-init)])
+    (let loop ()
+      (match (perform-operation
+              (choice-operation
+               (wrap-operation (wait-irq-operation irq-token-1) (lambda _ 'int-port-1))
+               (wrap-operation (wait-irq-operation irq-token-2) (lambda _ 'int-port-2))
+               (wrap-operation (get-operation command-ch) (lambda (x) (cons 'cmd x)))
+               (tx-op 0)
+               (tx-op 1)
+               (rx-op 0)
+               (rx-op 1)))
+        ;; Handle and acknowledge IRQs
+        ['int-port-1
+         (i8042-handle-irq)
+         (loop)]
+        ['int-port-2
+         (i8042-handle-irq)
+         (loop)]
 
-      [('rx . port)
-       ;; We've passed on a byte received on one of the ports
-       (u8ring-dequeue! (vector-ref rx-bufs port))
-       (loop)]
-      [('tx port . #(ch byte timeout))
-       ;; We've been asked to relay data to one of the ports. The
-       ;; response will be sent over the rx channel.
-       ;; TODO: put-operation
-       (when DEBUG
-         (write (list '> port (number->string byte 16)))
-         (newline))
-       (put-message ch (i8042-tx port byte timeout))
-       (loop)]
+        [('rx . port)
+         ;; We've passed on a byte received on one of the ports
+         (u8ring-dequeue! (vector-ref rx-bufs port))
+         (loop)]
+        [('tx port . #(ch byte timeout))
+         ;; We've been asked to relay data to one of the ports. The
+         ;; response will be sent over the rx channel.
+         ;; TODO: put-operation
+         (when DEBUG
+           (write (list '> port (number->string byte 16)))
+           (newline))
+         (put-message ch (i8042-tx port byte timeout))
+         (loop)]
 
-      [('cmd . cmd)
-       (match cmd
-         [((? channel? ch) 'flush (? fixnum? port))
-          (cond ((fx<=? 1 port (vector-length rx-bufs))
-                 (u8ring-clear! (vector-ref rx-bufs (fx- port 1)))
-                 (put-message ch 'ok)
-                 (loop))
-                (else
-                 (put-message ch 'out-of-range)
-                 (loop)))]
-         [((? channel? ch) . _)
-          (put-message ch 'bad-command)
-          (loop)]
-         [else
-          (loop)])])))
+        [('cmd . cmd)
+         (match cmd
+           [((? channel? ch) 'flush (? fixnum? port))
+            (cond ((fx<=? 1 port (vector-length rx-bufs))
+                   (u8ring-clear! (vector-ref rx-bufs (fx- port 1)))
+                   (put-message ch 'ok)
+                   (loop))
+                  (else
+                   (put-message ch 'out-of-range)
+                   (loop)))]
+           [((? channel? ch) . _)
+            (put-message ch 'bad-command)
+            (loop)]
+           [else
+            (loop)])]))))
 
 (define (driver·isa·i8042 controller)
   (define port-1 (make-PS/2-port controller 1))

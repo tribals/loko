@@ -25,10 +25,8 @@
     dma-allocate
     dma-free
 
-    ;; IRQ/signal handling
+    ;; IRQ handling
     enable-irq
-    disable-irq
-    acknowledge-irq
     wait-irq-operation
 
     ;; POSIX signals
@@ -62,7 +60,7 @@
     (loko runtime buddy)
     (loko runtime fibers)
     (except (loko system $host) dma-allocate dma-free
-            enable-irq disable-irq acknowledge-irq wait-irq-operation
+            enable-irq acknowledge-irq wait-irq-operation
             signal-signal! enable-signal acknowledge-signal
             wait-signal-operation)
     (only (loko runtime context) CPU-VECTOR:SCHEDULER-RUNNING?
@@ -164,7 +162,17 @@
 
 ;;; IRQ support
 
+;; The handling of the interrupt controller is done in the scheduler.
+;; This code gets notified by the scheduler when an interrupt has been
+;; triggered, and tells the scheduler to enable or acknowledge an
+;; interrupt. Multiple devices and driver can share an IRQ number, so
+;; some mechanism is needed to support that. The solution here is to
+;; assign sequence numbers to interrupts and require that every user
+;; of this API passes around some state.
+
 (define *interrupt-cvars* (make-vector 256 #f))
+(define *interrupt-seq* (make-vector 16 0))
+(define *interrupt-ack* (make-vector 16 -1))
 
 (define (handle-scheduler-wait-reply vec reply who)
   ;; The scheduler will update vec.
@@ -176,7 +184,9 @@
        ;; This is currently just IRQ vector numbers, but can be used to
        ;; implement message passing between processes.
        (cond ((and (fixnum? msg) (vector-ref *interrupt-cvars* msg))
-              => signal-cvar!))))
+              => (lambda (cvar)
+                   (vector-set! *interrupt-seq* msg (+ 1 (vector-ref *interrupt-seq* msg)))
+                   (signal-cvar! cvar))))))
     (else
      (error who "Unknown reply from scheduler" reply))))
 
@@ -184,24 +194,49 @@
   (assert (fx<=? 0 irq 15))
   (unless (vector-ref *interrupt-cvars* irq)
     (vector-set! *interrupt-cvars* irq (make-cvar)))
-  ($process-yield `#(enable-irq ,irq)))
+  ($process-yield `#(enable-irq ,irq))
+  ;; This is an IRQ token:
+  ;; - IRQ number
+  ;; - Sequence number being serviced
+  (let ((ack (vector-ref *interrupt-ack* irq)))
+    (vector irq ack)))
 
-(define (disable-irq irq)
-  (assert (fx<=? 0 irq 15))
-  ($process-yield `#(disable-irq ,irq)))
+(define (acknowledge-irq token)
+  (assert (vector? token))
+  (let* ((irq (vector-ref token 0))
+         (servicing (vector-ref token 1))
+         (latest (vector-ref *interrupt-seq* irq))
+         (latest-acked (vector-ref *interrupt-ack* irq)))
+    ;; If the interrupt being serviced is later than the latest ack'd,
+    ;; then ack everything up until the latest seen sequence number.
+    (when (> servicing latest-acked)
+      (vector-set! *interrupt-ack* irq latest)
+      (vector-set! *interrupt-cvars* irq (make-cvar))
+      (let ((vec (vector 'wait 0 #f)))
+        (handle-scheduler-wait-reply vec ($process-yield `#(acknowledge-irq ,irq ,vec))
+                                     'acknowledge-irq)))))
 
-(define (acknowledge-irq irq)
-  (define timeout 0)
-  (assert (fx<=? 0 irq 15))
-  (when timeout
-    (assert (not (fxnegative? timeout))))
-  (let ((vec (vector 'wait timeout #f)))
-    (vector-set! *interrupt-cvars* irq (make-cvar))
-    (handle-scheduler-wait-reply vec ($process-yield `#(acknowledge-irq ,irq ,vec))
-                                 'acknowledge-irq)))
-
-(define (wait-irq-operation irq)
-  (wait-operation (vector-ref *interrupt-cvars* irq)))
+(define (wait-irq-operation token)
+  (assert (vector? token))
+  (let* ((irq (vector-ref token 0))
+         (servicing (vector-ref token 1))
+         (latest (vector-ref *interrupt-seq* irq)))
+    (cond ((not (> latest servicing))
+           ;; No new IRQ arrived since the one being serviced.
+           ;; Wait for a new one.
+           (acknowledge-irq token)
+           (wrap-operation (wait-operation (vector-ref *interrupt-cvars* irq))
+                           (lambda _
+                             (vector-set! token 1 (vector-ref *interrupt-seq* irq))
+                             token)))
+          (else
+           ;; A new IRQ has already arrived, there is no need to wait.
+           (let ((cvar (make-cvar)))
+             (signal-cvar! cvar)
+             (wrap-operation (wait-operation cvar)
+                             (lambda _
+                               (vector-set! token 1 latest)
+                               token)))))))
 
 ;;; POSIX signal support
 

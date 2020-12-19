@@ -43,7 +43,7 @@
     (loko drivers net)
     (loko drivers pci)
     (loko drivers utils)
-    (only (loko system $host) enable-irq acknowledge-irq wait-irq-operation
+    (only (loko system $host) enable-irq wait-irq-operation
           dma-allocate dma-free))
 
 (define (probe·pci·rtl8169? dev)
@@ -353,6 +353,7 @@
   (define oldest-txd 0)
   (define used-txds 0)
   (define rx-pkt #f)
+  (define irq-token (enable-irq irq))
 
   (define (allocate-rx-buf! i)
     (let ((&buf (dma-allocate rx-mtu (fxnot 7))))
@@ -404,7 +405,7 @@
 
     (match (perform-operation
             (choice-operation
-             (wrap-operation (wait-irq-operation irq) (lambda _ 'int))
+             (wrap-operation (wait-irq-operation irq-token) (lambda _ 'int))
              (if rx-pkt
                  (wrap-operation (put-operation (iface-rx-ch iface) rx-pkt)
                                  (lambda _ 'rx-ack))
@@ -417,8 +418,8 @@
       ['int
        (let ((isr (ISR-ref regs)))
          ;; Acknowledge all interrupt reasons
-         (ISR-set! regs int-all)
-         (acknowledge-irq irq)
+         (unless (eqv? 0 (fxand isr int-all))
+           (ISR-set! regs int-all))
          (lp))]
 
       ['rx-ack
@@ -472,6 +473,5 @@
               (else
                (stop (pcibar-base bar0) &rx &tx)
                (raise exn)))
-        (enable-irq irq)
         (rtl8169-main irq (pcibar-base bar0) &rx &tx iface)
         (stop (pcibar-base bar0) &rx &tx))))))

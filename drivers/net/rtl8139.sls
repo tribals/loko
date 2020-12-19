@@ -32,7 +32,7 @@
     (loko drivers net)
     (loko drivers utils)
     (loko system unsafe)
-    (only (loko system $host) enable-irq acknowledge-irq wait-irq-operation
+    (only (loko system $host) enable-irq wait-irq-operation
           dma-allocate dma-free))
 
 (define (fxalign i alignment)
@@ -270,6 +270,7 @@
 
 (define (rtl8139-main irq regs &rxbuf iface)
   (define tx-pkts (make-vector 4 #f))
+  (define irq-token (enable-irq irq))
   (send-log DEBUG "RTL8139 driver started")
   (spawn-fiber
    (lambda ()
@@ -284,7 +285,7 @@
   (let lp ((offset 0) (rx-pkt #f) (next-txd 0))
     (match (perform-operation
             (choice-operation
-             (wrap-operation (wait-irq-operation irq) (lambda _ 'int))
+             (wrap-operation (wait-irq-operation irq-token) (lambda _ 'int))
              (if (not rx-pkt)
                  (choice-operation)
                  (wrap-operation (put-operation (iface-rx-ch iface) rx-pkt)
@@ -296,9 +297,9 @@
       ['int
        (let ((isr (ISR-ref regs)))
          (let-values ([(offset rx-pkt) (rtl8139-rx-dequeue! regs &rxbuf offset rx-pkt)])
-           ;; Acknowledge all interrupt reasons
-           (ISR-set! regs int-all)
-           (acknowledge-irq irq)
+           (unless (eqv? (fxand isr int-all) 0)
+             ;; Acknowledge all interrupt reasons
+             (ISR-set! regs int-all))
            (lp offset rx-pkt next-txd)))]
 
       ['rx-ack
@@ -348,7 +349,6 @@
             (else
              (stop (pcibar-base bar0) &rxbuf)
              (raise exn)))
-      (enable-irq irq)
       (rtl8139-reset (pcibar-base bar0) &rxbuf)
       (rtl8139-main irq (pcibar-base bar0) &rxbuf iface)
       (stop (pcibar-base bar0) &rxbuf)))))

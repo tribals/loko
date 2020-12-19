@@ -37,7 +37,7 @@
     (loko drivers net)
     (loko drivers utils)
     (loko system unsafe)
-    (only (loko system $host) enable-irq acknowledge-irq wait-irq-operation
+    (only (loko system $host) enable-irq wait-irq-operation
           dma-allocate dma-free))
 
 (define (memory-barrier) 'todo)
@@ -490,6 +490,7 @@
 
   (let-values ([(&rx*) (make-receive-frame-area)]
                [(&tx-bufs &tx*) (make-transfer-descriptors)])
+    (define irq-token (enable-irq irq))
     ;; Start the receive and control units
     (SCB-pointer-set! regs (car &rx*))
     (SCB-command-set! regs RU-start)
@@ -498,8 +499,6 @@
     (SCB-command-set! regs CU-start)
 
     ;; Enable IRQs for all reasons
-    (enable-irq irq)
-    (acknowledge-irq irq)
     (SCB-irq-mask-set! regs 0)
 
     ;; XXX: (car &tx*) always points to a descriptor with the
@@ -517,7 +516,7 @@
                  (if rx-pkt
                      (wrap-operation (put-operation (iface-rx-ch iface) rx-pkt)
                                      (lambda _ 'rx-ack))
-                     (wrap-operation (wait-irq-operation irq) (lambda _ 'irq)))
+                     (wrap-operation (wait-irq-operation irq-token) (lambda _ 'int)))
                  ;; If we have a free tx descriptor then we can accept
                  ;; a packet to transmit
                  (if have-free-tx?
@@ -525,10 +524,9 @@
                                      (lambda (x) (cons 'tx x)))
                      (choice-operation))))
 
-          ['irq
+          ['int
            (let-values ([(&rx* rx-pkt) (e100-rx-dequeue regs &rx* rx-pkt)])
              (SCB-STAT/ACK-set! regs #xff) ;ack all interrupts
-             (acknowledge-irq irq)
              (lp &rx* rx-pkt &tx* pending*))]
 
           ['rx-ack

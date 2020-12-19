@@ -14,14 +14,29 @@
     (struct pack)
     (loko match)
     (loko system fibers)
+    (loko system logging)
     (loko system unsafe)
     (only (loko system $host)
-          enable-irq acknowledge-irq wait-irq-operation
+          enable-irq wait-irq-operation
           dma-allocate dma-free)
     (loko drivers pci)
     (loko drivers ata core))
 
-(define DEBUG #t)
+(define (log/x severity x*)
+  (send-log severity
+            (call-with-string-output-port
+              (lambda (p)
+                (for-each (lambda (x) (display x p)) x*)))
+            'SUBSYSTEM 'usb-core))
+
+(define (log/error . x*)
+  (log/x ERROR x*))
+
+(define (log/warn . x*)
+  (log/x WARNING x*))
+
+(define (log/debug . x*)
+  (log/x DEBUG x*))
 
 (define (probe·pci·ide? dev)
   (and (eqv? (pcidev-base-class dev) #x01)
@@ -193,21 +208,14 @@
   (define (wait-irq drive-number)
     (let lp ()
       (let* ((x (perform-operation (choice-operation
-                                    (wrap-operation (wait-irq-operation irq)
+                                    (wrap-operation (wait-irq-operation irq-token)
                                                     (lambda _ 'irq))
                                     (wrap-operation (sleep-operation command-timeout)
                                                     (lambda _ 'timeout)))))
              (status (get-i/o-u8 reg-cmd-status)))
         (cond ((eqv? (fxand status ata-status-BSY) 0)
                (when (and (eq? x 'timeout) (not (eqv? status 0)))
-                 (display (list 'T status)) (newline)
-                 #;
-                 (write ;; raise-continuable
-                  (condition
-                   (make-warning)
-                   (make-who-condition 'driver·ide)
-                   (make-message-condition "The ATA controller IRQ is not working")
-                   (make-irritants-condition (list drive-number)))))
+                 (log/warn "IDE controller missing IRQ: status=" status " drive=" drive-number))
                #f)
               (else
                (if (eq? x 'irq)
@@ -217,7 +225,6 @@
   ;; Map ATA-8 ACS inputs to ATA8-APT
   (define (ide-send-command drive-number cmd)
     (wait-for-ready)
-    (acknowledge-irq irq)
     (match cmd
       [#(feature count lba device command)
        (let* ((device (fxarithmetic-shift-right device 8))
@@ -345,6 +352,7 @@
     (let lp ()
       (match (wait-irq drive-number)
         ['(error timeout)
+         (log/warn "IDE timeout for drive-number=" drive-number)
          (put-i/o-u8 reg-bmide-command 0)
          (list 'error 'timeout)]
         [_
@@ -386,8 +394,9 @@
   (define bounce-length 4096)
   (define &buf (dma-allocate bounce-length #xfffff000))
 
+  (define irq-token (enable-irq irq))
+
   (bmide-clear)
-  (enable-irq irq)
 
   ;; TODO: The response should probably be sent in the choice-operation
   (let lp ()
