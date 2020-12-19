@@ -52,6 +52,13 @@
   (loko drivers ps2 keyboard)
   (loko drivers usb hid-numbers)
 
+  (loko drivers usb core)
+  (loko drivers usb uhci)
+  (loko drivers usb ehci)
+  (loko drivers usb hid)
+  (loko drivers usb hid-mouse)
+  (loko drivers usb hid-keyboard)
+
   (loko drivers rtc)
   (loko drivers rtc mc146818)
   (srfi :19 time)
@@ -729,6 +736,7 @@
            (cond ((eqv? severity DEBUG) (text-color White))
                  ((eqv? severity INFO) (text-color LightGreen))
                  ((eqv? severity ERROR) (text-color LightRed))
+                 ((eqv? severity WARNING) (text-color Yellow))
                  (else (text-color Default)))
            (print (severity->symbol severity))
            (text-color Default)
@@ -807,6 +815,55 @@
                (else
                 (sleep 0.5)
                 (retry))))))))
+
+;;; USB
+
+
+(define (find-hid-driver hiddev)
+  (cond
+    ((probe·usb·hid·mouse? hiddev)
+     (let ((mouse (make-managed-mouse mouse-manager)))
+       (driver·usb·hid·mouse hiddev mouse)))
+    ((probe·usb·hid·keyboard? hiddev)
+     (let ((keyboard (make-managed-keyboard keyboard-manager)))
+       (driver·usb·hid·keyboard hiddev keyboard)))
+    (else
+     (let lp ()
+       (log/debug "Unknown HID data: "
+                  (perform-operation (usb-pipe-in-operation (usbhid-device-in-pipe hiddev))))
+       (lp)))))
+
+(define (manage-usb-hci controller)
+  (let lp ()
+    (match (get-message (usb-controller-notify-channel controller))
+      [('new-device . dev)
+       ;; The device configuration is already set. At this point we
+       ;; should find a driver for the device and spawn a fiber to
+       ;; handle it.
+
+       (log/info (call-with-string-output-port
+                   (lambda (p)
+                     (print-usb-descriptor (usb-get-device-descriptor dev) p)
+                     (for-each (lambda (cfgdesc*)
+                                 (for-each (lambda (desc) (print-usb-descriptor desc p))
+                                           cfgdesc*))
+                               (usb-device-$configurations dev)))))
+
+       (for-each (lambda (interface)
+                   (cond
+                     #;
+                     ((probe·usb·mass-storage? dev interface)
+                      (let ((storage (make-storage-device "usb" 512)))
+                        (spawn-fiber
+                         (lambda ()
+                           (driver·usb·mass-storage dev interface storage)))))
+
+                     ((probe·usb·hid? dev interface)
+                      (spawn-fiber
+                       (lambda ()
+                         (driver·usb·hid dev interface find-hid-driver))))))
+                 (usb-device-interfaces dev))])
+    (lp)))
 
 ;;; Disk stuff
 
@@ -1129,6 +1186,26 @@
                    (let ((iface (make-iface 'ethernet)))
                      (spawn-fiber (lambda () (driver·pci·eepro100 dev iface)))
                      (start-networking iface)))))
+          devs)
+
+(for-each (lambda (dev)
+            (when (probe·pci·ehci? dev)
+              (log/info "Found an EHCI controller: " dev)
+              (spawn-fiber
+               (lambda ()
+                 (let ((controller (make-usb-controller)))
+                   ;; (spawn-fiber (lambda () (manage-usb-hci controller)))
+                   (driver·pci·ehci dev controller))))))
+          devs)
+
+(for-each (lambda (dev)
+            (when (probe·pci·uhci? dev)
+              (log/info "Found a UHCI controller: " dev)
+              (spawn-fiber
+               (lambda ()
+                 (let ((controller (make-usb-controller)))
+                   (spawn-fiber (lambda () (manage-usb-hci controller)))
+                   (driver·pci·uhci dev controller))))))
           devs)
 
 (screen-refresh)
