@@ -180,7 +180,9 @@
                             (write thunk p)
                             (when (message-condition? exn)
                               (display ": " p)
-                              (display (condition-message exn) p))))
+                              (display (condition-message exn) p))
+                            (display " -- " p)
+                            (display exn p)))
                         'EXCEPTION exn)
               #;
               (print-condition exn (current-error-port))))
