@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2020 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
@@ -21,6 +21,7 @@
     (rnrs (6))
     (loko match)
     (loko system fibers)
+    (loko system logging)
     (loko drivers keyboard)
     (loko drivers ps2 core)
     (loko drivers usb hid-numbers))
@@ -372,7 +373,8 @@
       ;; The controller is translating to set 1
       ((#x43 #x41 #x3f) (driver-PS/2-kbd-scancodes port 1 command-ch callback))
       (else
-       (display "PS/2 keyboard scancode set response not understood: ")
-       (write set)
-       (newline)
+       (send-log WARNING
+                 (string-append
+                  "PS/2 keyboard scancode set response not understood: "
+                  (call-with-string-output-port (lambda (p) (write set p)))))
        (driver·PS/2·hotplug port hotplug-ch))))))
