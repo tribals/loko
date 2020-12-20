@@ -905,6 +905,7 @@ reclamation.
     (define address (usb-device-address dev))
     (define max-packet-size (epdesc-wMaxPacketSize epdesc))
     (define low-speed? (eq? speed 'low))
+    (define D DATA0)
     (define (cleanup)
       ;; Remove the queue head from the schedule and
       ;; deallocate everything.
@@ -930,7 +931,7 @@ reclamation.
                   (PID (if (endpoint:host->device? endpoint) PID-OUT PID-IN)))
              (when (eqv? PID PID-OUT)
                (copy-bytevector-to-memory bv &data))
-             (let lp ((&last-td #f) (&td0 #f) (&td* (list &td0)) (i 0) (D DATA1))
+             (let lp ((&last-td #f) (&td0 #f) (&td* (list &td0)) (i 0))
                (cond ((fx<? i total-length)
                       ;; Append a transfer descriptor for part of the data
                       (let ((&td (TD-allocate))
@@ -941,7 +942,8 @@ reclamation.
                         (TD-set-control! &td low-speed? #f (fx=? total-length (fx+ i len)))
                         (TD-set-token!   &td len D endpoint address PID)
                         (TD-set-address! &td (fx+ &data i))
-                        (lp &td (or &td0 &td) (cons &td &td*) (fx+ i len) (fxxor D DATA1))))
+                        (set! D (fxxor D DATA1))
+                        (lp &td (or &td0 &td) (cons &td &td*) (fx+ i len))))
                      (else
                       ;; Status stage
                       (QH-ELEMENT-link-td! &qh &td0)
