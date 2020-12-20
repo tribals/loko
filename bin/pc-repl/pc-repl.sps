@@ -58,17 +58,22 @@
   (loko drivers usb hid)
   (loko drivers usb hid-mouse)
   (loko drivers usb hid-keyboard)
+  (loko drivers usb mass-storage)
 
   (loko drivers rtc)
   (loko drivers rtc mc146818)
   (srfi :19 time)
 
+  (loko drivers ata atapi)
   (loko drivers ata core)
   (loko drivers ata drive)
   (loko drivers ata ide)
   (loko drivers ata identify)
-  (loko drivers pci)
+  (loko drivers scsi block)
+  (loko drivers scsi core)
   (loko drivers storage)
+
+  (loko drivers pci)
 
   (fs partitions common)
   (fs partitions mbr)
@@ -867,12 +872,14 @@
 
        (for-each (lambda (interface)
                    (cond
-                     #;
                      ((probe·usb·mass-storage? dev interface)
-                      (let ((storage (make-storage-device "usb" 512)))
-                        (spawn-fiber
-                         (lambda ()
-                           (driver·usb·mass-storage dev interface storage)))))
+                      (spawn-fiber
+                       (lambda ()
+                         (define (get-scsi-req-channel)
+                           (let ((scsi-req-ch (make-channel)))
+                             (put-message scsi-manager-ch (cons 'new-device scsi-req-ch))
+                             scsi-req-ch))
+                         (driver·usb·mass-storage dev interface get-scsi-req-channel))))
 
                      ((probe·usb·hid? dev interface)
                       (spawn-fiber
@@ -893,9 +900,9 @@
           (else
            (lp start (fx+ end 1))))))
 
-(define (log-device-info identify-block)
+(define (log-device-info device-type identify-block)
   (let-values ([(logical physical) (ata-identify:ata-sector-size identify-block)])
-    (log/info "Found an ATA drive with model " (ata-identify:model-number identify-block)
+    (log/info "Found an " device-type " drive with model " (ata-identify:model-number identify-block)
               ", serial " (ata-identify:serial-number identify-block)
               ", firmware " (ata-identify:firmware-revision identify-block)
               ", commands: " (ata-identify:supported-command-set identify-block)
@@ -986,115 +993,107 @@
        (log/debug "New storage device: " storage)
        (spawn-fiber
         (lambda ()
-          ;; Scan the partition table and list root directories of
-          ;; FAT filesystems
-          #;
-          (let ((resp-ch (make-channel)))
-            (put-message (storage-device-request-channel storage)
-                         (list resp-ch 'read
-                               ;; Read sector 0 on normal media and sector 16 on CD/DVD
-                               (if (eqv? (storage-device-logical-sector-size storage) 2048)
-                                   16
-                                   0)
-                               1))
-            (log/info (list 'sector: (get-message resp-ch))))
-          (let ((read-sector (make-sector-reader storage 0 #f))
-                (sector-size (storage-device-logical-sector-size storage)))
-            (let ((mbr (read-mbr read-sector)))
-              ;; XXX: Real applications should probably check the MBR
-              ;; to verify that it's a protective MBR. It could have
-              ;; been overwritten with a valid MBR, in which case
-              ;; gpt1 is likely an out of date GPT backup.
-              (let-values ([(gpt0 gpt1) (read-gpt read-sector #f)])
-                (log/info "MBR: " mbr)
-                (when (parttable-valid? gpt0)
-                  (log/info "GPT0: " gpt0))
-                (when (parttable-valid? gpt1)
-                  (log/info "GPT1: " gpt1))
-                (let ((table (cond ((parttable-valid? gpt0) gpt0)
-                                   ((parttable-valid? gpt1) gpt1)
-                                   (else mbr))))
-                  (for-each
-                   (lambda (part)
-                     (define GPT-TYPE-EFI-System
-                       #vu8(#xC1 #x2A #x73 #x28
-                                 #xF8 #x1F #x11 #xD2 #xBA #x4B
-                                 #x00 #xA0 #xC9 #x3E #xC9 #x3B))
-                     (when (or (member (part-type part)
-                                       '(1 4 6 #xb #xc #xd #xe #xef))
-                               (equal? (part-type part) GPT-TYPE-EFI-System))
-                       (log/info "Mounting the FAT file system on " part)
-                       (let* ((dev (storage-device->fatfs-device storage
-                                                                 (part-start-lba part)
-                                                                 (part-end-lba part)))
-                              (fs (open-fatfs dev)))
-                         (define (parse-filename who filename)
-                           (if (string=? filename "/")
-                               '()
-                               (let ((components (string-split filename #\/)))
-                                 (cond ((and (not (string=? filename ""))
-                                             (char=? (string-ref filename 0) #\/))
-                                        (cdr components))
-                                       (else
-                                        (condition
-                                         (make-i/o-filename-error filename)
-                                         (make-who-condition who)
-                                         (make-message-condition "Bad filename")))))))
-                         (define (open-file filename file-options buffer-mode who)
-                           (define no-create (enum-set-member? 'no-create file-options))
-                           (define no-fail (enum-set-member? 'no-fail file-options))
-                           (define no-truncate (enum-set-member? 'no-truncate file-options))
-                           (define create (not no-create))
-                           (define fail (not no-fail))
-                           (define truncate (not no-truncate))
-                           ;; (log/info (list filename file-options buffer-mode who))
-                           (let ((path/err (parse-filename 'open-file filename))
-                                 (flags (case who
-                                          ((open-file-output-port open-file-input/output-port)
-                                           (if (and fail create)
-                                               (fxior fatfs-open/create fatfs-open/exclusive)
-                                               (if truncate
-                                                   (if (and no-fail create)
-                                                       (fxior fatfs-open/create fatfs-open/truncate)
-                                                       fatfs-open/truncate)
-                                                   (if (and no-fail create)
-                                                       fatfs-open/create
-                                                       0))))
-                                          (else 0)))
-                                 (access-mode (case who
-                                                ((open-file-input-port) fatfs-open/read)
-                                                ((open-file-output-port) fatfs-open/write)
-                                                ((open-file-input/output-port) fatfs-open/read+write))))
-                             (if (or (pair? path/err) (null? path/err))
-                                 (guard (exn
-                                         ((and (who-condition? exn)
-                                               (eq? (condition-who exn) 'fatfs-open-file))
-                                          (raise
-                                            (condition exn (make-i/o-filename-error filename)))))
-                                   (fatfs-open-file fs path/err (fxior access-mode flags)))
-                                 (raise
-                                   (condition path/err
-                                              (make-irritants-condition
-                                               (list filename file-options buffer-mode)))))))
-                         (define (file-exists? fn)
-                           (let ((path/err (parse-filename 'file-exists? fn)))
-                             (if (or (pair? path/err) (null? path/err))
-                                 (fatfs-file-exists? fs path/err)
-                                 (raise path/err))))
-                         (define (directory-files fn hidden?)
-                           (let ((path/err (parse-filename 'directory-files fn)))
-                             (if (or (pair? path/err) (null? path/err))
-                                 (fatfs-directory-files fs path/err)
-                                 (raise path/err))))
-                         (log/debug fs)
-                         (log/info "FAT root directory: "
-                                   (fatfs-directory-files fs '()))
-                         (install-vfs 'open-file open-file
-                                      'file-exists? file-exists?
-                                      'directory-files directory-files
-                                      )
-                         (library-directories (cons "/lib" (library-directories))))))
-                   (parttable-partitions table))))))))])
+          ;; Scan the partition table and list root directories of FAT
+          ;; filesystems. Skip 2048-byte sector drives for now, they
+          ;; are CD drives.
+          (unless (eqv? (storage-device-logical-sector-size storage) 2048)
+            (let ((read-sector (make-sector-reader storage 0 #f))
+                  (sector-size (storage-device-logical-sector-size storage)))
+              (let ((mbr (read-mbr read-sector)))
+                ;; XXX: Real applications should probably check the MBR
+                ;; to verify that it's a protective MBR. It could have
+                ;; been overwritten with a valid MBR, in which case
+                ;; gpt1 is likely an out of date GPT backup.
+                (let-values ([(gpt0 gpt1) (read-gpt read-sector #f)])
+                  (log/info "MBR: " mbr)
+                  (when (parttable-valid? gpt0)
+                    (log/info "GPT0: " gpt0))
+                  (when (parttable-valid? gpt1)
+                    (log/info "GPT1: " gpt1))
+                  (let ((table (cond ((parttable-valid? gpt0) gpt0)
+                                     ((parttable-valid? gpt1) gpt1)
+                                     (else mbr))))
+                    (for-each
+                     (lambda (part)
+                       (define GPT-TYPE-EFI-System
+                         #vu8(#xC1 #x2A #x73 #x28
+                                   #xF8 #x1F #x11 #xD2 #xBA #x4B
+                                   #x00 #xA0 #xC9 #x3E #xC9 #x3B))
+                       (when (or (member (part-type part)
+                                         '(1 4 6 #xb #xc #xd #xe #xef))
+                                 (equal? (part-type part) GPT-TYPE-EFI-System))
+                         (log/info "Mounting the FAT file system on " part)
+                         (let* ((dev (storage-device->fatfs-device storage
+                                                                   (part-start-lba part)
+                                                                   (part-end-lba part)))
+                                (fs (open-fatfs dev)))
+                           (define (parse-filename who filename)
+                             (if (string=? filename "/")
+                                 '()
+                                 (let ((components (string-split filename #\/)))
+                                   (cond ((and (not (string=? filename ""))
+                                               (char=? (string-ref filename 0) #\/))
+                                          (cdr components))
+                                         (else
+                                          (condition
+                                           (make-i/o-filename-error filename)
+                                           (make-who-condition who)
+                                           (make-message-condition "Bad filename")))))))
+                           (define (open-file filename file-options buffer-mode who)
+                             (define no-create (enum-set-member? 'no-create file-options))
+                             (define no-fail (enum-set-member? 'no-fail file-options))
+                             (define no-truncate (enum-set-member? 'no-truncate file-options))
+                             (define create (not no-create))
+                             (define fail (not no-fail))
+                             (define truncate (not no-truncate))
+                             ;; (log/info (list filename file-options buffer-mode who))
+                             (let ((path/err (parse-filename 'open-file filename))
+                                   (flags (case who
+                                            ((open-file-output-port open-file-input/output-port)
+                                             (if (and fail create)
+                                                 (fxior fatfs-open/create fatfs-open/exclusive)
+                                                 (if truncate
+                                                     (if (and no-fail create)
+                                                         (fxior fatfs-open/create fatfs-open/truncate)
+                                                         fatfs-open/truncate)
+                                                     (if (and no-fail create)
+                                                         fatfs-open/create
+                                                         0))))
+                                            (else 0)))
+                                   (access-mode (case who
+                                                  ((open-file-input-port) fatfs-open/read)
+                                                  ((open-file-output-port) fatfs-open/write)
+                                                  ((open-file-input/output-port) fatfs-open/read+write))))
+                               (if (or (pair? path/err) (null? path/err))
+                                   (guard (exn
+                                           ((and (who-condition? exn)
+                                                 (eq? (condition-who exn) 'fatfs-open-file))
+                                            (raise
+                                              (condition exn (make-i/o-filename-error filename)))))
+                                     (fatfs-open-file fs path/err (fxior access-mode flags)))
+                                   (raise
+                                     (condition path/err
+                                                (make-irritants-condition
+                                                 (list filename file-options buffer-mode)))))))
+                           (define (file-exists? fn)
+                             (let ((path/err (parse-filename 'file-exists? fn)))
+                               (if (or (pair? path/err) (null? path/err))
+                                   (fatfs-file-exists? fs path/err)
+                                   (raise path/err))))
+                           (define (directory-files fn hidden?)
+                             (let ((path/err (parse-filename 'directory-files fn)))
+                               (if (or (pair? path/err) (null? path/err))
+                                   (fatfs-directory-files fs path/err)
+                                   (raise path/err))))
+                           (log/debug fs)
+                           (log/info "FAT root directory: "
+                                     (fatfs-directory-files fs '()))
+                           (install-vfs 'open-file open-file
+                                        'file-exists? file-exists?
+                                        'directory-files directory-files
+                                        )
+                           (library-directories (cons "/lib" (library-directories))))))
+                     (parttable-partitions table)))))))))])
     (lp)))
 
 (spawn-fiber (lambda ()
@@ -1102,6 +1101,34 @@
                                (append '(SUBSYSTEM "storage")
                                        (current-log-fields))])
                  (manage-storage))))
+
+(define scsi-manager-ch (make-channel))
+(spawn-fiber
+ (lambda ()
+   (let lp ()
+     (match (get-message scsi-manager-ch)
+       [('new-device . ch)
+        (spawn-fiber
+         (lambda ()
+           (match (probe·scsi ch)
+             [((and (or 'SBC 'MMC) class) inq vpd-id)
+              (log/info "Found a SCSI SBC/MMC compatible device."
+                        " INQUIRY: " inq " VPD ID: " vpd-id)
+              (let* ((scsidev (make-scsi-device ch inq))
+                     (storage (let-values ([(max-lba sector-size)
+                                            (scsi·block·read-capacity scsidev)])
+                                ;; FIXME: this can't be the right way?
+                                (let ((sector-size (or sector-size
+                                                       (case class
+                                                         ((MMC) 2048)
+                                                         (else 512)))))
+                                  (make-storage-device "SCSI logical unit" sector-size)))))
+                (put-message storage-manager-ch (list 'new-storage storage))
+                (driver·scsi·block scsidev storage))]
+             [(_ inq vpd-id)
+              (log/info "No driver for this SCSI device."
+                        " INQUIRY: " inq " VPD ID: " vpd-id)])))])
+     (lp))))
 
 (define (ata-manager controller)
   (let lp ()
@@ -1112,24 +1139,17 @@
         (lambda ()
           (match (probe·ata ch)
             [('ata . identify-block)
-             (log-device-info identify-block)
+             (log-device-info 'ATA identify-block)
              (let-values ([(logical _) (ata-identify:ata-sector-size identify-block)])
                (let* ((atadev (make-ata-device controller ch identify-block))
                       (storage (make-storage-device "ATA drive" logical)))
                  (put-message storage-manager-ch (list 'new-storage storage))
                  (driver·ata·drive atadev storage)))]
 
-            #;
             [('atapi . identify-block)
-             (log/info "ATAPI device")
-             (log-device-info identify-block)
-             ;; TODO: Make a new SCSI logical unit and set the ATAPI
-             ;; device as the request channel
+             (log-device-info 'ATAPI identify-block)
              (let ((scsi-req-ch (make-channel)))
                (put-message scsi-manager-ch (cons 'new-device scsi-req-ch))
-               ;; XXX: The ATAPI driver currently prints some debug
-               ;; stuff and there's a concurrency bug around ports...
-               (sleep 5)
                (driver·ata·atapi (make-ata-device controller ch identify-block)
                                  scsi-req-ch))]
 
