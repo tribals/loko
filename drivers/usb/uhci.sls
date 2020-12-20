@@ -196,19 +196,24 @@ reclamation.
                                 (if isochronous? TD1-CTRL-ISO 0)
                                 (if ioc? TD1-CTRL-IOC 0)))))
   (define (TD-set-inactive! &addr)
-    (put-mem-u32 (fx+ &addr 4) 0))
+    (put-mem-u32 (fx+ &addr 4) 0)
+    (store-fence))
   (define (TD-status-active? &addr)
     (load-fence)
-    (not (fxzero? (fxand (get-mem-u32 (fx+ &addr 4))
-                         TD1-STS-Active))))
+    (fxtest (get-mem-u32 (fx+ &addr 4))
+            TD1-STS-Active))
   (define (TD-status-error? &addr)
-    (not (fxzero? (fxand (get-mem-u32 (fx+ &addr 4))
-                         (fxior TD1-STS-Stalled
-                                TD1-STS-BufferErr
-                                TD1-STS-Babble
-                                TD1-STS-NAK
-                                TD1-STS-CRC/Timeout
-                                TD1-STS-BitstuffErr)))))
+    (load-fence)
+    (fxtest (get-mem-u32 (fx+ &addr 4))
+            (fxior TD1-STS-Stalled
+                   TD1-STS-BufferErr
+                   TD1-STS-Babble
+                   TD1-STS-NAK
+                   TD1-STS-CRC/Timeout
+                   TD1-STS-BitstuffErr)))
+  (define (TD-stalled? &addr)
+    (fxtest (get-mem-u32 (fx+ &addr 4))
+            TD1-STS-Stalled))
   (define (TD-actual-length &addr)
     (fx+ 1 (fxand (get-mem-u32 (fx+ &addr 4)) TD1-STS-ActLen-mask)))
 
@@ -357,18 +362,6 @@ reclamation.
   (define (millisleep ms)
     (sleep (/ ms 1000)))
 
-  ;; FIXME: Make this and the callers asynchronous
-  (define (await-transfer-descriptor &td timeout)
-    (let lp ((waited 1))
-      (millisleep 1)
-      (cond ((TD-status-active? &td)
-             (if (fx>=? waited timeout)
-                 'timeout
-                 (lp (fx+ waited 1))))
-            ((TD-status-error? &td)
-             'error)
-            (else 'ok))))
-
   ;; Reset the controller and attached devices
   (define (global-reset)
     (USBCMD-set! regs CMD-GRESET)
@@ -420,10 +413,6 @@ reclamation.
   (define idx-QLS 8)
   (define idx-QFS 9)
   (define idx-Qbug 10)
-
-  ;; Insert a transfer descriptor in the queue. This only handles one element!
-  (define (schedule-insert-td queue-index &td)
-    (QH-ELEMENT-link-td! (vector-ref %&queues queue-index) &td))
 
   ;; Inserts queue head between two existing queue heads.
   (define (schedule-insert-qh queue-index &new-qh)
@@ -546,54 +535,6 @@ reclamation.
           (else
            (PortSCn-set! regs port PortSC-Enable)
            (lp (fx+ i 1)))))))
-
-  ;; Synchronous bulk transfer
-  (define (perform-bulk dev endpoint data timeout)
-    (assert (not (eq? (usb-device-speed dev) 'low)))
-    ;; XXX: need special a special case for this?
-    (assert (not (equal? data #vu8())))
-    (let ((address (usb-device-address dev))
-          (PID (if (endpoint:host->device? endpoint) PID-OUT PID-IN))
-          (bytes/req 64)) ;FIXME: get this from the endpoint descriptor
-      (let* ((total-length (bytevector-length data))
-             ;; Manual memory management for the &probe-mem page
-             (&td0 &probe-mem)
-             (&data0 (fx+ &probe-mem 2048)))
-        (assert (fx<? (bytevector-length data) 2048))
-        (when (endpoint:host->device? endpoint)
-          (log/debug "Perform bulk -> (" endpoint ") " data)
-          (copy-bytevector-to-memory data &data0))
-        (do ((index 0 (fx+ index bytes/req))
-             (&td &td0 (fx+ &td TD-size))
-             (&prev #f &td)
-             (&data &data0 (fx+ &data bytes/req))
-             (D DATA0 (fxxor D 1)))
-            ((fx>=? index total-length)
-             ;; Wait for the transfer to complete
-             (schedule-insert-td idx-QFS &td0)
-             (let ((status (await-transfer-descriptor &prev timeout)))
-               (case status
-                 ((ok)
-                  ;; TODO: get the actual length of the data
-                  (cond ((endpoint:host->device? endpoint)
-                         (values 'ok 0))
-                        (else
-                         (copy-memory-to-bytevector &data0 data)
-                         (log/debug "<- (" endpoint ") " data)
-                         (values 'ok 0))))
-                 (else
-                  (log/debug "TD0: " (TD->list &td0))
-                  (log/debug "Last TD: " (TD->list &td))
-                  (values status #f)))))
-          ;; Enqueue the next packet
-          (let ((packet-len (fxmin (fx- total-length index) bytes/req)))
-            (assert (fx<? (fx+ &td TD-size) &data))
-            (when &prev
-              (TD-link-td! &prev &td))
-            (TD-link-terminate! &td)
-            (TD-set-control! &td #f #f #f)
-            (TD-set-token!   &td packet-len D endpoint address PID)
-            (TD-set-address! &td &data))))))
 
   (define (cleanup)
     (signal-cvar! shutdown-cvar)
@@ -838,16 +779,15 @@ reclamation.
           (let ((&prev-td (vector-ref &tdv (fxmod (fx- i 1) num-tds))))
             (TD-link-td/horiz! &prev-td &td))
           (when (not (QH-ELEMENT-td &qh))
-            ;; The pipe was not drained fast enough and some data was
-            ;; likely lost. If you run into this you either need to
-            ;; fix your driver latency or increase num-tds.
-            (log/debug* "Overflow on EP " (number->string endpoint 16)))
+            ;; The pipe was not drained fast enough to keep up with
+            ;; the device. If you run into this you should fix your
+            ;; driver's or program's latency.
+            (log/debug "Overflow on EP " (number->string endpoint 16)))
           (lp (fxmod (fx+ i 1) num-tds))))))
 
   (define (control-pipe-task dev epdesc _speed pipe-ch &qh)
-    ;; We have our own personal queue head to enqueue tds. Control
-    ;; transfers have three stages: setup, data and status. The data
-    ;; stage is either in, out or absent.
+    ;; Control transfers have three stages: setup, data and status.
+    ;; The data stage is either in, out or absent.
     (define endpoint (epdesc-bEndpointAddress epdesc))
     (define address (usb-device-address dev))
     (define max-packet-size (epdesc-wMaxPacketSize epdesc))
@@ -864,6 +804,8 @@ reclamation.
       (let loop ()
         (match (get-message pipe-ch)
           [(resp-ch speed devreq bv timeout)
+           ;; The speed is an argument because the control pipe for
+           ;; device address 0 is reused over and over.
            (define low-speed? (eq? speed 'low))
            ;; A request to do a control transfer. A trusted procedure
            ;; built the device request. If there is a data stage then data
@@ -877,16 +819,17 @@ reclamation.
                   (&td0 (TD-allocate))
                   ;; &data holds the device request followed by the
                   ;; transfer payload.
-                  (&data (dma-allocate (fx+ total-length 8) #xFFFFFFF0))
+                  (&devreq (dma-allocate (fx+ total-length 8) #xFFFFFFF0))
+                  (&data (fx+ &devreq 8))
                   (PID (if (request-type:host->device? (devreq-bmRequestType devreq))
                            PID-OUT PID-IN)))
-             (copy-bytevector-to-memory devreq &data)
+             (copy-bytevector-to-memory devreq &devreq)
              (when (eqv? PID PID-OUT)
-               (copy-bytevector-to-memory bv (fx+ &data 8)))
+               (copy-bytevector-to-memory bv &data))
              ;; Setup stage
              (TD-set-control! &td0 low-speed? #f #f)
              (TD-set-token!   &td0 (bytevector-length devreq) DATA0 endpoint address PID-SETUP)
-             (TD-set-address! &td0 &data)
+             (TD-set-address! &td0 &devreq)
              ;; Data stage
              (let lp ((&prev &td0) (&td* (list &td0)) (i 0) (D DATA1))
                (cond ((fx<? i total-length)
@@ -896,7 +839,7 @@ reclamation.
                         (TD-link-td! &prev &td)
                         (TD-set-control! &td low-speed? #f #f) ;FIXME: Short packet detect?
                         (TD-set-token!   &td len D endpoint address PID)
-                        (TD-set-address! &td (fx+ (fx+ &data 8) i))
+                        (TD-set-address! &td (fx+ &data i))
                         (lp &td (cons &td &td*) (fx+ i len) (fxxor D DATA1))))
                      (else
                       ;; Status stage
@@ -938,18 +881,111 @@ reclamation.
                            (put-message resp-ch 'error)
                            (sleep 0.001))
                           ((TD-status-error? &td)
-                           (log/error "Transfer error: "
-                                      (reverse (map TD->list (cons &td &td*))))
-                           (put-message resp-ch 'error))
+                           (cond ((TD-stalled? &td)
+                                  ;; Endpoints can stall to show they
+                                  ;; don't support an operation.
+                                  (put-message resp-ch 'stalled))
+                                 (else
+                                  (log/error "Transfer error: "
+                                             (reverse (map TD->list (cons &td &td*))))
+                                  (put-message resp-ch 'error))))
                           (else
                            (when (eqv? PID PID-IN)
-                             (copy-memory-to-bytevector (fx+ &data 8) bv))
+                             (copy-memory-to-bytevector &data bv))
                            ;; FIXME: find the actual length
                            (put-message resp-ch total-length)))
-                        (dma-free &data)
+                        (dma-free &devreq)
                         (dma-free &td)
                         (for-each dma-free &td*)
                         (loop))))))]))))
+
+  (define (bulk-pipe-task dev epdesc speed pipe-ch &qh)
+    ;; Bulk transfer of data from the device (IN) or from the host (OUT).
+    (define endpoint (epdesc-bEndpointAddress epdesc))
+    (define address (usb-device-address dev))
+    (define max-packet-size (epdesc-wMaxPacketSize epdesc))
+    (define low-speed? (eq? speed 'low))
+    (define (cleanup)
+      ;; Remove the queue head from the schedule and
+      ;; deallocate everything.
+      (QH-ELEMENT-terminate! &qh)
+      (schedule-delete-qh &qh)
+      (store-fence)
+      (sleep 0.002)
+      (QH-free &qh))
+    (guard (exn ((serious-condition? exn) (cleanup) (raise exn)))
+      ;; TODO: should also wait for device shutdown
+      (let loop ()
+        (match (get-message pipe-ch)
+          [(resp-ch bv timeout)
+           ;; A request to do a bulk transfer. A trusted procedure
+           ;; built the request. Data is either written to or read
+           ;; from the bytevector bv. The response contains the actual
+           ;; length of the transfer and any error conditions.
+           (let* ((total-length (bytevector-length bv))
+                  (&td0 (TD-allocate))
+                  ;; &data holds the device request followed by the
+                  ;; transfer payload.
+                  (&data (dma-allocate total-length #xFFFFFFF0))
+                  (PID (if (endpoint:host->device? endpoint) PID-OUT PID-IN)))
+             (when (eqv? PID PID-OUT)
+               (copy-bytevector-to-memory bv &data))
+             (let lp ((&last-td #f) (&td0 #f) (&td* (list &td0)) (i 0) (D DATA1))
+               (cond ((fx<? i total-length)
+                      ;; Append a transfer descriptor for part of the data
+                      (let ((&td (TD-allocate))
+                            (len (fxmin (fx- total-length i) max-packet-size)))
+                        (when &last-td
+                          (TD-link-td! &last-td &td))
+                        ;; FIXME: Short packet detect?
+                        (TD-set-control! &td low-speed? #f (fx=? total-length (fx+ i len)))
+                        (TD-set-token!   &td len D endpoint address PID)
+                        (TD-set-address! &td (fx+ &data i))
+                        (lp &td (or &td0 &td) (cons &td &td*) (fx+ i len) (fxxor D DATA1))))
+                     (else
+                      ;; Status stage
+                      (QH-ELEMENT-link-td! &qh &td0)
+                      ;; Wait for the transfer to complete.
+                      (sleep 0.001)
+                      (let poll ()
+                        (when (TD-status-active? &last-td)
+                          (match (perform-operation
+                                  (choice-operation
+                                   (wrap-operation (wait-operation *interrupt-cvar*)
+                                                   (lambda _ 'irq))
+                                   ;; XXX: this doesn't actually count down properly
+                                   (wrap-operation (sleep-operation (/ timeout 1000))
+                                                   (lambda _ 'timeout))))
+                            ['irq (poll)]
+                            ['timeout
+                             (let ((false-alarm? (not (TD-status-active? &last-td))))
+                               ((if false-alarm? log/warn log/error)
+                                (if false-alarm?
+                                    (string-append "missing IRQ" (number->string irq))
+                                    "timeout")
+                                " on control transfer to EP " (number->string endpoint 16)
+                                " status=" (reverse (map TD->list &td*))))])))
+                      (QH-ELEMENT-terminate! &qh)
+                      (store-fence)
+                      (cond
+                        ((TD-status-active? &last-td)
+                         (put-message resp-ch 'error)
+                         (sleep 0.001))
+                        ((TD-status-error? &last-td)
+                         (cond ((TD-stalled? &last-td)
+                                (put-message resp-ch 'stalled))
+                               (else
+                                (log/error "Transfer error: "
+                                           (reverse (map TD->list &td*)))
+                                (put-message resp-ch 'error))))
+                        (else
+                         (when (eqv? PID PID-IN)
+                           (copy-memory-to-bytevector &data bv))
+                         ;; FIXME: find the actual length
+                         (put-message resp-ch total-length)))
+                      (dma-free &data)
+                      (for-each dma-free &td*)
+                      (loop)))))]))))
 
   (define (pipe-task dev epdesc speed pipe-ch &qh)
     (case (epdesc-transfer-type epdesc)
@@ -959,9 +995,8 @@ reclamation.
        (if (endpoint:device->host? (epdesc-bEndpointAddress epdesc))
            (interrupt-in-pipe-task dev epdesc speed pipe-ch &qh)
            (error 'uhci "TODO: interrupt-out-pipe-task" dev epdesc speed pipe-ch &qh)))
-      #;
       ((bulk)
-       )
+       (bulk-pipe-task dev epdesc speed pipe-ch &qh))
       #;
       ((isochronous)
        )
@@ -1007,9 +1042,6 @@ reclamation.
 
   (define (handle-hci-request req)
     (match req
-      [('perform-bulk ch dev endpoint data timeout)
-       (let-values ([(status resp) (perform-bulk dev endpoint data timeout)])
-         (put-message ch (cons status resp)))]
 
       [('setup-pipe ch dev epdesc speed)
        ;; Called from usb-setup-pipes. Should create a queue for the

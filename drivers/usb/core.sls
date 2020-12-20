@@ -128,8 +128,9 @@
 
     ;; Perform USB transfers (synchronous calls)
     usb-control-transfer
-    usb-bulk-transfer
-    usb-interrupt-transfer
+    usb-bulk-write
+    usb-bulk-read
+    ;; usb-interrupt-read usb-interrupt-write
 
     ;; Change a device's configuration (synchronous call)
     usb-set-configuration
@@ -149,8 +150,8 @@
     make-usb-pipe
     usb-pipe?
     usb-pipe-descriptor
-    usb-pipe-out-operation
-    usb-pipe-in-operation
+    usb-pipe-out-operation         ;OUT interrupt/isochronous endpoints
+    usb-pipe-in-operation          ;IN interrupt/isochronous endpoints
     usb-pipe-in?
     usb-pipe-out?
 
@@ -536,45 +537,38 @@
         ['error
          (error 'usb-control-transfer "Transfer error"
                 dev bmRequestType bRequest wValue wIndex data timeout)]
-        [actual-length actual-length
-                       (values 'ok data)]))))
+        [actual-length/stall
+         ;; Returns 'stalled if the transfer stalled, otherwise the
+         ;; actual length of the transfer (might not be implemented in
+         ;; the HCI driver).
+         actual-length/stall]))))
 
-;; Synchronous procedure to perform a bulk transfer.
-(define (usb-bulk-transfer dev endpoint data timeout)
-  (define (perform-bulk dev endpoint data timeout)
-    (let ((ch (make-channel)))
-      (put-message (usb-controller-request-channel (usb-device-controller dev))
-                   (list 'perform-bulk ch dev endpoint data timeout))
-      (let ((resp (get-message ch)))
-        (values (car resp) (cdr resp)))))
-  (assert (fx<? (bytevector-length data) 1280))
-  (let-values ([(status resp) (perform-bulk dev endpoint data timeout)])
-    (case status
-      ((ok) resp)                     ;actual length
-      (else (error 'usb-bulk-transfer "Transfer error" dev endpoint timeout)))))
+;; Synchronous procedure to perform a bulk write.
+(define (usb-bulk-write pipe bv timeout)
+  (assert (fx<? (bytevector-length bv) 1280))
+  (unless (and (usb-pipe-out? pipe)
+               (eq? (epdesc-transfer-type (usb-pipe-descriptor pipe)) 'bulk))
+    (assertion-violation 'usb-bulk-write "Not an bulk OUT endpoint" pipe))
+  (let ((resp-ch (make-channel)))
+    (put-message (usb-pipe-ch pipe) (list resp-ch bv timeout))
+    (match (get-message resp-ch)
+      ['error (error 'usb-bulk-write "Transfer error" pipe)]
+      [actual-length actual-length])))
 
-;; Synchronous procedure to perform an interrupt transfer.
-;; FIXME: this API can be provided, but it should use the usb-pipe mechanism
-(define (usb-interrupt-transfer dev endpoint data timeout)
-  (define (perform-interrupt dev endpoint data timeout)
-    (let ((ch (make-channel)))
-      (put-message (usb-controller-request-channel (usb-device-controller dev))
-                   (list 'perform-interrupt ch dev endpoint data timeout))
-      (let ((resp (get-message ch)))
-        (values (car resp) (cdr resp)))))
-  (assert (fx<=? 0 endpoint #xff))
-  (assert (fx<=? (bytevector-length data)
-                 (case (usb-device-speed dev)
-                   ((low) 8)
-                   ((full) 64)
-                   (else 1024))))
-  (assert (fx<=? 0 timeout (greatest-fixnum)))
-  (let-values ([(status resp) (perform-interrupt dev endpoint data timeout)])
-    (case status
-      ((ok) resp)                     ;actual length
-      (else (error 'usb-interrupt-transfer "Transfer error" dev endpoint timeout)))))
+;; Synchronous procedure to perform a bulk read. The bytevector is
+;; modified in place.
+(define (usb-bulk-read pipe bv timeout)
+  (assert (fx<? (bytevector-length bv) 1280))
+  (unless (and (usb-pipe-in? pipe)
+               (eq? (epdesc-transfer-type (usb-pipe-descriptor pipe)) 'bulk))
+    (assertion-violation 'usb-bulk-read "Not a bulk IN endpoint" pipe))
+  (let ((resp-ch (make-channel)))
+    (put-message (usb-pipe-ch pipe) (list resp-ch bv timeout))
+    (match (get-message resp-ch)
+      ['error (error 'usb-bulk-read "Transfer error" pipe)]
+      [actual-length actual-length])))
 
-;;;
+;;; Standard control transfers
 
 ;; Synchronous procedure to select a device configuration. Only one
 ;; device configuration can be active at any time.
@@ -586,7 +580,6 @@
   (usb-control-transfer dev 0 devreq-SET_ADDRESS address 0 #vu8() DEFAULT-TIMEOUT))
 
 ;;;
-
 
 (define (usb-fetch-descriptors dev)
   (assert (not (usb-device-$configurations dev)))
@@ -713,13 +706,19 @@
                 (usb-pipe-$ch-set! pipe (perform-setup-pipe dev (usb-pipe-descriptor pipe)))))
             (usb-interface-pipes int)))
 
+;; This operation finishes when there is data on the pipe. The
+;; operation return the data as a bytevector. It works with interrupt
+;; and isochronous endpoints.
 (define (usb-pipe-in-operation pipe)
-  (unless (usb-pipe-in? pipe)
+  (unless (and (usb-pipe-in? pipe)
+               (memq (epdesc-transfer-type (usb-pipe-descriptor pipe)) '(interrupt isochronous)))
     (assertion-violation 'usb-pipe-in-operation "Not an IN endpoint" pipe))
   (get-operation (usb-pipe-ch pipe)))
 
-(define (usb-pipe-out-operation pipe msg)
-  (unless (usb-pipe-out? pipe)
-    (assertion-violation 'usb-pipe-in-operation "Not an OUT endpoint" pipe))
-  ;; FIXME: check the type of the message
-  (put-operation (usb-pipe-ch pipe) msg)))
+;; This operation finishes when the bytes are in the queue.
+(define (usb-pipe-out-operation pipe bv)
+  (unless (and (usb-pipe-out? pipe)
+               (eq? (epdesc-transfer-type (usb-pipe-descriptor pipe)) 'interrupt))
+    (assertion-violation 'usb-pipe-interrupt-out-operation "Not an interrupt OUT endpoint" pipe))
+  (assert (bytevector? bv))
+  (put-operation (usb-pipe-ch pipe) bv)))
