@@ -21,6 +21,14 @@ run: $(PROGRAM) testdisk.img testdisc.iso
 	  -hda testdisk.img \
 	  -cdrom testdisc.iso
 
+run-usb: $(PROGRAM) testdisk.img testdisc.iso
+	qemu-system-x86_64 -enable-kvm -kernel $(PROGRAM) -m 512 \
+	  -debugcon vc -serial stdio \
+	  -usb \
+	  -drive id=my_usb_disk,file=testdisk.img,if=none \
+	  -device usb-storage,drive=my_usb_disk
+## FIXME: Can QEMU emulate a USB CD-ROM drive?
+
 testpart.img: README.md
 	dd if=/dev/zero of=$@ bs=512 count=2880
 	mformat -f 1440 -i $@

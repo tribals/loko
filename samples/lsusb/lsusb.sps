@@ -11,21 +11,14 @@
   (loko system fibers)
   (loko system logging)
   (loko drivers pci)
-  ;;(loko drivers storage)
   (loko drivers usb core)
-
-  ;;(loko drivers usb mass-storage)
   (loko drivers usb uhci)
   (loko drivers usb ehci)
-
   (loko drivers usb hid)
-
   (loko drivers mouse)
   (loko drivers usb hid-mouse)
-
   (loko drivers keyboard)
-  (loko drivers usb hid-keyboard)
-  )
+  (loko drivers usb hid-keyboard))
 
 (define logch (make-channel))
 
@@ -89,7 +82,7 @@
          (lp))))
     (else
      (let lp ()
-       (logprint INFO "HID data: "
+       (logprint INFO "HID report: "
                  (perform-operation (usb-pipe-in-operation (usbhid-device-in-pipe hiddev))))
        (lp)))))
 
@@ -110,19 +103,12 @@
                                  (for-each (lambda (desc)
                                              (print-usb-descriptor desc p))
                                            cfgdesc*))
-                               (usb-device-$configurations dev))
+                               (or (usb-device-$configurations dev) '()))
                      (write dev p))))
 
        (for-each
         (lambda (interface)
           (cond
-            #;
-            ((probe·usb·mass-storage? dev interface)
-             (let ((storage (make-storage-device "usb" 512)))
-               (spawn-fiber
-                (lambda ()
-                  (driver·usb·mass-storage dev interface storage)))))
-
             ((probe·usb·hid? dev interface)
              (spawn-fiber
               (lambda ()

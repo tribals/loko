@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2020 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: MIT
 #!r6rs
 
@@ -9,6 +9,7 @@
   (rnrs (6))
   (loko match)
   (loko system fibers)
+  (loko system logging)
   (loko drivers ata atapi)
   (loko drivers ata core)
   (loko drivers ata drive)
@@ -18,6 +19,10 @@
   (loko drivers scsi block)
   (loko drivers scsi core)
   (loko drivers storage)
+  (loko drivers usb core)
+  (loko drivers usb mass-storage)
+  (loko drivers usb uhci)
+  (loko drivers usb ehci)
   (fs partitions common)
   (fs partitions mbr)
   (fs partitions gpt)
@@ -27,16 +32,48 @@
 
 (define logch (make-channel))
 
+(current-log-callback
+ (lambda (e)
+   (put-message logch e)))
+
 (spawn-fiber
  (lambda ()
    (let lp ()
-     (let ((msg (get-message logch)))
-       (display msg)
-       (newline))
-     (lp))))
+     (let ((e (get-message logch)))
+       (define p (current-error-port))
+       (define severity (cdr (assq 'SEVERITY e)))
+       (define subsys (cond ((assq 'SUBSYSTEM e) => cdr) (else #f)))
+       (display "<" p)
+       (display severity p)
+       (display ">" p)
+       (when subsys
+         (display "[" p)
+         (display subsys p)
+         (display "] " p))
+       (cond ((eqv? severity ERROR)
+              (display "\x1b;[1;41;33m" p))
+             ((eqv? severity INFO)
+              (display "\x1b;[1;44;33m" p)))
+       (display (cdr (assq 'MESSAGE e)) p)
+       (cond ((assq 'EXCEPTION e) =>
+              (lambda (e)
+                (newline p)
+                (display (cdr e) p))))
+       (display "\x1b;[m" p)
+       (newline p)
+       (lp)))))
 
-(define (log/info msg)
-  (put-message logch msg))
+(define (log/x severity x*)
+  (send-log severity
+            (call-with-string-output-port
+              (lambda (p)
+                (for-each (lambda (x) (display x p)) x*)))))
+
+(define (log/debug . x*)
+  (log/x DEBUG x*))
+
+(define (log/info . x*)
+  (log/x INFO x*))
 
 (define (log-device-info identify-block)
   (let-values ([(logical physical) (ata-identify:ata-sector-size identify-block)])
@@ -180,9 +217,6 @@
              ;; device as the request channel
              (let ((scsi-req-ch (make-channel)))
                (put-message scsi-manager-ch (cons 'new-device scsi-req-ch))
-               ;; XXX: The ATAPI driver currently prints some debug
-               ;; stuff and there's a concurrency bug around ports...
-               (sleep 5)
                (driver·ata·atapi (make-ata-device controller ch identify-block)
                                  scsi-req-ch))]
 
@@ -193,6 +227,7 @@
              (log/info (list "No driver:" x))])))
        (lp)])))
 
+
 (log/info "")
 (log/info "Scanning for IDE devices...")
 (for-each (lambda (dev)
@@ -202,6 +237,66 @@
                 (spawn-fiber (lambda () (ata-manager controller)))
                 (spawn-fiber (lambda () (driver·pci·ide dev controller))))))
           devs)
+
+
+(define (manage-usb-hci controller)
+  (let lp ()
+    (match (get-message (usb-controller-notify-channel controller))
+      [('new-device . dev)
+       (log/debug "Fetching descriptors...")
+       ;; The device configuration is already set. At this point we
+       ;; should find a driver for the device and spawn a fiber to
+       ;; handle it.
+
+       (log/info INFO
+                 (call-with-string-output-port
+                   (lambda (p)
+                     (print-usb-descriptor (usb-get-device-descriptor dev) p)
+                     (for-each (lambda (cfgdesc*)
+                                 (for-each (lambda (desc)
+                                             (print-usb-descriptor desc p))
+                                           cfgdesc*))
+                               (or (usb-device-$configurations dev) '()))
+                     (write dev p))))
+
+       (for-each
+        (lambda (interface)
+          (cond
+            ((probe·usb·mass-storage? dev interface)
+             (log/info "USB mass storage device")
+             (spawn-fiber
+              (lambda ()
+                (define (get-scsi-req-channel)
+                  (let ((scsi-req-ch (make-channel)))
+                    (put-message scsi-manager-ch (cons 'new-device scsi-req-ch))
+                    scsi-req-ch))
+                (driver·usb·mass-storage dev interface get-scsi-req-channel))))))
+
+        (usb-device-interfaces dev))])
+    (lp)))
+
+(for-each
+ (lambda (dev)
+   (when (probe·pci·ehci? dev)
+     (log/info "Found an EHCI controller: " dev)
+     (spawn-fiber
+      (lambda ()
+        (let ((controller (make-usb-controller)))
+          ;; (spawn-fiber (lambda () (manage-usb-hci controller)))
+          (driver·pci·ehci dev controller))))))
+ devs)
+
+(for-each
+ (lambda (dev)
+   (when (probe·pci·uhci? dev)
+     (log/info "Found a UHCI controller: " dev)
+     (spawn-fiber
+      (lambda ()
+        (let ((controller (make-usb-controller)))
+          (spawn-fiber (lambda () (manage-usb-hci controller)))
+          (driver·pci·uhci dev controller))))))
+ devs)
+
 
 (let lp ()
   (sleep 60)
