@@ -5,8 +5,11 @@
 
 ;;; USB mass storage driver
 
-;; TODO: It would be good if the SCSI parts of this were separated
-;; out, but that can wait until another SCSI driver shows up
+;; SCSI tunneled over USB bulk-only transport.
+
+;; TODO: This is just the minimum required to handle the happy case.
+;; There is basically no error handling here; nothing to handle stalls
+;; on the bulk pipes
 
 (library (loko drivers usb mass-storage)
   (export
@@ -15,6 +18,7 @@
   (import
     (rnrs (6))
     (struct pack)
+    (loko match)
     (loko system fibers)
     (loko system logging)
     (loko drivers storage)
@@ -30,148 +34,96 @@
 (define (log/debug . x*)
   (log/x DEBUG x*))
 
-(define (intdesc? desc)
-  (eqv? (desc-bDescriptorType desc) desctype-INTERFACE))
+(define (probe·usb·mass-storage? _dev interface)
+  (let ((intdesc (usb-interface-descriptor interface)))
+    (and (eqv? #x08 (intdesc-bInterfaceClass intdesc))
+         (eqv? #x06 (intdesc-bInterfaceSubClass intdesc))
+         (eqv? #x50 (intdesc-bInterfaceProtocol intdesc)))))
 
-(define (conf-scsi-mass-storage? conf)
-  (exists (lambda (desc)
-            (and (intdesc? desc)
-                 (eqv? #x08 (intdesc-bInterfaceClass desc))
-                 (eqv? #x06 (intdesc-bInterfaceSubClass desc))
-                 (eqv? #x50 (intdesc-bInterfaceProtocol desc))))
-          conf))
-
-(define (probe·usb·mass-storage? dev)
-  (find conf-scsi-mass-storage? (usb-device-$configurations dev)))
-
-(define (driver·usb·mass-storage dev storage-device)
-  (cond
-    ((find conf-scsi-mass-storage? (usb-device-$configurations dev)) =>
-     (lambda (conf)
-       (usb-set-configuration dev (cfgdesc-bConfigurationValue (car conf)))
-       (usb-mass-storage-driver dev conf storage-device)))
-    (else #f)))
-
-(define (usb-mass-storage-driver dev conf storage-device)
-  (define interface (find intdesc? conf)) ;XXX: NIT
-  (define ep-in #x81)                    ;FIXME: should be found through conf
-  (define ep-out #x02)
+;; Tunnel SCSI for a single LUN
+(define (usb-mass-storage-lun-driver dev interface LUN scsi-req-ch)
+  (define pipe-in (find usb-pipe-in? (usb-interface-pipes interface)))
+  (define pipe-out (find usb-pipe-out? (usb-interface-pipes interface)))
   (define timeout 100)
+
+  (define CBW-SIGNATURE #x43425355)
+  (define CSW-SIGNATURE #x53425355)
+
+  (define %tag 0)
+  (define (next-tag!)
+    (set! %tag (fxand #x3fffff (fx+ %tag 1))))
+
+  (let lp ()
+    (match (get-message scsi-req-ch)
+
+      [(resp-ch 'in (? bytevector? cdb) data-len)
+       (next-tag!)
+       (let ((data (make-bytevector 31))
+             (resp (make-bytevector data-len)))
+         ;; Wrap the command block in a CBW
+         (pack! "<LLLCCC" data 0 CBW-SIGNATURE %tag (bytevector-length resp)
+                #x80 LUN (format-size "!uCxxSx"))
+         (bytevector-copy! cdb 0 data 15 (bytevector-length cdb))
+         ;; TODO: Check amount transferred
+         (usb-bulk-write pipe-out data timeout)
+         (usb-bulk-read pipe-in resp timeout)
+         (let ((CSW (make-bytevector 13)))
+           (usb-bulk-read pipe-in CSW timeout)
+           (unless (eqv? CSW-SIGNATURE (bytevector-u32-ref CSW 0 (endianness little)))
+             (error 'usb-msc-command "Bad signature on CSW"))
+           (unless (eqv? %tag (bytevector-u32-native-ref CSW 4))
+             (error 'usb-msc-command "Wrong tag on CSW"))
+           (unless (eqv? 0 (bytevector-u8-ref CSW 12))
+             (error 'usb-msc-command "Bad status" (bytevector-u8-ref CSW 12)))
+           ;; (put-message resp-ch (list 'error sense-key (vector error count lba status)))
+           (put-message resp-ch (list 'ok #f resp))))]
+
+      [(resp-ch 'non-data (? bytevector? cdb))
+       (next-tag!)
+       (let ((data (make-bytevector 31)))
+         ;; Wrap the command block in a CBW
+         (pack! "<LLLCCC" data 0 CBW-SIGNATURE %tag 0
+                #x80 LUN (format-size "!uCxxSx"))
+         (bytevector-copy! cdb 0 data 15 (bytevector-length cdb))
+         (usb-bulk-write pipe-out data timeout)
+         (let ((CSW (make-bytevector 13)))
+           (usb-bulk-read pipe-in CSW timeout)
+           (unless (eqv? CSW-SIGNATURE (bytevector-u32-ref CSW 0 (endianness little)))
+             (error 'usb-msc-command "Bad signature on CSW"))
+           (unless (eqv? %tag (bytevector-u32-native-ref CSW 4))
+             (error 'usb-msc-command "Wrong tag on CSW"))
+           (unless (eqv? 0 (bytevector-u8-ref CSW 12))
+             (error 'usb-msc-command "Bad status" (bytevector-u8-ref CSW 12)))
+           ;; (put-message resp-ch (list 'error sense-key (vector error count lba status)))
+           (put-message resp-ch (list 'ok #f))))]
+
+      [(resp-ch . x)
+       (put-message resp-ch (list 'error 'bad-request))])
+    (lp)))
+
+(define (driver·usb·mass-storage dev interface get-scsi-req-channel)
   (define req-Get-Max-LUN #xFE)
   (define req-Reset       #xFF)
   (define (get-max-lun dev interface)
     (let ((bv (make-bytevector 1)))
-      (usb-control-transfer dev #xA1 req-Get-Max-LUN 0
-                            (intdesc-bInterfaceNumber interface) bv timeout)
-      (let ((max-lun (bytevector-u8-ref bv 0)))
-        (if (eqv? max-lun #xFF) 0 max-lun))))
+      (let ((status
+             (usb-control-transfer dev #xA1 req-Get-Max-LUN 0
+                                   (intdesc-bInterfaceNumber (usb-interface-descriptor interface))
+                                   bv 100)))
+        (if (eq? status 'stalled)
+            0
+            (let ((max-lun (bytevector-u8-ref bv 0)))
+              (if (eqv? max-lun #xFF) 0 max-lun))))))
 
-  (define CBW-SIGNATURE #x43425355)
-  (define CSW-SIGNATURE #x53425355)
-  (define SCSI-INQUIRE #x12)
-  (define SCSI-READ-CAPACITY-10 #x25)
-  (define SCSI-READ-10 #x28)
-  (define %tag 0)
-  (define (scsi-INQUIRY LUN)
-    (set! %tag (fxand #x3fffff (fx+ %tag 1)))
-    (let ((data (make-bytevector 31))
-          (resp (make-bytevector 36)))
-      ;; page 17-19
-      (pack! "<LLLCCC" data 0 CBW-SIGNATURE %tag (bytevector-length resp)
-             #x80 LUN (format-size "!uCxxSx"))
-      ;; command block
-      (pack! "!uCxxSx" data 15 SCSI-INQUIRE (bytevector-length resp))
-      ;; (log/debug "CBW: " data)
-      ;; TODO: Check amount transferred, check for errors
-      (usb-bulk-transfer dev ep-out data timeout)
-      (usb-bulk-transfer dev ep-in resp timeout)
-      (let ((CSW (make-bytevector 13)))
-        (usb-bulk-transfer dev ep-in CSW timeout)
-        (unless (eqv? CSW-SIGNATURE (bytevector-u32-ref CSW 0 (endianness little)))
-          (error 'usb-msc-command "Bad signature on CSW"))
-        (unless (eqv? %tag (bytevector-u32-native-ref CSW 4))
-          (error 'usb-msc-command "Wrong tag on CSW"))
-        (unless (eqv? 0 (bytevector-u8-ref CSW 12))
-          (error 'usb-msc-command "Bad status" (bytevector-u8-ref CSW 12))))
-      resp))
+  (log/debug "USB Mass Storage Class, Bulk-Only Transport")
+  (let ((max-lun (get-max-lun dev interface)))
+    (log/debug "Max LUN: " max-lun)
+    (usb-setup-pipes dev interface)
 
-  (define (scsi-READ-CAPACITY_10 LUN)
-    (set! %tag (fxand #x3fffff (fx+ %tag 1)))
-    (let ((data (make-bytevector 31))
-          (resp (make-bytevector 8)))
-      (pack! "<LLLCCC" data 0 CBW-SIGNATURE %tag (bytevector-length resp)
-             #x80 LUN (format-size "!uCCLxxCC"))
-      (pack! "!uCCLxxCC" data 15 SCSI-READ-CAPACITY-10 0 0 0 0)
-      ;; (log/debug "CBW: " data)
-      ;; TODO: Check amount transferred, check for errors
-      (usb-bulk-transfer dev ep-out data timeout)
-      (usb-bulk-transfer dev ep-in resp timeout)
-      (let ((CSW (make-bytevector 13)))
-        (usb-bulk-transfer dev ep-in CSW timeout)
-        ;; XXX: check residue?
-        (unless (eqv? CSW-SIGNATURE (bytevector-u32-ref CSW 0 (endianness little)))
-          (error 'usb-msc-command "Bad signature on CSW"))
-        (unless (eqv? %tag (bytevector-u32-native-ref CSW 4))
-          (error 'usb-msc-command "Wrong tag on CSW"))
-        (unless (eqv? 0 (bytevector-u8-ref CSW 12))
-          (error 'usb-msc-command "Bad status" (bytevector-u8-ref CSW 12))))
-      resp))
-
-  (define (scsi-READ_10 LUN LBA #;bytevector #;start blocks block-length)
-    ;; (log/debug (list 'LUN LUN 'LBA LBA 'blocks blocks))
-    (set! %tag (fxand #x3fffff (fx+ %tag 1)))
-    (let ((data (make-bytevector 31))
-          (resp (make-bytevector (fx* block-length blocks))))
-      (pack! "<LLLCCC" data 0 CBW-SIGNATURE %tag (fx* block-length blocks)
-             #x80 LUN (format-size "!uCCLxS"))
-      (let ((flags 0))
-        (pack! "!uCCLxS" data 15 SCSI-READ-10 flags LBA blocks))
-      ;; (log/debug "CBW: " data)
-      ;; FIXME: Check amount transferred, check for errors
-      (usb-bulk-transfer dev ep-out data timeout)
-      (usb-bulk-transfer dev ep-in resp timeout)
-      (let ((CSW (make-bytevector 13)))
-        (usb-bulk-transfer dev ep-in CSW timeout)
-        ;; FIXME: check residue?
-        (unless (eqv? CSW-SIGNATURE (bytevector-u32-ref CSW 0 (endianness little)))
-          (error 'usb-msc-command "Bad signature on CSW"))
-        (unless (eqv? %tag (bytevector-u32-native-ref CSW 4))
-          (error 'usb-msc-command "Wrong tag on CSW"))
-        (unless (eqv? 0 (bytevector-u8-ref CSW 12))
-          (error 'usb-msc-command "Bad status" (bytevector-u8-ref CSW 12))))
-      resp))
-
-  (log/debug "Welcome to USB Mass Storage Class, Bulk-Only Transport (with SCSI)")
-  (log/debug "Max LUN: " (get-max-lun dev interface))
-  (log/debug "Sending INQUIRY")
-  ;; FIXME: Make every LUN available with the SCSI driver
-  (let* ((LUN 0)
-         (inq (scsi-INQUIRY LUN))
-         (PDT (fxbit-field (bytevector-u8-ref inq 0) 0 4)))
-    (log/debug "INQUIRY resp: " inq)
-    (when (eqv? 0 PDT) ;disk
-      (let ((cap (scsi-READ-CAPACITY_10 LUN)))
-        (let-values ([(lba block-length) (unpack "!LL" cap)])
-          (unless (eqv? lba #xFFFFFFFF)
-            (log/debug "READ_CAPACITY_10: " lba "·" block-length " = "
-                   (* (+ lba 1) block-length) " bytes = "
-                   (div (* (+ lba 1) block-length) (* 1024 1024))
-                   " MiB")
-
-            ;; (log/debug "READ_10(0,0): ")
-            ;; (write (utf8->string (scsi-READ_10 0 0 1 block-length)))
-            ;; (newline)
-
-            (let lp ()
-              (let ((x (perform-operation
-                        (get-operation
-                         (storage-device-request-channel storage-device)))))
-                (case (car x)
-                  ((read)
-                   (apply
-                    (case-lambda
-                      ((ch lba blocks)
-                       (let ((resp (scsi-READ_10 LUN lba blocks block-length)))
-                         (put-message ch (cons 'ok resp)))))
-                    (cdr x))))
-                (lp))))))))))
+    ;; Start a fiber per LUN and give each a SCSI request channel.
+    (do ((LUN 0 (fx+ LUN 1)))
+        ((fx>? LUN max-lun))
+      (let ((scsi-req-ch (get-scsi-req-channel)))
+        (spawn-fiber
+         (lambda ()
+           (usb-mass-storage-lun-driver dev interface LUN scsi-req-ch))))))))
