@@ -130,6 +130,14 @@
                           (intdesc-bInterfaceNumber (usb-interface-descriptor interface))
                           #vu8() 500))
 
+  ;; Set it to idle for an indefinite duration. Specific drivers can
+  ;; change this themselves later.
+  (guard (exn ((serious-condition? exn)
+               (log/debug "SET_IDLE request failed")))
+    (usb-control-transfer dev #b00100001 SET_IDLE #x0000
+                          (intdesc-bInterfaceNumber (usb-interface-descriptor interface))
+                          #vu8() 500))
+
   ;; There should be one driver per top-level collection. If there are
   ;; multiple collections: start a fiber per IN pipe and route based
   ;; on report IDs on the messages. If a single pipe: find a driver,
