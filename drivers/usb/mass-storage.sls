@@ -32,7 +32,7 @@
             'SUBSYSTEM 'usb-msc))
 
 (define (log/debug . x*)
-  (log/x DEBUG x*))
+  '(log/x DEBUG x*))
 
 (define (probe·usb·mass-storage? _dev interface)
   (let ((intdesc (usb-interface-descriptor interface)))
@@ -44,7 +44,7 @@
 (define (usb-mass-storage-lun-driver dev interface LUN scsi-req-ch)
   (define pipe-in (find usb-pipe-in? (usb-interface-pipes interface)))
   (define pipe-out (find usb-pipe-out? (usb-interface-pipes interface)))
-  (define timeout 100)
+  (define timeout 1000)
 
   (define CBW-SIGNATURE #x43425355)
   (define CSW-SIGNATURE #x53425355)
@@ -59,24 +59,35 @@
       [(resp-ch 'in (? bytevector? cdb) data-len)
        (next-tag!)
        (let ((data (make-bytevector 31))
-             (resp (make-bytevector data-len)))
+             (resp (make-bytevector data-len 0)))
          ;; Wrap the command block in a CBW
-         (pack! "<LLLCCC" data 0 CBW-SIGNATURE %tag (bytevector-length resp)
+         (pack! "<LLLCCC" data 0 CBW-SIGNATURE %tag data-len
                 #x80 LUN (format-size "!uCxxSx"))
          (bytevector-copy! cdb 0 data 15 (bytevector-length cdb))
-         ;; TODO: Check amount transferred
+         (log/debug "CDB: " cdb)
          (usb-bulk-write pipe-out data timeout)
-         (usb-bulk-read pipe-in resp timeout)
-         (let ((CSW (make-bytevector 13)))
-           (usb-bulk-read pipe-in CSW timeout)
-           (unless (eqv? CSW-SIGNATURE (bytevector-u32-ref CSW 0 (endianness little)))
-             (error 'usb-msc-command "Bad signature on CSW"))
-           (unless (eqv? %tag (bytevector-u32-native-ref CSW 4))
-             (error 'usb-msc-command "Wrong tag on CSW"))
-           (unless (eqv? 0 (bytevector-u8-ref CSW 12))
-             (error 'usb-msc-command "Bad status" (bytevector-u8-ref CSW 12)))
-           ;; (put-message resp-ch (list 'error sense-key (vector error count lba status)))
-           (put-message resp-ch (list 'ok #f resp))))]
+         (let ((len (usb-bulk-read pipe-in resp timeout)))
+           (let ((resp (if (eqv? data-len len)
+                           resp
+                           (let ((bv (make-bytevector len)))
+                             (bytevector-copy! resp 0 bv 0 len)
+                             bv))))
+             (log/debug "Response: " resp " len: " len)
+             (let ((CSW (make-bytevector 13)))
+               (usb-bulk-read pipe-in CSW timeout)
+               (log/debug "CSW: " CSW)
+               (unless (eqv? CSW-SIGNATURE (bytevector-u32-ref CSW 0 (endianness little)))
+                 (error 'usb-msc-command "Bad signature on CSW"))
+               (unless (eqv? %tag (bytevector-u32-native-ref CSW 4))
+                 (error 'usb-msc-command "Wrong tag on CSW"))
+               (let ((csw-status (bytevector-u8-ref CSW 12)))
+                 (case csw-status
+                   [(#x00) (put-message resp-ch (list 'ok #f resp))]
+                   [(#x01) (put-message resp-ch (list 'error 'check-status))]
+                   [else
+                    ;; This should hopefully symbolize some error in
+                    ;; the driver. TODO: reset.
+                    (error 'usb-msc-command "Bad CSW status" csw-status)]))))))]
 
       [(resp-ch 'non-data (? bytevector? cdb))
        (next-tag!)
@@ -92,10 +103,14 @@
              (error 'usb-msc-command "Bad signature on CSW"))
            (unless (eqv? %tag (bytevector-u32-native-ref CSW 4))
              (error 'usb-msc-command "Wrong tag on CSW"))
-           (unless (eqv? 0 (bytevector-u8-ref CSW 12))
-             (error 'usb-msc-command "Bad status" (bytevector-u8-ref CSW 12)))
-           ;; (put-message resp-ch (list 'error sense-key (vector error count lba status)))
-           (put-message resp-ch (list 'ok #f))))]
+           (let ((csw-status (bytevector-u8-ref CSW 12)))
+             (case csw-status
+               [(#x00) (put-message resp-ch (list 'ok #f))]
+               [(#x01) (put-message resp-ch (list 'error 'check-status))]
+               [else
+                ;; This should hopefully symbolize some error in
+                ;; the driver. TODO: reset.
+                (error 'usb-msc-command "Bad CSW status" csw-status)]))))]
 
       [(resp-ch . x)
        (put-message resp-ch (list 'error 'bad-request))])
@@ -107,13 +122,18 @@
   (define (get-max-lun dev interface)
     (let ((bv (make-bytevector 1)))
       (let ((status
-             (usb-control-transfer dev #xA1 req-Get-Max-LUN 0
+             (usb-control-transfer dev #b10100001 req-Get-Max-LUN 0
                                    (intdesc-bInterfaceNumber (usb-interface-descriptor interface))
                                    bv 100)))
         (if (eq? status 'stalled)
             0
             (let ((max-lun (bytevector-u8-ref bv 0)))
               (if (eqv? max-lun #xFF) 0 max-lun))))))
+
+  (define (reset dev interface)
+    (usb-control-transfer dev #b00100001 req-Reset 0
+                          (intdesc-bInterfaceNumber (usb-interface-descriptor interface))
+                          #vu8() 500))
 
   (log/debug "USB Mass Storage Class, Bulk-Only Transport")
   (let ((max-lun (get-max-lun dev interface)))
