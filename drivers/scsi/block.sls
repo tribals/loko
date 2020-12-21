@@ -31,6 +31,10 @@
 (define SCSI-WRITE_12 #xAA)
 (define SCSI-WRITE_16 #x8A)
 
+(define SCSI-WRITE_AND_VERIFY_10 #x2E)
+(define SCSI-WRITE_AND_VERIFY_12 #xAE)
+(define SCSI-WRITE_AND_VERIFY_16 #x8E)
+
 (define (!? scsidev msg)
   (let ((resp-ch (make-channel)))
     (put-message (scsi-device-channel scsidev) (cons resp-ch msg))
@@ -76,6 +80,19 @@
            [('error . resp)
             (put-message resp-ch (list 'error #f))]))]
 
+      [(resp-ch 'write lba data)
+       (let ((sectors (fxdiv (bytevector-length data) sector-size)))
+         (match (!? scsidev (cond ((not (fx<? lba (expt 2 32)))
+                                   (scsi-WRITE_16 lba sectors data))
+                                  ((fx<? sectors (expt 2 16))
+                                   (scsi-WRITE_10 lba sectors data))
+                                  (else
+                                   (scsi-WRITE_12 lba sectors data))))
+           [('ok resp)
+            (put-message resp-ch (list 'ok))]
+           [((or 'ata-error 'error) . resp)
+            (put-message resp-ch (list 'error #f))]))]
+
       [(resp-ch . _)
        (put-message resp-ch (list 'error 'unknown-request))])
     (lp)))
@@ -97,4 +114,18 @@
   (list 'in (pack "!uCxLLx" SCSI-READ_12 lba blocks) data-len))
 
 (define (scsi-READ_16 lba blocks data-len)
-  (list 'in (pack "!uCxQLx" SCSI-READ_16 lba blocks) data-len)))
+  (list 'in (pack "!uCxQLx" SCSI-READ_16 lba blocks) data-len))
+
+(define (scsi-WRITE_10 lba blocks data)
+  (let ((flags 0))
+    (list 'out (pack "!uCCLxSx" SCSI-WRITE_10 flags lba blocks) data)))
+
+(define (scsi-WRITE_12 lba blocks data)
+  (let ((flags 0))
+    (list 'out (pack "!uCCLLx" SCSI-WRITE_12 flags lba blocks) data)))
+
+(define (scsi-WRITE_16 lba blocks data)
+  (let ((flags 0))
+    (list 'out (pack "!uCCQLx" SCSI-WRITE_16 flags lba blocks) data)))
+
+)
