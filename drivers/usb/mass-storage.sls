@@ -58,12 +58,12 @@
 
       [(resp-ch 'in (? bytevector? cdb) data-len)
        (next-tag!)
-       (let ((data (make-bytevector 31))
+       (let ((data (make-bytevector 31 0))
              (resp (make-bytevector data-len 0)))
          ;; Wrap the command block in a CBW
          (pack! "<LLLCCC" data 0 CBW-SIGNATURE %tag data-len
-                #x80 LUN (format-size "!uCxxSx"))
-         (bytevector-copy! cdb 0 data 15 (bytevector-length cdb))
+                #x80 LUN (bytevector-length cdb))
+         (bytevector-copy! cdb 0 data (format-size "<LLLCCC") (bytevector-length cdb))
          (log/debug "CDB: " cdb)
          (usb-bulk-write pipe-out data timeout)
          (let ((len (usb-bulk-read pipe-in resp timeout)))
@@ -73,7 +73,7 @@
                              (bytevector-copy! resp 0 bv 0 len)
                              bv))))
              (log/debug "Response: " resp " len: " len)
-             (let ((CSW (make-bytevector 13)))
+             (let ((CSW (make-bytevector (format-size "<LLLC"))))
                (usb-bulk-read pipe-in CSW timeout)
                (log/debug "CSW: " CSW)
                (unless (eqv? CSW-SIGNATURE (bytevector-u32-ref CSW 0 (endianness little)))
@@ -91,13 +91,37 @@
 
       [(resp-ch 'non-data (? bytevector? cdb))
        (next-tag!)
-       (let ((data (make-bytevector 31)))
+       (let ((data (make-bytevector 31 0)))
          ;; Wrap the command block in a CBW
          (pack! "<LLLCCC" data 0 CBW-SIGNATURE %tag 0
-                #x80 LUN (format-size "!uCxxSx"))
-         (bytevector-copy! cdb 0 data 15 (bytevector-length cdb))
+                #x80 LUN (bytevector-length cdb))
+         (bytevector-copy! cdb 0 data (format-size "<LLLCCC") (bytevector-length cdb))
          (usb-bulk-write pipe-out data timeout)
-         (let ((CSW (make-bytevector 13)))
+         (let ((CSW (make-bytevector (format-size "<LLLC"))))
+           (usb-bulk-read pipe-in CSW timeout)
+           (unless (eqv? CSW-SIGNATURE (bytevector-u32-ref CSW 0 (endianness little)))
+             (error 'usb-msc-command "Bad signature on CSW"))
+           (unless (eqv? %tag (bytevector-u32-native-ref CSW 4))
+             (error 'usb-msc-command "Wrong tag on CSW"))
+           (let ((csw-status (bytevector-u8-ref CSW 12)))
+             (case csw-status
+               [(#x00) (put-message resp-ch (list 'ok #f))]
+               [(#x01) (put-message resp-ch (list 'error 'check-status))]
+               [else
+                ;; This should hopefully symbolize some error in
+                ;; the driver. TODO: reset.
+                (error 'usb-msc-command "Bad CSW status" csw-status)]))))]
+
+      [(resp-ch 'out (? bytevector? cdb) (? bytevector? payload))
+       (next-tag!)
+       (let ((data (make-bytevector 31 0)))
+         ;; Wrap the command block in a CBW
+         (pack! "<LLLCCC" data 0 CBW-SIGNATURE %tag (bytevector-length payload)
+                #x00 LUN (bytevector-length cdb))
+         (bytevector-copy! cdb 0 data (format-size "<LLLCCC") (bytevector-length cdb))
+         (usb-bulk-write pipe-out data timeout)
+         (usb-bulk-write pipe-out payload timeout)
+         (let ((CSW (make-bytevector (format-size "<LLLC"))))
            (usb-bulk-read pipe-in CSW timeout)
            (unless (eqv? CSW-SIGNATURE (bytevector-u32-ref CSW 0 (endianness little)))
              (error 'usb-msc-command "Bad signature on CSW"))
