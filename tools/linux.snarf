@@ -882,7 +882,7 @@ PRIO_USER
 (define SOL_AX25 257)
 (define SOL_NETROM 259)
 (define SOL_PACKET 263)
-(fmt "%x")
+(fmt "#x%x")
 (define MSG_OOB #x1)
 (define MSG_PEEK #x2)
 (define MSG_DONTROUTE #x4)
