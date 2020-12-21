@@ -22,12 +22,18 @@
     make-scsi-device scsi-device?
     scsi-device-channel
     scsi-device-inquiry-data
+
+    ;; SCSI commands
+    scsi-test-unit-ready
+    scsi-get-sense
+    scsi-get-vpd
     )
   (import
     (rnrs (6))
     (struct pack)
     (loko match)
-    (loko system fibers))
+    (loko system fibers)
+    (loko system logging))
 
 (define-record-type scsi-device
   (sealed #t)
@@ -110,6 +116,12 @@
 (define (probe·scsi request-ch)
   (match (!? request-ch (scsi-INQUIRY 5))
     [('ok _ resp)
+     (scsi-test-unit-ready request-ch)
+     (send-log DEBUG (call-with-string-output-port
+                       (lambda (p)
+                         (display "SCSI SENSE in probe: " p)
+                         (write (scsi-get-sense request-ch) p))))
+
      (let ((extra-len (bytevector-u8-ref resp 4)))
        (match (!? request-ch (scsi-INQUIRY (fx+ 5 extra-len)))
          [('ok _ resp)
@@ -124,6 +136,13 @@
           'unknown/no-device]))]
     [('error . x)
      'unknown/no-device]))
+
+;; Ask the logical unit if it's ready. Returns #f if there is sense
+;; data to read with scsi-get-sense.
+(define (scsi-test-unit-ready request-ch)
+  (match (!? request-ch (scsi-TEST-UNIT-READY))
+    [('ok resp) #t]
+    [('error . x) #f]))
 
 ;; Get sense data. "Sense" is the extended status information.
 (define (scsi-get-sense request-ch)
@@ -186,6 +205,7 @@
   (list 'in (pack "!uCxxxCx" SCSI-REQUEST-SENSE len) len))
 
 (define (scsi-TEST-UNIT-READY)
-  (list 'non-data (pack "!uC4x" SCSI-TEST-UNIT-READY)))
+  (let ((control 0))
+    (list 'non-data (pack "!uC4xC" SCSI-TEST-UNIT-READY control))))
 
 )

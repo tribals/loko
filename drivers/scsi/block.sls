@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2020 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
@@ -16,6 +16,7 @@
     (struct pack)
     (loko match)
     (loko system fibers)
+    (loko system logging)
     (loko drivers storage)
     (loko drivers scsi core))
 
@@ -42,7 +43,7 @@
        (if (eqv? last-lba #xffffffff)
            (match (!? scsidev (scsi-READ_CAPACITY_16))
              [('ok resp data)
-              (let-values ([(last-lba block-length) (unpack "!LL" data)])
+              (let-values ([(last-lba block-length) (unpack "!QQ" data)])
                 (values last-lba block-length))]
              [('error . _)
               (values last-lba block-length)])
@@ -52,6 +53,14 @@
 
 (define (driver·scsi·block scsidev storage)
   (define sector-size (storage-device-logical-sector-size storage))
+  (send-log DEBUG "SCSI block driver")
+
+  (scsi-test-unit-ready (scsi-device-channel scsidev))
+  (send-log DEBUG (call-with-string-output-port
+                    (lambda (p)
+                      (display "SCSI sense: " p)
+                      (write (scsi-get-sense (scsi-device-channel scsidev)) p))))
+
   (let lp ()
     (match (get-message (storage-device-request-channel storage))
       [(resp-ch 'read lba sectors)
