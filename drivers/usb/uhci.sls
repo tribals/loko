@@ -53,9 +53,6 @@ reclamation.
             'SUBSYSTEM 'usb-uhci))
 
 (define (log/debug . x*)
-  '(log/x DEBUG x*))
-
-(define (log/debug* . x*)
   (log/x DEBUG x*))
 
 (define (log/error . x*)
@@ -188,13 +185,14 @@ reclamation.
   (define TD1-STS-CRC/Timeout  #b000000000001000000000000000000) ;1=CRC/Time Out Error
   (define TD1-STS-BitstuffErr  #b000000000000100000000000000000) ;1=Bitstuff Error
   (define TD1-STS-ActLen-mask  #b000000000000000000011111111111) ;Actual Length
-  (define (TD-set-control! &addr low-speed? isochronous? ioc?)
+  (define (TD-set-control! &addr low-speed? isochronous? ioc? spd?)
     (put-mem-u32 (fx+ &addr 4)
                   (fxior (fxior TD1-CTRL-Errors-mask
                                 TD1-STS-Active)
                          (fxior (if low-speed? TD1-CTRL-LS 0)
                                 (if isochronous? TD1-CTRL-ISO 0)
-                                (if ioc? TD1-CTRL-IOC 0)))))
+                                (if ioc? TD1-CTRL-IOC 0)
+                                (if spd? TD1-CTRL-SPD 0)))))
   (define (TD-set-inactive! &addr)
     (put-mem-u32 (fx+ &addr 4) 0)
     (store-fence))
@@ -250,39 +248,79 @@ reclamation.
                            (fxarithmetic-shift-left Address shift-TD2-TOKEN-Address))
                     (fxand TD2-TOKEN-PID
                            PID)))))
-
+  (define (TD-D &addr)
+    (let ((token (get-mem-u32 (fx+ &addr 8))))
+      (fxand 1 (fxarithmetic-shift-right token shift-TD2-TOKEN-D))))
+  (define (TD-maximum-length &addr)
+    (let ((token (get-mem-u32 (fx+ &addr 8))))
+      (fxand mask-TD2-TOKEN-MaxLen
+             (fx+ 1 (bitwise-arithmetic-shift-right token shift-TD2-TOKEN-MaxLen)))))
   (define TD3-MASK #xFFFFFFFF)          ;valid address bits
   (define (TD-set-address! &addr data-physaddr)
     (put-mem-u32 (fx+ &addr 12) data-physaddr))
-  (define (TD->list &addr)
+  (define (TD->list &addr)              ;just for debugging
     (assert &addr)
     (let* ((link (get-mem-u32 &addr))
            (sts (get-mem-u32 (fx+ &addr 4)))
            (token (get-mem-u32 (fx+ &addr 8))))
-      `((Link-LP . ,(fxand link TD0-LINK-LP-mask))
-        (Link-Vf . ,(fxtest link TD0-LINK-Vf))
-        (Link-Q . ,(fxtest link TD0-LINK-Q))
-        (Link-T . ,(fxtest link TD0-LINK-T))
-        (STS-Active . ,(fxtest sts TD1-STS-Active))
-        (STS-Stalled . ,(fxtest sts TD1-STS-Stalled))
-        (STS-BufferErr . ,(fxtest sts TD1-STS-BufferErr))
-        (STS-Babble . ,(fxtest sts TD1-STS-Babble))
-        (STS-NAK . ,(fxtest sts TD1-STS-NAK))
-        (STS-CRC/Timeout . ,(fxtest sts TD1-STS-CRC/Timeout))
-        (STS-BitstuffErr . ,(fxtest sts TD1-STS-BitstuffErr))
-        (STS-ActLen . ,(fx+ 1 (fxand sts TD1-STS-ActLen-mask)))
-        (TOKEN-PID . ,(let ((pid (fxbit-field token 0 8)))
-                        (cond ((eqv? pid PID-OUT) 'OUT)
-                              ((eqv? pid PID-IN) 'IN)
-                              ((eqv? pid PID-SETUP) 'SETUP)
-                              (else pid))))
-        (TOKEN-Address . ,(fxand #b1111111
-                                 (fxarithmetic-shift-right token shift-TD2-TOKEN-Address)))
-        (TOKEN-EndPt ,(fxand #xf (fxarithmetic-shift-right token shift-TD2-TOKEN-EndPt)))
-        (TOKEN-D . ,(fxand 1 (fxarithmetic-shift-right token shift-TD2-TOKEN-D)))
-        (TOKEN-MaxLen . ,(fxand mask-TD2-TOKEN-MaxLen
-                                (fx+ 1 (bitwise-arithmetic-shift-right
-                                        token shift-TD2-TOKEN-MaxLen)))))))
+      `((Link ,(fxand link TD0-LINK-LP-mask)
+              ,@(if (fxtest link TD0-LINK-Vf) '(Vf) '())
+              ,@(if (fxtest link TD0-LINK-Q) '(Q) '())
+              ,@(if (fxtest link TD0-LINK-T) '(T) '()))
+        (CTRL ,@(if (fxtest sts TD1-CTRL-SPD) '(SPD) '())
+              ,@(if (fxtest sts TD1-CTRL-LS) '(LS) '())
+              ,@(if (fxtest sts TD1-CTRL-ISO) '(ISO) '())
+              ,@(if (fxtest sts TD1-CTRL-IOC) '(IOC) '()))
+        (STS ,@(if (fxtest sts TD1-STS-Active) '(Active) '())
+             ,@(if (fxtest sts TD1-STS-Stalled) '(Stalled) '())
+             ,@(if (fxtest sts TD1-STS-BufferErr) '(BufferErr) '())
+             ,@(if (fxtest sts TD1-STS-Babble) '(Babble) '())
+             ,@(if (fxtest sts TD1-STS-NAK) '(NAK) '())
+             ,@(if (fxtest sts TD1-STS-CRC/Timeout) '(CRC/Timeout) '())
+             ,@(if (fxtest sts TD1-STS-BitstuffErr) '(BitstuffErr) '())
+             (ActLen ,(fx+ 1 (fxand sts TD1-STS-ActLen-mask))))
+        (TOKEN (PID ,(let ((pid (fxbit-field token 0 8)))
+                       (cond ((eqv? pid PID-OUT) 'OUT)
+                             ((eqv? pid PID-IN) 'IN)
+                             ((eqv? pid PID-SETUP) 'SETUP)
+                             (else pid))))
+               (Address ,(fxand #b1111111
+                                (fxarithmetic-shift-right token shift-TD2-TOKEN-Address)))
+               (EndPt ,(fxand #xf (fxarithmetic-shift-right token shift-TD2-TOKEN-EndPt)))
+               (D ,(fxand 1 (fxarithmetic-shift-right token shift-TD2-TOKEN-D)))
+               (MaxLen ,(TD-maximum-length &addr))))))
+
+  ;; Check if a list of TDs have completed, possibly short. The TDs
+  ;; must in the transfer order.
+  ;;
+  ;; Returns:
+  ;; - active / complete / error
+  ;; - the actual length of all used TDs, if complete (otherwise #f)
+  ;; - the last TD used in the transfer
+  (define (TD-list-status &td* &last-td &qh total-length)
+    (load-fence)
+    (let ((&short-td (QH-ELEMENT-td &qh)))
+      (cond ((and (not &short-td) (not (TD-status-active? &last-td)))
+             ;; Take a shortcut if the last TD is inactive and
+             ;; there is no short packet.
+             (if (TD-status-error? &last-td)
+                 (values 'error #f #f)
+                 (values 'complete total-length &last-td)))
+            (else
+             ;; There is a short packet: &short-td.
+             (let lp ((&td* &td*) (sumlen 0))
+               (assert (pair? &td*))
+               (let* ((&td (car &td*))
+                      (actlen (TD-actual-length &td))
+                      (sumlen (fx+ sumlen actlen)))
+                 (cond ((TD-status-active? &td)
+                        (values 'active #f #f))
+                       ((TD-status-error? &td)
+                        (values 'error #f &td))
+                       ((eqv? &td &short-td)
+                        (values 'complete sumlen &short-td))
+                       (else
+                        (lp (cdr &td*) sumlen)))))))))
 
   ;; Queue Head. 16-byte alignment. Two u32 for the controller and two
   ;; reserved for the driver.
@@ -316,12 +354,12 @@ reclamation.
   (define (QH->list &addr)
     (let ((head (get-mem-u32 &addr))
           (element (get-mem-u32 (fx+ &addr 4))))
-      `((HEAD . ,(bitwise-and head QH-HEAD-mask))
-        (HEAD-Q . ,(bitwise-and head QH-HEAD-Q))
-        (HEAD-T . ,(bitwise-and head QH-HEAD-T))
-        (ELEMENT . ,(bitwise-and element QH-ELEMENT-mask))
-        (ELEMENT-Q . ,(bitwise-and element QH-ELEMENT-Q))
-        (ELEMENT-T . ,(bitwise-and element QH-ELEMENT-T)))))
+      `((HEAD ,(bitwise-and head QH-HEAD-mask)
+              ,@(if (fxtest head QH-HEAD-Q) '(Q) '())
+              ,@(if (fxtest head QH-HEAD-T) '(T) '()))
+        (ELEMENT ,(bitwise-and element QH-ELEMENT-mask)
+                 ,@(if (fxtest element QH-ELEMENT-Q) '(Q) '())
+                 ,@(if (fxtest element QH-ELEMENT-T) '(T) '())))))
 
 ;;; Some memory management
 
@@ -355,7 +393,6 @@ reclamation.
 
   (define &frame (dma-allocate 4096 #xFFFFF000))
   (define &queues (dma-allocate 4096 #xFFFFF000))
-  (define &probe-mem (dma-allocate 4096 #xFFFFF000)) ;memory for probing devices
 
 ;;; Driver
 
@@ -539,7 +576,6 @@ reclamation.
   (define (cleanup)
     (signal-cvar! shutdown-cvar)
     (uninit-controller)
-    (dma-free &probe-mem)
     (dma-free &frame)
     (dma-free &queues))
 
@@ -687,7 +723,7 @@ reclamation.
          ;; Someone received our notification
          (loop sleep-op #f)]
         [('req ch . req)
-         (log/debug "Hub req: " req)
+         ;; (log/debug "Hub req: " req)
          (handle-hub-request ch req)
          (loop sleep-op notify-op)]
         ['shutdown #f])))
@@ -711,8 +747,8 @@ reclamation.
     (define endpoint (epdesc-bEndpointAddress epdesc))
     (define address (usb-device-address dev))
     (define max-packet-size (epdesc-wMaxPacketSize epdesc))
-    (define num-tds 32)
-    (log/debug* "Starting interrupt IN pipe task for endpoint " endpoint)
+    (define num-tds 8)
+    (log/debug "Starting interrupt IN pipe task for endpoint " endpoint)
     (assert (even? num-tds))
     (let-values ([(&tdv &datav)
                   (let lp ((i 0) (&td* '()) (&data* '()))
@@ -722,7 +758,7 @@ reclamation.
                            ;; FIXME: use a better allocator for the buffers
                            (let ((&td (TD-allocate))
                                  (&data (dma-allocate max-packet-size #xFFFFFFF0)))
-                             (TD-set-control! &td low-speed? #f #t)
+                             (TD-set-control! &td low-speed? #f #t #f)
                              (TD-set-token!   &td max-packet-size (if (fxeven? i) DATA0 DATA1)
                                               endpoint address PID-IN)
                              (if (null? &td*)
@@ -774,7 +810,7 @@ reclamation.
           (when (eqv? &td (QH-ELEMENT-td &qh))
             (error 'interrupt-in-pipe-task "Controller stuck"))
           (TD-link-terminate! &td)
-          (TD-set-control! &td low-speed? #f #t)
+          (TD-set-control! &td low-speed? #f #t #f)
           (store-fence)
           (let ((&prev-td (vector-ref &tdv (fxmod (fx- i 1) num-tds))))
             (TD-link-td/horiz! &prev-td &td))
@@ -812,7 +848,7 @@ reclamation.
            ;; is either written to or read from the bytevector bv. The
            ;; response contains the actual length of the transfer and any
            ;; error conditions.
-           ;; (log/debug* "Control transfer: " (list devreq bv))
+           ;; (log/debug "Control transfer: " (list devreq bv))
            (assert (fx=? (bytevector-length devreq) 8))
            (assert (fx>=? (bytevector-length bv) (devreq-wLength devreq)))
            (let* ((total-length (devreq-wLength devreq))
@@ -827,7 +863,7 @@ reclamation.
              (when (eqv? PID PID-OUT)
                (copy-bytevector-to-memory bv &data))
              ;; Setup stage
-             (TD-set-control! &td0 low-speed? #f #f)
+             (TD-set-control! &td0 low-speed? #f #f #f)
              (TD-set-token!   &td0 (bytevector-length devreq) DATA0 endpoint address PID-SETUP)
              (TD-set-address! &td0 &devreq)
              ;; Data stage
@@ -837,7 +873,7 @@ reclamation.
                       (let ((&td (TD-allocate))
                             (len (fxmin (fx- total-length i) max-packet-size)))
                         (TD-link-td! &prev &td)
-                        (TD-set-control! &td low-speed? #f #f) ;FIXME: Short packet detect?
+                        (TD-set-control! &td low-speed? #f #f #f) ;FIXME: Short packet detect?
                         (TD-set-token!   &td len D endpoint address PID)
                         (TD-set-address! &td (fx+ &data i))
                         (lp &td (cons &td &td*) (fx+ i len) (fxxor D DATA1))))
@@ -846,7 +882,7 @@ reclamation.
                       (let ((&td (TD-allocate)))
                         (TD-link-td!        &prev &td)
                         (TD-link-terminate! &td)
-                        (TD-set-control!    &td low-speed? #f #t) ;IRQ
+                        (TD-set-control!    &td low-speed? #f #t #f) ;IRQ
                         (TD-set-token!      &td 0 DATA1 endpoint address
                                             (if (or (eqv? 0 total-length)
                                                     (eqv? PID PID-OUT))
@@ -896,7 +932,7 @@ reclamation.
                            (put-message resp-ch total-length)))
                         (dma-free &devreq)
                         (dma-free &td)
-                        (for-each dma-free &td*)
+                        (for-each TD-free &td*)
                         (loop))))))]))))
 
   (define (bulk-pipe-task dev epdesc speed pipe-ch &qh)
@@ -905,7 +941,7 @@ reclamation.
     (define address (usb-device-address dev))
     (define max-packet-size (epdesc-wMaxPacketSize epdesc))
     (define low-speed? (eq? speed 'low))
-    (define D DATA0)
+    (define D DATA0) ;XXX: can be reset by ClearFeature ENDPOINT_HALT
     (define (cleanup)
       ;; Remove the queue head from the schedule and
       ;; deallocate everything.
@@ -923,71 +959,82 @@ reclamation.
            ;; built the request. Data is either written to or read
            ;; from the bytevector bv. The response contains the actual
            ;; length of the transfer and any error conditions.
+           (assert (fx>? (bytevector-length bv) 0))
            (let* ((total-length (bytevector-length bv))
-                  (&td0 (TD-allocate))
                   ;; &data holds the device request followed by the
-                  ;; transfer payload.
-                  (&data (dma-allocate total-length #xFFFFFFF0))
+                  ;; transfer payload. Round up to hold a multiple of
+                  ;; the packet size.
+                  (&data (dma-allocate (fx+ total-length max-packet-size) #xFFFFFFF0))
                   (PID (if (endpoint:host->device? endpoint) PID-OUT PID-IN)))
              (when (eqv? PID PID-OUT)
                (copy-bytevector-to-memory bv &data))
-             (let lp ((&last-td #f) (&td0 #f) (&td* (list &td0)) (i 0))
+             (let lp ((&last-td #f) (&td0 #f) (&td* '()) (i 0) (D^ D))
                (cond ((fx<? i total-length)
-                      ;; Append a transfer descriptor for part of the data
+                      ;; Append a transfer descriptor for part of the
+                      ;; data. For an IN transfer, let the device send
+                      ;; full packets.
                       (let ((&td (TD-allocate))
-                            (len (fxmin (fx- total-length i) max-packet-size)))
+                            (len (if (eqv? PID PID-IN)
+                                     max-packet-size
+                                     (fxmin (fx- total-length i) max-packet-size))))
                         (when &last-td
                           (TD-link-td! &last-td &td))
-                        ;; FIXME: Short packet detect?
-                        (TD-set-control! &td low-speed? #f (fx=? total-length (fx+ i len)))
-                        (TD-set-token!   &td len D endpoint address PID)
+                        (TD-set-control! &td low-speed? #f #t #t)
+                        (TD-set-token!   &td len D^ endpoint address PID)
                         (TD-set-address! &td (fx+ &data i))
-                        (set! D (fxxor D DATA1))
-                        (lp &td (or &td0 &td) (cons &td &td*) (fx+ i len))))
+                        (lp &td (or &td0 &td) (cons &td &td*) (fx+ i len) (fxxor D^ DATA1))))
                      (else
-                      ;; Status stage
-                      (QH-ELEMENT-link-td! &qh &td0)
-                      ;; Wait for the transfer to complete.
-                      (sleep 0.001)
-                      (let poll ()
-                        (when (TD-status-active? &last-td)
-                          (match (perform-operation
-                                  (choice-operation
-                                   (wrap-operation (wait-operation *interrupt-cvar*)
-                                                   (lambda _ 'irq))
-                                   ;; XXX: this doesn't actually count down properly
-                                   (wrap-operation (sleep-operation (/ timeout 1000))
-                                                   (lambda _ 'timeout))))
-                            ['irq (poll)]
-                            ['timeout
-                             (let ((false-alarm? (not (TD-status-active? &last-td))))
-                               ((if false-alarm? log/warn log/error)
-                                (if false-alarm?
-                                    (string-append "missing IRQ" (number->string irq))
-                                    "timeout")
-                                " on control transfer to EP " (number->string endpoint 16)
-                                " status=" (reverse (map TD->list &td*))))])))
-                      (QH-ELEMENT-terminate! &qh)
-                      (store-fence)
-                      (cond
-                        ((TD-status-active? &last-td)
-                         (put-message resp-ch 'error)
-                         (sleep 0.001))
-                        ((TD-status-error? &last-td)
-                         (cond ((TD-stalled? &last-td)
-                                (put-message resp-ch 'stalled))
-                               (else
-                                (log/error "Transfer error: "
-                                           (reverse (map TD->list &td*)))
-                                (put-message resp-ch 'error))))
-                        (else
-                         (when (eqv? PID PID-IN)
-                           (copy-memory-to-bytevector &data bv))
-                         ;; FIXME: find the actual length
-                         (put-message resp-ch total-length)))
-                      (dma-free &data)
-                      (for-each dma-free &td*)
-                      (loop)))))]))))
+                      (let ((&td* (reverse &td*)))
+                        (QH-ELEMENT-link-td! &qh &td0)
+                        ;; Wait for the transfer to complete.
+                        (sleep 0.001)
+                        (let poll ((timeout-passed? #f))
+                          (let-values ([(status actual-length &last-used-td)
+                                        (TD-list-status &td* &last-td &qh total-length)])
+                            (case (if (and (eq? status 'active) timeout-passed?) 'timeout status)
+                              ((active)
+                               (match (perform-operation
+                                       (choice-operation
+                                        (wrap-operation (wait-operation *interrupt-cvar*)
+                                                        (lambda _ 'irq))
+                                        ;; FIXME: this doesn't actually count down properly
+                                        (wrap-operation (sleep-operation (/ timeout 1000))
+                                                        (lambda _ 'timeout))))
+                                 ['irq (poll #f)]
+                                 ['timeout (poll #t)]))
+                              ((complete)
+                               (when timeout-passed?
+                                 (log/warn "a missing IRQ" irq
+                                           " delayed a bulk transfer to EP "
+                                           (number->string endpoint 16)))
+                               (when (eqv? PID PID-IN)
+                                 (copy-memory-to-bytevector &data bv))
+                               (put-message resp-ch actual-length)
+                               (set! D (fxxor (TD-D &last-used-td) DATA1)))
+                              (else
+                               (when (eq? status 'active)
+                                 ;; The transfer is still ongoing, but
+                                 ;; it timed out. Carefully remove it
+                                 ;; from the queue.
+                                 (QH-ELEMENT-terminate! &qh)
+                                 (sleep 0.002))
+                               (cond ((and &last-used-td (TD-stalled? &last-used-td))
+                                      (log/debug "Stalled bulk transfer on EP "
+                                                 (number->string endpoint 16)
+                                                 " TDs=" (map TD->list &td*))
+                                      (put-message resp-ch 'stalled))
+                                     (else
+                                      (log/error "Transfer error, status=" status
+                                                 " TDs=" (map TD->list &td*))
+                                      (put-message resp-ch 'error)))))))
+
+                        ;; Transfer done, remove it from the queue and
+                        ;; deallocate the memory.
+                        (QH-ELEMENT-terminate! &qh)
+                        (store-fence)
+                        (dma-free &data)
+                        (for-each TD-free &td*)
+                        (loop))))))]))))
 
   (define (pipe-task dev epdesc speed pipe-ch &qh)
     (case (epdesc-transfer-type epdesc)
@@ -1016,7 +1063,7 @@ reclamation.
                (wrap-operation (wait-irq-operation irq-token) (lambda _ 'irq))))
         ['irq
          (let ((status (USBSTS-ref regs)))
-           (log/debug "IRQ: #b" (number->string status 2) "  " (FRNUM-ref regs))
+           ;; (log/debug "IRQ: #b" (number->string status 2) "  " (FRNUM-ref regs))
            ;; Check for serious errors
            (when (fxtest status STS-HCPError)
              (signal-cvar! shutdown-cvar)
@@ -1057,9 +1104,9 @@ reclamation.
             ;; of this task and never take it down.
             (put-message ch (cons 'ok ep0-dev0-pipe-ch)))
            (else
-            (log/debug* "Configuring pipe for endpoint #x"
-                        (number->string (epdesc-bEndpointAddress epdesc) 16)
-                        " on dev " dev)
+            (log/debug "Configuring pipe for endpoint #x"
+                       (number->string (epdesc-bEndpointAddress epdesc) 16)
+                       " on dev " dev)
             (let ((pipe-ch (make-channel))
                   (&qh (QH-allocate)))
               ;; Each endpoint gets its own queue head in the schedule. The
