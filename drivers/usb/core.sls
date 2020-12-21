@@ -553,6 +553,7 @@
     (put-message (usb-pipe-ch pipe) (list resp-ch bv timeout))
     (match (get-message resp-ch)
       ['error (error 'usb-bulk-write "Transfer error" pipe)]
+      ['stalled (error 'usb-bulk-write "Pipe stalled" pipe)]
       [actual-length actual-length])))
 
 ;; Synchronous procedure to perform a bulk read. The bytevector is
@@ -566,6 +567,7 @@
     (put-message (usb-pipe-ch pipe) (list resp-ch bv timeout))
     (match (get-message resp-ch)
       ['error (error 'usb-bulk-read "Transfer error" pipe)]
+      ['stalled (error 'usb-bulk-read "Pipe stalled" pipe)]
       [actual-length actual-length])))
 
 ;;; Standard control transfers
