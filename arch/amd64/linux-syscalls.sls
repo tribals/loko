@@ -75,6 +75,7 @@
     sys_listen
     sys_lseek
     sys_lstat
+    sys_madvise
     sys_mkdirat
     sys_mknodat
     sys_mmap
@@ -99,6 +100,9 @@
     sys_setsid
     sys_setsockopt
     sys_shmat
+    sys_shmctl
+    sys_shmdt
+    sys_shmget
     sys_shutdown
     sys_sigaltstack
     sys_signalfd4
@@ -241,6 +245,7 @@
 (define-syscall (listen fd backlog))
 (define-syscall (lseek fd offset whence))
 (define-syscall (lstat *pathname *statbuf))
+(define-syscall (madvise start len behavior))
 (define-syscall (mkdirat dfd *pathname mode))
 (define-syscall (mknodat dfd *pathname mode dev))
 (define-syscall (mmap addr length prot flags fd offset))
@@ -264,6 +269,9 @@
 (define-syscall (setsid))
 (define-syscall (setsockopt fd level optname *optval optlen))
 (define-syscall (shmat shmid *shmaddr shmflg))
+(define-syscall (shmctl shmid cmd *buf))
+(define-syscall (shmdt *shmaddr))
+(define-syscall (shmget key size shmflg))
 (define-syscall (shutdown fd how))
 (define-syscall (sigaltstack uss uoss))
 (define-syscall (signalfd4 ufd *user_mask sizemask flags))

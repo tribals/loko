@@ -59,6 +59,7 @@
     __NR_listen
     __NR_lseek
     __NR_lstat
+    __NR_madvise
     __NR_mkdirat
     __NR_mknodat
     __NR_mmap
@@ -85,6 +86,9 @@
     __NR_setsid
     __NR_setsockopt
     __NR_shmat
+    __NR_shmctl
+    __NR_shmdt
+    __NR_shmget
     __NR_shutdown
     __NR_sigaltstack
     __NR_signalfd4
@@ -518,11 +522,54 @@
     MAP_GROWSDOWN
     MAP_STACK
     MAP_FIXED_NOREPLACE
+    MAP_NORESERVE
     PROT_NONE
     PROT_READ
     PROT_WRITE
     PROT_EXEC
+    MADV_NORMAL
+    MADV_RANDOM
+    MADV_SEQUENTIAL
+    MADV_WILLNEED
+    MADV_DONTNEED
+    MADV_FREE
+    MADV_REMOVE
+    MADV_DONTFORK
+    MADV_DOFORK
+    MADV_HWPOISON
+    MADV_SOFT_OFFLINE
+    MADV_MERGEABLE
+    MADV_UNMERGEABLE
+    MADV_HUGEPAGE
+    MADV_NOHUGEPAGE
+    MADV_DONTDUMP
+    MADV_DODUMP
+    MADV_WIPEONFORK
+    MADV_KEEPONFORK
+    MADV_COLD
+    MADV_PAGEOUT
     SHM_REMAP
+    IPC_PRIVATE
+    IPC_CREAT
+    IPC_EXCL
+    IPC_NOWAIT
+    IPC_RMID
+    IPC_SET
+    IPC_STAT
+    IPC_INFO
+    IPC_64
+    SEMOP
+    SEMGET
+    SEMCTL
+    SEMTIMEDOP
+    MSGSND
+    MSGRCV
+    MSGGET
+    MSGCTL
+    SHMAT
+    SHMDT
+    SHMGET
+    SHMCTL
     CLOCK_REALTIME
     CLOCK_MONOTONIC
     CLOCK_PROCESS_CPUTIME_ID
@@ -995,6 +1042,7 @@
 (define-inlined __NR_listen 50)
 (define-inlined __NR_lseek 8)
 (define-inlined __NR_lstat 6)
+(define-inlined __NR_madvise 28)
 (define-inlined __NR_mkdirat 258)
 (define-inlined __NR_mknodat 259)
 (define-inlined __NR_mmap 9)
@@ -1021,6 +1069,9 @@
 (define-inlined __NR_setsid 112)
 (define-inlined __NR_setsockopt 54)
 (define-inlined __NR_shmat 30)
+(define-inlined __NR_shmctl 31)
+(define-inlined __NR_shmdt 67)
+(define-inlined __NR_shmget 29)
 (define-inlined __NR_shutdown 48)
 (define-inlined __NR_sigaltstack 131)
 (define-inlined __NR_signalfd4 289)
@@ -1484,13 +1535,58 @@
 (define-inlined MAP_GROWSDOWN #x100)
 (define-inlined MAP_STACK #x20000)
 (define-inlined MAP_FIXED_NOREPLACE #x100000)
+(define-inlined MAP_NORESERVE #x4000)
 (define-inlined PROT_NONE #x0)
 (define-inlined PROT_READ #x1)
 (define-inlined PROT_WRITE #x2)
 (define-inlined PROT_EXEC #x4)
+(define-inlined MADV_NORMAL 0)
+(define-inlined MADV_RANDOM 1)
+(define-inlined MADV_SEQUENTIAL 2)
+(define-inlined MADV_WILLNEED 3)
+(define-inlined MADV_DONTNEED 4)
+(define-inlined MADV_FREE 8)
+(define-inlined MADV_REMOVE 9)
+(define-inlined MADV_DONTFORK 10)
+(define-inlined MADV_DOFORK 11)
+(define-inlined MADV_HWPOISON 100)
+(define-inlined MADV_SOFT_OFFLINE 101)
+(define-inlined MADV_MERGEABLE 12)
+(define-inlined MADV_UNMERGEABLE 13)
+(define-inlined MADV_HUGEPAGE 14)
+(define-inlined MADV_NOHUGEPAGE 15)
+(define-inlined MADV_DONTDUMP 16)
+(define-inlined MADV_DODUMP 17)
+(define-inlined MADV_WIPEONFORK 18)
+(define-inlined MADV_KEEPONFORK 19)
+(define-inlined MADV_COLD 20)
+(define-inlined MADV_PAGEOUT 21)
 
 ;;; linux/shm.h
 (define-inlined SHM_REMAP #o40000)
+
+;;; linux/ipc.h
+(define-inlined IPC_PRIVATE 0)
+(define-inlined IPC_CREAT #o1000)
+(define-inlined IPC_EXCL #o2000)
+(define-inlined IPC_NOWAIT #o4000)
+(define-inlined IPC_RMID 0)
+(define-inlined IPC_SET 1)
+(define-inlined IPC_STAT 2)
+(define-inlined IPC_INFO 3)
+(define-inlined IPC_64 #x100)
+(define-inlined SEMOP 1)
+(define-inlined SEMGET 2)
+(define-inlined SEMCTL 3)
+(define-inlined SEMTIMEDOP 4)
+(define-inlined MSGSND 11)
+(define-inlined MSGRCV 12)
+(define-inlined MSGGET 13)
+(define-inlined MSGCTL 14)
+(define-inlined SHMAT 21)
+(define-inlined SHMDT 22)
+(define-inlined SHMGET 23)
+(define-inlined SHMCTL 24)
 
 ;;; linux/time.h
 (define-inlined CLOCK_REALTIME 0)

@@ -51,6 +51,7 @@ __NR_linkat
 __NR_listen
 __NR_lseek
 __NR_lstat
+__NR_madvise
 __NR_mkdirat
 __NR_mknodat
 __NR_mmap
@@ -77,6 +78,9 @@ __NR_setreuid
 __NR_setsid
 __NR_setsockopt
 __NR_shmat
+__NR_shmctl
+__NR_shmdt
+__NR_shmget
 __NR_shutdown
 __NR_sigaltstack
 __NR_signalfd4
@@ -477,14 +481,65 @@ MAP_32BIT
 MAP_GROWSDOWN
 MAP_STACK
 MAP_FIXED_NOREPLACE
+MAP_NORESERVE
 PROT_NONE
 PROT_READ
 PROT_WRITE
 PROT_EXEC
+(fmt "%d")
+MADV_NORMAL
+MADV_RANDOM
+MADV_SEQUENTIAL
+MADV_WILLNEED
+MADV_DONTNEED
+MADV_FREE
+MADV_REMOVE
+MADV_DONTFORK
+MADV_DOFORK
+MADV_HWPOISON
+MADV_SOFT_OFFLINE
+MADV_MERGEABLE
+MADV_UNMERGEABLE
+MADV_HUGEPAGE
+MADV_NOHUGEPAGE
+MADV_DONTDUMP
+MADV_DODUMP
+MADV_WIPEONFORK
+MADV_KEEPONFORK
+MADV_COLD
+MADV_PAGEOUT
 
 (c-include "linux/shm.h")
 (fmt "#o%o")
 SHM_REMAP
+
+(c-include "linux/ipc.h")
+(fmt "%d")
+IPC_PRIVATE
+(fmt "#o%o")
+IPC_CREAT
+IPC_EXCL
+IPC_NOWAIT
+(fmt "%d")
+IPC_RMID
+IPC_SET
+IPC_STAT
+IPC_INFO
+(fmt "#x%x")
+IPC_64
+(fmt "%d")
+SEMOP
+SEMGET
+SEMCTL
+SEMTIMEDOP
+MSGSND
+MSGRCV
+MSGGET
+MSGCTL
+SHMAT
+SHMDT
+SHMGET
+SHMCTL
 
 (c-include "linux/time.h")
 CLOCK_REALTIME
