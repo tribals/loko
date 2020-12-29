@@ -967,6 +967,175 @@
     MSG_ZEROCOPY
     MSG_FASTOPEN
     MSG_CMSG_CLOEXEC
+    KVM_API_VERSION
+    sizeof-kvm_enable_cap
+    offsetof-kvm_enable_cap-cap
+    offsetof-kvm_enable_cap-flags
+    offsetof-kvm_enable_cap-args
+    sizeof-kvm_memory_region
+    offsetof-kvm_memory_region-slot
+    offsetof-kvm_memory_region-flags
+    offsetof-kvm_memory_region-guest_phys_addr
+    offsetof-kvm_memory_region-memory_size
+    sizeof-kvm_userspace_memory_region
+    offsetof-kvm_userspace_memory_region-slot
+    offsetof-kvm_userspace_memory_region-flags
+    offsetof-kvm_userspace_memory_region-guest_phys_addr
+    offsetof-kvm_userspace_memory_region-memory_size
+    offsetof-kvm_userspace_memory_region-userspace_addr
+    sizeof-kvm_translation
+    offsetof-kvm_translation-linear_address
+    offsetof-kvm_translation-physical_address
+    offsetof-kvm_translation-valid
+    offsetof-kvm_translation-writeable
+    offsetof-kvm_translation-usermode
+    sizeof-kvm_interrupt
+    offsetof-kvm_interrupt-irq
+    sizeof-kvm_pit_config
+    offsetof-kvm_pit_config-flags
+    sizeof-kvm_irqchip
+    offsetof-kvm_irqchip-chip_id
+    offsetof-kvm_irqchip-chip.pic
+    offsetof-kvm_irqchip-chip.ioapic
+    sizeof-kvm_irq_level
+    offsetof-kvm_irq_level-irq
+    offsetof-kvm_irq_level-status
+    offsetof-kvm_irq_level-level
+    sizeof-kvm_ioeventfd
+    offsetof-kvm_ioeventfd-datamatch
+    offsetof-kvm_ioeventfd-addr
+    offsetof-kvm_ioeventfd-len
+    offsetof-kvm_ioeventfd-fd
+    offsetof-kvm_ioeventfd-flags
+    sizeof-kvm_run
+    offsetof-kvm_run-request_interrupt_window
+    offsetof-kvm_run-immediate_exit
+    offsetof-kvm_run-exit_reason
+    offsetof-kvm_run-ready_for_interrupt_injection
+    offsetof-kvm_run-if_flag
+    offsetof-kvm_run-flags
+    offsetof-kvm_run-io.direction
+    offsetof-kvm_run-io.size
+    offsetof-kvm_run-io.port
+    offsetof-kvm_run-io.count
+    offsetof-kvm_run-io.data_offset
+    offsetof-kvm_run-mmio.phys_addr
+    offsetof-kvm_run-mmio.data
+    offsetof-kvm_run-mmio.len
+    offsetof-kvm_run-mmio.is_write
+    KVM_GUESTDBG_ENABLE
+    KVM_GUESTDBG_SINGLESTEP
+    sizeof-kvm_guest_debug
+    offsetof-kvm_guest_debug-control
+    sizeof-kvm_regs
+    offsetof-kvm_regs-rax
+    offsetof-kvm_regs-rbx
+    offsetof-kvm_regs-rcx
+    offsetof-kvm_regs-rdx
+    offsetof-kvm_regs-rsi
+    offsetof-kvm_regs-rdi
+    offsetof-kvm_regs-rsp
+    offsetof-kvm_regs-rbp
+    offsetof-kvm_regs-r8
+    offsetof-kvm_regs-r9
+    offsetof-kvm_regs-r10
+    offsetof-kvm_regs-r11
+    offsetof-kvm_regs-r12
+    offsetof-kvm_regs-r13
+    offsetof-kvm_regs-r14
+    offsetof-kvm_regs-r15
+    offsetof-kvm_regs-rip
+    offsetof-kvm_regs-rflags
+    sizeof-kvm_sregs
+    offsetof-kvm_sregs-cs
+    offsetof-kvm_sregs-ds
+    offsetof-kvm_sregs-es
+    offsetof-kvm_sregs-fs
+    offsetof-kvm_sregs-gs
+    offsetof-kvm_sregs-ss
+    offsetof-kvm_sregs-tr
+    offsetof-kvm_sregs-ldt
+    offsetof-kvm_sregs-gdt
+    offsetof-kvm_sregs-idt
+    offsetof-kvm_sregs-cr0
+    offsetof-kvm_sregs-cr2
+    offsetof-kvm_sregs-cr3
+    offsetof-kvm_sregs-cr4
+    offsetof-kvm_sregs-cr8
+    offsetof-kvm_sregs-efer
+    offsetof-kvm_sregs-apic_base
+    offsetof-kvm_sregs-interrupt_bitmap
+    sizeof-kvm_dtable
+    offsetof-kvm_dtable-base
+    offsetof-kvm_dtable-limit
+    sizeof-kvm_segment
+    offsetof-kvm_segment-base
+    offsetof-kvm_segment-limit
+    offsetof-kvm_segment-selector
+    offsetof-kvm_segment-type
+    offsetof-kvm_segment-present
+    offsetof-kvm_segment-dpl
+    offsetof-kvm_segment-db
+    offsetof-kvm_segment-s
+    offsetof-kvm_segment-l
+    offsetof-kvm_segment-g
+    offsetof-kvm_segment-avl
+    KVM_IRQCHIP_PIC_MASTER
+    KVM_IRQCHIP_PIC_SLAVE
+    KVM_IRQCHIP_IOAPIC
+    KVM_NR_INTERRUPTS
+    KVM_CHECK_EXTENSION
+    KVM_CREATE_IRQCHIP
+    KVM_CREATE_PIT2
+    KVM_CREATE_VCPU
+    KVM_CREATE_VM
+    KVM_ENABLE_CAP
+    KVM_GET_API_VERSION
+    KVM_GET_EMULATED_CPUID
+    KVM_GET_IRQCHIP
+    KVM_GET_MSR_FEATURE_INDEX_LIST
+    KVM_GET_MSR_INDEX_LIST
+    KVM_GET_REGS
+    KVM_GET_SREGS
+    KVM_GET_SUPPORTED_CPUID
+    KVM_GET_VCPU_MMAP_SIZE
+    KVM_INTERRUPT
+    KVM_IOEVENTFD
+    KVM_IRQ_LINE
+    KVM_IRQ_LINE_STATUS
+    KVM_RUN
+    KVM_SET_GUEST_DEBUG
+    KVM_SET_IRQCHIP
+    KVM_SET_REGS
+    KVM_SET_SREGS
+    KVM_SET_TSS_ADDR
+    KVM_SET_USER_MEMORY_REGION
+    KVM_TRANSLATE
+    KVM_EXIT_UNKNOWN
+    KVM_EXIT_EXCEPTION
+    KVM_EXIT_IO
+    KVM_EXIT_HYPERCALL
+    KVM_EXIT_DEBUG
+    KVM_EXIT_HLT
+    KVM_EXIT_MMIO
+    KVM_EXIT_IRQ_WINDOW_OPEN
+    KVM_EXIT_SHUTDOWN
+    KVM_EXIT_FAIL_ENTRY
+    KVM_EXIT_INTR
+    KVM_EXIT_SET_TPR
+    KVM_EXIT_TPR_ACCESS
+    KVM_EXIT_NMI
+    KVM_EXIT_INTERNAL_ERROR
+    KVM_EXIT_OSI
+    KVM_EXIT_WATCHDOG
+    KVM_EXIT_EPR
+    KVM_EXIT_SYSTEM_EVENT
+    KVM_EXIT_IOAPIC_EOI
+    KVM_EXIT_HYPERV
+    KVM_EXIT_IO_IN
+    KVM_EXIT_IO_OUT
+    KVM_CAP_IRQCHIP
+    KVM_MEM_READONLY
     EX_OK
     EX_USAGE
     EX_DATAERR
@@ -2026,6 +2195,179 @@
 (define-inlined MSG_ZEROCOPY #x4000000)
 (define-inlined MSG_FASTOPEN #x20000000)
 (define-inlined MSG_CMSG_CLOEXEC #x40000000)
+
+;;; linux/kvm.h
+(define-inlined KVM_API_VERSION 12)
+(define-inlined sizeof-kvm_enable_cap 104)
+(define-inlined offsetof-kvm_enable_cap-cap 0)
+(define-inlined offsetof-kvm_enable_cap-flags 4)
+(define-inlined offsetof-kvm_enable_cap-args 8)
+(define-inlined sizeof-kvm_memory_region 24)
+(define-inlined offsetof-kvm_memory_region-slot 0)
+(define-inlined offsetof-kvm_memory_region-flags 4)
+(define-inlined offsetof-kvm_memory_region-guest_phys_addr 8)
+(define-inlined offsetof-kvm_memory_region-memory_size 16)
+(define-inlined sizeof-kvm_userspace_memory_region 32)
+(define-inlined offsetof-kvm_userspace_memory_region-slot 0)
+(define-inlined offsetof-kvm_userspace_memory_region-flags 4)
+(define-inlined offsetof-kvm_userspace_memory_region-guest_phys_addr 8)
+(define-inlined offsetof-kvm_userspace_memory_region-memory_size 16)
+(define-inlined offsetof-kvm_userspace_memory_region-userspace_addr 24)
+(define-inlined sizeof-kvm_translation 24)
+(define-inlined offsetof-kvm_translation-linear_address 0)
+(define-inlined offsetof-kvm_translation-physical_address 8)
+(define-inlined offsetof-kvm_translation-valid 16)
+(define-inlined offsetof-kvm_translation-writeable 17)
+(define-inlined offsetof-kvm_translation-usermode 18)
+(define-inlined sizeof-kvm_interrupt 4)
+(define-inlined offsetof-kvm_interrupt-irq 0)
+(define-inlined sizeof-kvm_pit_config 64)
+(define-inlined offsetof-kvm_pit_config-flags 0)
+(define-inlined sizeof-kvm_irqchip 520)
+(define-inlined offsetof-kvm_irqchip-chip_id 0)
+(define-inlined offsetof-kvm_irqchip-chip.pic 8)
+(define-inlined offsetof-kvm_irqchip-chip.ioapic 8)
+(define-inlined sizeof-kvm_irq_level 8)
+(define-inlined offsetof-kvm_irq_level-irq 0)
+(define-inlined offsetof-kvm_irq_level-status 0)
+(define-inlined offsetof-kvm_irq_level-level 4)
+(define-inlined sizeof-kvm_ioeventfd 64)
+(define-inlined offsetof-kvm_ioeventfd-datamatch 0)
+(define-inlined offsetof-kvm_ioeventfd-addr 8)
+(define-inlined offsetof-kvm_ioeventfd-len 16)
+(define-inlined offsetof-kvm_ioeventfd-fd 20)
+(define-inlined offsetof-kvm_ioeventfd-flags 24)
+(define-inlined sizeof-kvm_run 2352)
+(define-inlined offsetof-kvm_run-request_interrupt_window 0)
+(define-inlined offsetof-kvm_run-immediate_exit 1)
+(define-inlined offsetof-kvm_run-exit_reason 8)
+(define-inlined offsetof-kvm_run-ready_for_interrupt_injection 12)
+(define-inlined offsetof-kvm_run-if_flag 13)
+(define-inlined offsetof-kvm_run-flags 14)
+(define-inlined offsetof-kvm_run-io.direction 32)
+(define-inlined offsetof-kvm_run-io.size 33)
+(define-inlined offsetof-kvm_run-io.port 34)
+(define-inlined offsetof-kvm_run-io.count 36)
+(define-inlined offsetof-kvm_run-io.data_offset 40)
+(define-inlined offsetof-kvm_run-mmio.phys_addr 32)
+(define-inlined offsetof-kvm_run-mmio.data 40)
+(define-inlined offsetof-kvm_run-mmio.len 48)
+(define-inlined offsetof-kvm_run-mmio.is_write 52)
+(define-inlined KVM_GUESTDBG_ENABLE 1)
+(define-inlined KVM_GUESTDBG_SINGLESTEP 2)
+(define-inlined sizeof-kvm_guest_debug 72)
+(define-inlined offsetof-kvm_guest_debug-control 0)
+
+;;; asm/kvm.h
+(define-inlined sizeof-kvm_regs 144)
+(define-inlined offsetof-kvm_regs-rax 0)
+(define-inlined offsetof-kvm_regs-rbx 8)
+(define-inlined offsetof-kvm_regs-rcx 16)
+(define-inlined offsetof-kvm_regs-rdx 24)
+(define-inlined offsetof-kvm_regs-rsi 32)
+(define-inlined offsetof-kvm_regs-rdi 40)
+(define-inlined offsetof-kvm_regs-rsp 48)
+(define-inlined offsetof-kvm_regs-rbp 56)
+(define-inlined offsetof-kvm_regs-r8 64)
+(define-inlined offsetof-kvm_regs-r9 72)
+(define-inlined offsetof-kvm_regs-r10 80)
+(define-inlined offsetof-kvm_regs-r11 88)
+(define-inlined offsetof-kvm_regs-r12 96)
+(define-inlined offsetof-kvm_regs-r13 104)
+(define-inlined offsetof-kvm_regs-r14 112)
+(define-inlined offsetof-kvm_regs-r15 120)
+(define-inlined offsetof-kvm_regs-rip 128)
+(define-inlined offsetof-kvm_regs-rflags 136)
+(define-inlined sizeof-kvm_sregs 312)
+(define-inlined offsetof-kvm_sregs-cs 0)
+(define-inlined offsetof-kvm_sregs-ds 24)
+(define-inlined offsetof-kvm_sregs-es 48)
+(define-inlined offsetof-kvm_sregs-fs 72)
+(define-inlined offsetof-kvm_sregs-gs 96)
+(define-inlined offsetof-kvm_sregs-ss 120)
+(define-inlined offsetof-kvm_sregs-tr 144)
+(define-inlined offsetof-kvm_sregs-ldt 168)
+(define-inlined offsetof-kvm_sregs-gdt 192)
+(define-inlined offsetof-kvm_sregs-idt 208)
+(define-inlined offsetof-kvm_sregs-cr0 224)
+(define-inlined offsetof-kvm_sregs-cr2 232)
+(define-inlined offsetof-kvm_sregs-cr3 240)
+(define-inlined offsetof-kvm_sregs-cr4 248)
+(define-inlined offsetof-kvm_sregs-cr8 256)
+(define-inlined offsetof-kvm_sregs-efer 264)
+(define-inlined offsetof-kvm_sregs-apic_base 272)
+(define-inlined offsetof-kvm_sregs-interrupt_bitmap 280)
+(define-inlined sizeof-kvm_dtable 16)
+(define-inlined offsetof-kvm_dtable-base 0)
+(define-inlined offsetof-kvm_dtable-limit 8)
+(define-inlined sizeof-kvm_segment 24)
+(define-inlined offsetof-kvm_segment-base 0)
+(define-inlined offsetof-kvm_segment-limit 8)
+(define-inlined offsetof-kvm_segment-selector 12)
+(define-inlined offsetof-kvm_segment-type 14)
+(define-inlined offsetof-kvm_segment-present 15)
+(define-inlined offsetof-kvm_segment-dpl 16)
+(define-inlined offsetof-kvm_segment-db 17)
+(define-inlined offsetof-kvm_segment-s 18)
+(define-inlined offsetof-kvm_segment-l 19)
+(define-inlined offsetof-kvm_segment-g 20)
+(define-inlined offsetof-kvm_segment-avl 21)
+(define-inlined KVM_IRQCHIP_PIC_MASTER 0)
+(define-inlined KVM_IRQCHIP_PIC_SLAVE 1)
+(define-inlined KVM_IRQCHIP_IOAPIC 2)
+(define-inlined KVM_NR_INTERRUPTS 256)
+(define-inlined KVM_CHECK_EXTENSION #xae03)
+(define-inlined KVM_CREATE_IRQCHIP #xae60)
+(define-inlined KVM_CREATE_PIT2 #x4040ae77)
+(define-inlined KVM_CREATE_VCPU #xae41)
+(define-inlined KVM_CREATE_VM #xae01)
+(define-inlined KVM_ENABLE_CAP #x4068aea3)
+(define-inlined KVM_GET_API_VERSION #xae00)
+(define-inlined KVM_GET_EMULATED_CPUID #xc008ae09)
+(define-inlined KVM_GET_IRQCHIP #xc208ae62)
+(define-inlined KVM_GET_MSR_FEATURE_INDEX_LIST #xc004ae0a)
+(define-inlined KVM_GET_MSR_INDEX_LIST #xc004ae02)
+(define-inlined KVM_GET_REGS #x8090ae81)
+(define-inlined KVM_GET_SREGS #x8138ae83)
+(define-inlined KVM_GET_SUPPORTED_CPUID #xc008ae05)
+(define-inlined KVM_GET_VCPU_MMAP_SIZE #xae04)
+(define-inlined KVM_INTERRUPT #x4004ae86)
+(define-inlined KVM_IOEVENTFD #x4040ae79)
+(define-inlined KVM_IRQ_LINE #x4008ae61)
+(define-inlined KVM_IRQ_LINE_STATUS #xc008ae67)
+(define-inlined KVM_RUN #xae80)
+(define-inlined KVM_SET_GUEST_DEBUG #x4048ae9b)
+(define-inlined KVM_SET_IRQCHIP #x8208ae63)
+(define-inlined KVM_SET_REGS #x4090ae82)
+(define-inlined KVM_SET_SREGS #x4138ae84)
+(define-inlined KVM_SET_TSS_ADDR #xae47)
+(define-inlined KVM_SET_USER_MEMORY_REGION #x4020ae46)
+(define-inlined KVM_TRANSLATE #xc018ae85)
+(define-inlined KVM_EXIT_UNKNOWN 0)
+(define-inlined KVM_EXIT_EXCEPTION 1)
+(define-inlined KVM_EXIT_IO 2)
+(define-inlined KVM_EXIT_HYPERCALL 3)
+(define-inlined KVM_EXIT_DEBUG 4)
+(define-inlined KVM_EXIT_HLT 5)
+(define-inlined KVM_EXIT_MMIO 6)
+(define-inlined KVM_EXIT_IRQ_WINDOW_OPEN 7)
+(define-inlined KVM_EXIT_SHUTDOWN 8)
+(define-inlined KVM_EXIT_FAIL_ENTRY 9)
+(define-inlined KVM_EXIT_INTR 10)
+(define-inlined KVM_EXIT_SET_TPR 11)
+(define-inlined KVM_EXIT_TPR_ACCESS 12)
+(define-inlined KVM_EXIT_NMI 16)
+(define-inlined KVM_EXIT_INTERNAL_ERROR 17)
+(define-inlined KVM_EXIT_OSI 18)
+(define-inlined KVM_EXIT_WATCHDOG 21)
+(define-inlined KVM_EXIT_EPR 23)
+(define-inlined KVM_EXIT_SYSTEM_EVENT 24)
+(define-inlined KVM_EXIT_IOAPIC_EOI 26)
+(define-inlined KVM_EXIT_HYPERV 27)
+(define-inlined KVM_EXIT_IO_IN 0)
+(define-inlined KVM_EXIT_IO_OUT 1)
+(define-inlined KVM_CAP_IRQCHIP 0)
+(define-inlined KVM_MEM_READONLY 2)
 
 ;;; sysexits.h
 (define-inlined EX_OK 0)

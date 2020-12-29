@@ -961,6 +961,105 @@ PRIO_USER
 (define MSG_CMSG_CLOEXEC #x40000000)
 (endif)
 
+(c-include "linux/kvm.h")
+(fmt "%d")
+KVM_API_VERSION
+(struct kvm_enable_cap cap flags args)
+(struct kvm_memory_region slot flags guest_phys_addr memory_size)
+(struct kvm_userspace_memory_region slot flags guest_phys_addr memory_size userspace_addr)
+(struct kvm_translation linear_address physical_address valid writeable usermode)
+(struct kvm_interrupt irq)
+(struct kvm_pit_config flags)
+(struct kvm_irqchip chip_id
+        chip.pic chip.ioapic)
+(struct kvm_irq_level irq status level)
+(struct kvm_ioeventfd datamatch addr len fd flags)
+(struct kvm_run request_interrupt_window immediate_exit
+        exit_reason ready_for_interrupt_injection if_flag flags
+        ;; KVM_EXIT_IO
+        io.direction io.size io.port io.count io.data_offset
+        ;; KVM_EXIT_MMIO
+        mmio.phys_addr mmio.data mmio.len mmio.is_write
+        ;; and many more
+        )
+
+KVM_GUESTDBG_ENABLE
+KVM_GUESTDBG_SINGLESTEP
+(struct kvm_guest_debug control
+        ;; There's also a copy of the debug registers here
+        )
+
+(c-include "asm/kvm.h")
+(ifdef __amd64__)
+(struct kvm_regs rax rbx rcx rdx rsi rdi rsp rbp r8 r9 r10 r11 r12 r13 r14 r15 rip rflags)
+(struct kvm_sregs cs ds es fs gs ss tr ldt gdt idt cr0 cr2 cr3 cr4 cr8 efer apic_base interrupt_bitmap)
+(struct kvm_dtable base limit)
+(struct kvm_segment base limit selector type present dpl db s l g avl)
+KVM_IRQCHIP_PIC_MASTER
+KVM_IRQCHIP_PIC_SLAVE
+KVM_IRQCHIP_IOAPIC
+(endif)
+KVM_NR_INTERRUPTS
+
+;; ioctls (alphabetically sorted)
+(fmt "#x%x")
+KVM_CHECK_EXTENSION
+KVM_CREATE_IRQCHIP
+KVM_CREATE_PIT2
+KVM_CREATE_VCPU
+KVM_CREATE_VM
+KVM_ENABLE_CAP
+KVM_GET_API_VERSION
+KVM_GET_EMULATED_CPUID
+KVM_GET_IRQCHIP
+KVM_GET_MSR_FEATURE_INDEX_LIST
+KVM_GET_MSR_INDEX_LIST
+KVM_GET_REGS
+KVM_GET_SREGS
+KVM_GET_SUPPORTED_CPUID
+KVM_GET_VCPU_MMAP_SIZE
+KVM_INTERRUPT
+KVM_IOEVENTFD
+KVM_IRQ_LINE
+KVM_IRQ_LINE_STATUS
+KVM_RUN
+KVM_SET_GUEST_DEBUG
+KVM_SET_IRQCHIP
+KVM_SET_REGS
+KVM_SET_SREGS
+KVM_SET_TSS_ADDR
+KVM_SET_USER_MEMORY_REGION
+KVM_TRANSLATE
+(fmt "%d")
+KVM_EXIT_UNKNOWN
+KVM_EXIT_EXCEPTION
+KVM_EXIT_IO
+KVM_EXIT_HYPERCALL
+KVM_EXIT_DEBUG
+KVM_EXIT_HLT
+KVM_EXIT_MMIO
+KVM_EXIT_IRQ_WINDOW_OPEN
+KVM_EXIT_SHUTDOWN
+KVM_EXIT_FAIL_ENTRY
+KVM_EXIT_INTR
+KVM_EXIT_SET_TPR
+KVM_EXIT_TPR_ACCESS
+KVM_EXIT_NMI
+KVM_EXIT_INTERNAL_ERROR
+KVM_EXIT_OSI
+KVM_EXIT_WATCHDOG
+KVM_EXIT_EPR
+KVM_EXIT_SYSTEM_EVENT
+KVM_EXIT_IOAPIC_EOI
+KVM_EXIT_HYPERV
+
+KVM_EXIT_IO_IN
+KVM_EXIT_IO_OUT
+
+KVM_CAP_IRQCHIP
+
+KVM_MEM_READONLY
+
 ;; Not really part of the Linux ABI, but says how to use exit()
 (c-include "sysexits.h")
 EX_OK
