@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019-2020 Göran Weinholt
+;; Copyright © 2019-2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -37,7 +37,7 @@
   (display "Loko Scheme " p)
   (display (loko-version) p)
   (display "
-Copyright © 2020 Göran Weinholt
+Copyright © 2021 Göran Weinholt
 See <https://scheme.fail/> for source code and new releases.
 License AGPLv3+: GNU Affero GPL version 3 or later
   <https://www.gnu.org/licenses/agpl.html>

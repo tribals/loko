@@ -17,7 +17,7 @@
 This manual is for Loko Scheme @value{VERSION}, an
 optimizing Scheme compiler.
 
-Copyright @copyright{} 2019-2020 G@"oran Weinholt
+Copyright @copyright{} 2019-2021 G@"oran Weinholt
 
 @quotation
 Permission is granted to copy, distribute and/or modify this document

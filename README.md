@@ -53,7 +53,7 @@ the manual.
 
 **The samples/ and srfi/ directories are covered by a different license.**
 
-Copyright © 2019-2020 Göran Weinholt
+Copyright © 2019-2021 Göran Weinholt
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU Affero General Public License as published by
