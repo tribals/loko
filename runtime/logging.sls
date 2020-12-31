@@ -67,7 +67,7 @@
                        (v^ (cond ((string? v) v)
                                  ((and (integer? v) (exact? v)) v)
                                  ((bytevector? v) v)
-                                 ;; ((condition? v) v)
+                                 ((condition? v) v)
                                  (else
                                   (call-with-string-output-port
                                     (lambda (p) (write v p)))))))
