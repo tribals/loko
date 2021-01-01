@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Loko Scheme - an R6RS Scheme compiler
-# Copyright © 2019-2020 Göran Weinholt
+# Copyright © 2019-2021 Göran Weinholt
 
 DESTDIR =
 PREFIX = /usr/local
@@ -244,6 +244,7 @@ install: all
 	$(INSTALL) -m 0644 drivers/usb/hub.sls           $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers/usb
 	$(INSTALL) -m 0644 drivers/usb/uhci.sls          $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers/usb
 	$(INSTALL) -m 0644 drivers/usb/ehci.sls          $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers/usb
+	$(INSTALL) -m 0644 drivers/usb/ohci.sls          $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers/usb
 
 	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers/ps2
 	$(INSTALL) -m 0644 drivers/ps2/core.sls          $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers/ps2

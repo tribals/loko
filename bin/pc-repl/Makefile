@@ -1,4 +1,4 @@
-# Copyright © 2019, 2020 Göran Weinholt
+# Copyright © 2019, 2020, 2021 Göran Weinholt
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 ROOT = ../..
@@ -35,6 +35,12 @@ run-tap: pc-repl loko-hdd.img
 	qemu-system-x86_64 $(QEMU_OPTIONS) \
 	  -nic tap,model=rtl8139,ifname=tap0,script=no,downscript=no \
 	  -usb -device usb-kbd -device usb-mouse
+
+# Use OHCI for USB, networking on tap0
+run-ohci: pc-repl loko-hdd.img
+	qemu-system-x86_64 $(QEMU_OPTIONS) \
+	  -nic tap,model=rtl8139,ifname=tap0,script=no,downscript=no \
+	  -usb -device pci-ohci -device usb-kbd -device usb-mouse
 
 # Use QEMU as the boot loader
 run-qemuboot: pc-repl loko-hdd.img

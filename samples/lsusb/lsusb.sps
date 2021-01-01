@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019, 2020 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019-2021 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: MIT
 #!r6rs
 
@@ -14,6 +14,7 @@
   (loko drivers usb core)
   (loko drivers usb uhci)
   (loko drivers usb ehci)
+  (loko drivers usb ohci)
   (loko drivers usb hid)
   (loko drivers mouse)
   (loko drivers usb hid-mouse)
@@ -132,13 +133,20 @@
 
 (for-each
  (lambda (dev)
-   (when (probe·pci·uhci? dev)
-     (logprint INFO "Found a UHCI controller: " dev)
-     (spawn-fiber
-      (lambda ()
-        (let ((controller (make-usb-controller)))
-          (spawn-fiber (lambda () (manage-usb-hci controller)))
-          (driver·pci·uhci dev controller))))))
+   (cond ((probe·pci·uhci? dev)
+          (logprint INFO "Found a UHCI controller: " dev)
+          (spawn-fiber
+           (lambda ()
+             (let ((controller (make-usb-controller)))
+               (spawn-fiber (lambda () (manage-usb-hci controller)))
+               (driver·pci·uhci dev controller)))))
+         ((probe·pci·ohci? dev)
+          (logprint INFO "Found an OHCI controller: " dev)
+          (spawn-fiber
+           (lambda ()
+             (let ((controller (make-usb-controller)))
+               (spawn-fiber (lambda () (manage-usb-hci controller)))
+               (driver·pci·ohci dev controller)))))))
  devs)
 
 (send-log INFO "Waiting for USB devices")
