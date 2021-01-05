@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -27,9 +27,13 @@
     code-PL3
     data-PL3
     code-PL0-non-conforming
-    task)
+    task
+    supervisor-addr)
   (import
     (rename (rnrs) (bitwise-arithmetic-shift ash)))
+
+;; Start address of supervisor code
+(define-syntax supervisor-addr (identifier-syntax #xFFFFFF8000000000))
 
 (define stack-size 512)
 
@@ -49,12 +53,6 @@
                      (ash (bitwise-and #b11 dpl) (+ 32 13))
                      (ash 1 (+ 32 21))) ;L=64-bit segment
         (bitwise-ior desc
-                     ;; #xffff           ;XXX:limit
-                     ;; (bitwise-arithmetic-shift-left 1 (+ 32 12)) ;XXX:"1"
-                     ;; (bitwise-arithmetic-shift-left 1 (+ 32 23)) ;XXX:G
-                     ;; (bitwise-arithmetic-shift-left #xf (+ 32 16)) ;XXX:segment
-                     ;; (bitwise-arithmetic-shift-left #x00c09300 32)  ;XXX:LINUX
-
                      ;; The DPL is supposed to be ignored?
                      (ash (bitwise-and #b11 dpl) (+ 32 13))
                      ;; Intel interestingly does not ignore the W flag
@@ -119,8 +117,8 @@
 ;; order is CS, SS. Do this and the processor will be pleased.
 (define-syntax code-PL0                (identifier-syntax #x8))
 (define-syntax data-PL0                (identifier-syntax #x10))
-(define-syntax data-PL3                (identifier-syntax  (+ #x18 3)))
-(define-syntax code-PL3                (identifier-syntax  (+ #x20 3)))
+(define-syntax data-PL3                (identifier-syntax (+ #x18 3)))
+(define-syntax code-PL3                (identifier-syntax (+ #x20 3)))
 (define-syntax code-PL0-non-conforming (identifier-syntax #x28))
 (define-syntax task                    (identifier-syntax #x30))
 
@@ -133,6 +131,15 @@
 ;; Defines cpu0-gdtr64, cpu1-gdtr64, etc.
 (define (processor-state cpu)
   (define lbl (make-lbl cpu))
+  (define (tss-desc base limit)
+    `(bitwise-ior ,(ash #b1 47)    ; P=Segment Present
+                  ,(ash #b1001 40) ;Type=64-bit TSS
+                  ;; Base Address (pointer to the TSS)
+                  (ash (bitwise-bit-field ,base 0 24) 16)
+                  (ash (bitwise-bit-field ,base 24 64) (+ 32 24))
+                  ;; Segment limit (size of the TSS)
+                  (ash (bitwise-and (ash ,limit -16) #xf) 48)
+                  (bitwise-and ,limit #xffff)))
   `((%comm ,(lbl 'rsp0) ,stack-size 16)
     (%comm ,(lbl 'ist1) ,stack-size 16)
     (%comm ,(lbl 'ist2) ,stack-size 16)
@@ -147,17 +154,17 @@
     (%u32 0)
     (%label ,(lbl 'tss))
     (%u32 0)                            ;Reserved
-    (%u64 (+ ,(lbl 'rsp0) ,stack-size)) ;RSP0
+    (%u64 (+ ,supervisor-addr ,(lbl 'rsp0) ,stack-size)) ;RSP0
     (%u64 0)                            ;RSP1
     (%u64 0)                            ;RSP2
     (%u64 0)                            ;Reserved
-    (%u64 (+ ,(lbl 'ist1) ,stack-size)) ;IST1 (for NMI)
-    (%u64 (+ ,(lbl 'ist2) ,stack-size)) ;IST2 (for #PF)
-    (%u64 (+ ,(lbl 'ist3) ,stack-size)) ;IST3
-    (%u64 (+ ,(lbl 'ist4) ,stack-size)) ;IST4
-    (%u64 (+ ,(lbl 'ist5) ,stack-size)) ;IST5 (for PIC IRQ)
-    (%u64 (+ ,(lbl 'ist6) ,stack-size)) ;IST6 (unknown int)
-    (%u64 (+ ,(lbl 'ist7) ,stack-size)) ;IST7 (FIXME: misc)
+    (%u64 (+ ,supervisor-addr ,(lbl 'ist1) ,stack-size)) ;IST1 (for NMI)
+    (%u64 (+ ,supervisor-addr ,(lbl 'ist2) ,stack-size)) ;IST2 (for #PF)
+    (%u64 (+ ,supervisor-addr ,(lbl 'ist3) ,stack-size)) ;IST3
+    (%u64 (+ ,supervisor-addr ,(lbl 'ist4) ,stack-size)) ;IST4
+    (%u64 (+ ,supervisor-addr ,(lbl 'ist5) ,stack-size)) ;IST5 (for PIC IRQ)
+    (%u64 (+ ,supervisor-addr ,(lbl 'ist6) ,stack-size)) ;IST6 (unknown int)
+    (%u64 (+ ,supervisor-addr ,(lbl 'ist7) ,stack-size)) ;IST7 (FIXME: misc)
     (%u64 0)                            ;Reserved
     (%u64 (bitwise-arithmetic-shift-left (- ,(lbl 'tss-end) ,(lbl 'tss)) 32))
     ;; The optional I/O permission map goes here.
@@ -175,14 +182,8 @@
           ,(segdesc/64 3 seg-code-conforming) ; #x20, cs for CPL=3
           ,(segdesc/64 0 seg-code))           ; #x28, cs for ints
     ;; #x30, tr: 64-bit TSS descriptor
-    (%u128 (bitwise-ior ,(ash #b1 47)    ; P=Segment Present
-                        ,(ash #b1001 40) ;Type=64-bit TSS
-                        ;; Base Address (pointer to the TSS)
-                        (ash (bitwise-bit-field ,(lbl 'tss) 0 24) 16)
-                        (ash (bitwise-bit-field ,(lbl 'tss) 24 64) (+ 32 24))
-                        ;; Segment limit (size of the TSS)
-                        (ash (bitwise-and (ash (- ,(lbl 'tss-end) ,(lbl 'tss)) -16) #xf) 48)
-                        (bitwise-and (- ,(lbl 'tss-end) ,(lbl 'tss)) #xffff)))
+    (%u128 ,(tss-desc `(bitwise-ior ,supervisor-addr ,(lbl 'tss))
+                      `(- ,(lbl 'tss-end) ,(lbl 'tss))))
     (%label ,(lbl 'gdt-end))))
 
 ;; Global descriptor table pointer for use with lgdt
@@ -191,7 +192,7 @@
   `((%align 8 0)
     (%label ,(lbl 'gdtr64))
     (%u16 (- ,(lbl 'gdt-end) ,(lbl 'gdt) 1)) ;pointer to the last byte
-    (%u64 ,(lbl 'gdt))))
+    (%u64 (bitwise-ior ,supervisor-addr ,(lbl 'gdt)))))
 
 (define (data max-cpus)
   `((%align 8 0)

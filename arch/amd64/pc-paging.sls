@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -28,15 +28,22 @@
           STACK-SIZE HEAP-SIZE)
     (rename (rnrs) (bitwise-arithmetic-shift ash)))
 
-;; The virtual memory map:
-;; 00000000-0009FFFF [640KB] available memory (*)
-;; 000A0000-000BFFFF [128KB] VGA memory (write-through, NX)
-;; 000C0000-000DFFFF [128KB] Add-in card BIOS memory (read-only, NX)
-;; 000E0000-000EFFFF [64KB] Lower BIOS area (read-only, NX)
-;; 000F0000-000FFFFF [64KB] Upper BIOS area (read-only, NX)
-;; 00100000-FFFFFFFF [2MB-4GB] available memory, PCI devices etc (**)
-;; All other addresses are non-present at startup. The Scheme code
-;; must manage page tables himself to access the rest of the memory.
+;; The initial virtual memory map:
+;; 00000000_00000000-00000000_0009FFFF [640KB] available memory (*)
+;; 00000000_000A0000-00000000_000BFFFF [128KB] VGA memory (write-through, NX)
+;; 00000000_000C0000-00000000_000DFFFF [128KB] Add-in card BIOS memory (read-only, NX)
+;; 00000000_000E0000-00000000_000EFFFF [64KB] Lower BIOS area (read-only, NX)
+;; 00000000_000F0000-00000000_000FFFFF [64KB] Upper BIOS area (read-only, NX)
+;; 00000000_00100000-00000000_FFFFFFFF [4GB-1MB] available memory, PCI devices etc (**)
+;; 00000100_00000000-xxxxxxxxxxxxxxxxx thread area #0
+;; FFFFFF80_00000000-FFFFFFFF_FFFFFFFF [512GB] Supervisor code (read-only)
+
+;; The {put,get}-mem-* procedures would need to use signed pointers to
+;; access last region above, but it's only accessible in CPL=0 anyway
+;; and Scheme code runs at CPL=3.
+
+;; All other addresses are non-present at startup. The rest of the
+;; memory is accessed through managing the page tables at runtime.
 
 ;; (*) The multiboot parameter mem_lower sets the upper range here.
 ;; (**) Same as above, but mem_upper. Check the e820 memory map.
@@ -169,12 +176,16 @@
   (assert (= STACK-SIZE (* 2 1024 1024)))
   (assert (= HEAP-SIZE (* 16 1024 1024)))
   `( ;; Page map level 4 table (address bits 47-39). Each entry is
-    ;; 512GB.
+    ;; 512GB. Bits 63-48 are copied from bit 47.
     (%align 4096 0)
     (%label pml4)                     ;CR3 points at this
     (%u64 (+ pdpt ,(bitwise-ior page-P page-R/W page-U/S page-A page-D)))
     (%u64 0)
     (%u64 (+ pdpt-areas ,(bitwise-ior page-P page-R/W page-U/S page-A page-D)))
+    (%vu8 ,(make-bytevector (- 4096 (* 8 4)) 0)) ;padding
+    (%u64 (+ pdpt ,(bitwise-ior page-P page-A page-R/W))) ;supervisor (last 512GB)
+    ;; TODO: Limit what goes into the last 512GB.
+    ;; TODO: Use global pages
 
     ;; Page directory pointer table (address bits 38-30). 1GB per entry.
     (%align 4096 0)

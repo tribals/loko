@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019-2020 Göran Weinholt
+;; Copyright © 2019-2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -1221,6 +1221,12 @@
     (call-fd-finalizer        $host)
     (install-vfs              $host)
     ($process-start           $host)
+
+    (new-usermode-process     $host)
+    ($make-ustate             $host)
+    (make-usermode-page-table $host)
+    (page-table-map!          $host)
+    (binfmt-elf-load          $host)
 
     (dma-allocate             $host)
     (dma-free                 $host)

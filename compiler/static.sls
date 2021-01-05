@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019-2020 Göran Weinholt
+;; Copyright © 2019-2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -138,11 +138,11 @@
                      '("machine-code/assembler/x86-misc"
                        "machine-code/assembler/x86-operands"
                        ;;FIXME: runs some code on startup
-                       "machine-code/assembler/x86")
+                       "machine-code/assembler/x86"
+                       "machine-code/format/elf")
                      '())
                ,@(if (memq 'eval options)
-                     '("machine-code/format/elf"
-                       "machine-code/assembler/elf"
+                     '("machine-code/assembler/elf"
                        "loko/arch/amd64/tables"
                        "loko/arch/amd64/lib-gc"
                        "loko/arch/amd64/lib-printer"
@@ -152,13 +152,16 @@
                        "loko/arch/amd64/lib")
                      '())
                ,@(if (memq 'pc kernels)
-                     `(,@(if (memq 'eval options)
-                             '("loko/arch/amd64/pc-segments"
-                               "loko/arch/amd64/pc-interrupts"
+                     `("loko/arch/amd64/pc-ustate"
+                       "loko/arch/amd64/pc-segments"
+                       ,@(if (memq 'eval options)
+                             '("loko/arch/amd64/pc-interrupts"
                                "loko/arch/amd64/pc-paging"
                                "loko/arch/amd64/pc-syscalls"
                                "loko/arch/amd64/pc-start")
                              '())
+                       "loko/arch/amd64/pc-usermode"
+                       "loko/runtime/binfmt-elf"
                        "loko/arch/amd64/pc-ap-boot"
                        "loko/arch/amd64/pc-init")
                      '())

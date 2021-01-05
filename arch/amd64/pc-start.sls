@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019-2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -132,10 +132,14 @@
     (mov rax ,(immediate 'multiboot))
     (mov (mem64+ boot-loader-type) rax)
 
-    ;; Get a per-CPU vector as FS and RAX, CPU number as RBX
+    ;; Get a per-CPU vector as FS and RAX, CPU number as RBX. The
+    ;; supervisor-equivalent go to GS.
     ,@(lib:text-allocate-per-cpu-vector stop)
     (mov ecx ,(MSR IA32_FS_BASE))
     (xor edx edx)
+    (wrmsr)
+    (mov ecx ,(MSR IA32_GS_BASE))
+    (mov edx (>> ,pc-segments:supervisor-addr 32))
     (wrmsr)
 
     ;; Setup/reload all other segments
@@ -145,7 +149,6 @@
     (xor eax eax)                       ;null selector
     (mov ds ax)
     (mov es ax)
-    (mov gs ax)
     (lldt ax)                           ;no LDT
     (mov eax ,pc-segments:task)
     (ltr ax)                            ;load TSS via GDT

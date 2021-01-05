@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -32,11 +32,14 @@
     text data
     text-initialize-syscalls
     ;; syscall numbers
-    NR-hlt NR-rdmsr NR-wrmsr)
+    NR-hlt NR-rdmsr NR-wrmsr NR-usermode-run)
   (import
     (rnrs)
     (prefix (loko arch amd64 pc-segments) pc-segments:)
-    (loko arch amd64 registers))
+    (loko runtime context)
+    (loko arch amd64 objects)
+    (loko arch amd64 registers)
+    (loko arch amd64 pc-ustate))
 
 ;; The IA32_STAR register works like this:
 ;; On SYSRET: IA32_STAR[63:48]+16->CS(sel), IA32_STAR[63:48]+8->SS(sel).
@@ -48,6 +51,7 @@
 (define NR-hlt -1)
 (define NR-rdmsr -2)
 (define NR-wrmsr -3)
+(define NR-usermode-run -4)
 
 (define (text-initialize-syscalls)
   `((mov ecx ,(MSR IA32_EFER))
@@ -57,14 +61,13 @@
     ;; Negated RFLAGS mask. Bits to clear.
     (mov ecx ,(MSR IA32_FMASK))
     (rdmsr)
+    (mov eax ,(RFLAGS IF))
     (xor edx edx)
-    (xor eax eax)
     (wrmsr)
     ;; Target RIP
     (mov ecx ,(MSR IA32_LSTAR))
     (mov eax syscall-vector)
-    (xor edx edx)
-    ;; (mov edx (>> syscall-vector 32))
+    (mov edx (>> ,pc-segments:supervisor-addr 32))
     (wrmsr)
     ;; Segment selectors
     (mov ecx ,(MSR IA32_STAR))
@@ -84,12 +87,18 @@
     ;; There are no fixnums here, it's all integers.
     ;; Do NOT clobber the stack, it's a Scheme stack!
 
+    ;; (swapgs)
+    (cmp (mem64+ gs ,(* 8 CPU-VECTOR:USTATE)) 0)
+    (jne syscall-usermode-vector)       ;usermode?
+
     (cmp rax ,NR-hlt)
     (je syscall-hlt)
     (cmp rax ,NR-rdmsr)
     (je syscall-rdmsr)
     (cmp rax ,NR-wrmsr)
     (je syscall-wrmsr)
+    (cmp rax ,NR-usermode-run)
+    (je syscall-usermode-run)
 
     ;; RCX->RIP, R11->RFLAGS, IA32_STAR[63:48]+16->CS,
     ;; IA32_STAR[63:48]+8->SS.
@@ -98,6 +107,37 @@
     (xor eax eax)
     (dec rax)
     (sysretq)
+
+    (%label syscall-usermode-vector)
+    ;; This is a syscall from a usermode process; save the state and
+    ;; return to the scheduler. CPL=0, interrupts are disabled, the
+    ;; stack belongs to usermode, the usermode page table is active.
+    ;; Arguments are in rax rdi rsi rdx r10 r8 r9. Saved rflags are in
+    ;; r11, saved rip is in rcx.
+    (mov (mem64+ gs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-VECTOR)) ,(immediate -1))
+    (mov (mem64+ gs ,(* 8 CPU-VECTOR:SCRATCH)) rsp)
+
+    ;; Find the ustate and update the data for syscall-usermode-run.
+    (mov rsp (mem64+ gs ,(* 8 CPU-VECTOR:USTATE)))
+    (sar rsp ,(shift 'fixnum))
+    (mov (mem64+ rsp ,USTATE:RBP) rbp)
+    (mov (mem64+ rsp ,USTATE:RAX) rax)
+    (mov (mem64+ rsp ,USTATE:RDI) rdi)
+    (mov (mem64+ rsp ,USTATE:RSI) rsi)
+    (lea rbp (mem64+ rsp ,USTATE:RBP))
+    (add rsp ,USTATE:IRET-SP)
+
+    ;; Save data for iretq
+    (push ,pc-segments:data-PL3)                 ;SS
+    (push (mem64+ gs ,(* 8 CPU-VECTOR:SCRATCH))) ;RSP
+    (push r11)                                   ;RFLAGS
+    (push ,pc-segments:code-PL3)                 ;CS
+    (push rcx)                                   ;RIP
+    (mov (mem64+ gs ,(* 8 CPU-VECTOR:SCRATCH)) 0)
+
+    ;; Save the process state and switch back to the scheduler. For
+    ;; reasons, RBP should point to RBP.
+    (jmp syscall-usermode-resume-2)
 
 ;;; Enable interrupts and wait for an interrupt
     ;; should possibly be monitor/mwait instead
@@ -131,6 +171,127 @@
     (wrmsr)
     (xor eax eax)
     (mov rcx r10)
+    (sysretq)
+
+;;; Run (or resume) a usermode process
+    ;; Jumps to usermode. Will return from there via a syscall or an
+    ;; interrupt (or a trap) that jumps to syscall-usermode-resume.
+    (%align 8)
+    (%label syscall-usermode-run)       ; rdi = ustate
+    ;; FIXME: The scheduler needs to verify that there is enough stack
+    ;; space available.
+    ;; FIXME: Verify that this is running from the scheduler and
+    ;; return an error otherwise.
+    ;; FIXME: Some are not needed
+    (push rbx)
+    (push rdx)
+    (push rsi)
+    (push rdi)
+    (push rbp)
+    (push r8)
+    (push r9)
+    (push r10)
+    (push r12)
+    (push r13)
+    (push r14)
+    (push r15)
+
+    (push rcx)
+    (mov (mem64+ fs ,(* 8 CPU-VECTOR:SCHEDULER-SP)) rsp)
+    (sal (mem64+ fs ,(* 8 CPU-VECTOR:SCHEDULER-SP)) ,(shift 'fixnum))
+    (mov rsi ,pc-segments:supervisor-addr)
+    (or rdi rsi)
+    (mov (mem64+ fs ,(* 8 CPU-VECTOR:USTATE)) rdi)
+    (sal (mem64+ fs ,(* 8 CPU-VECTOR:USTATE)) ,(shift 'fixnum))
+    (lidt (mem+ idtr-usermode))        ;FIXME: slow, should be avoided
+    (mov rsp (mem64+ rdi ,USTATE:RSP))
+    (mov rax (mem64+ rdi ,USTATE:CR3))
+    (mov cr3 rax)                       ;switch to the usermode process page table
+    (or rsp rsi)
+    ;; FIXME: Restore the FPU state, FS & GS
+    (pop r15)
+    (pop r14)
+    (pop r13)
+    (pop r12)
+    (pop r11)
+    (pop r10)
+    (pop r9)
+    (pop r8)
+    (pop rbp)
+    (pop rdi)
+    (pop rsi)
+    (pop rdx)
+    (pop rcx)
+    (pop rbx)
+    (pop rax)
+    (iretq)                  ;comes back to -resume via interrupt or syscall
+
+    (%align 8)
+    (%label syscall-usermode-resume)
+    ;; Usermode was preempted; jump back to the scheduler. CPL=0,
+    ;; interrupts are disabled, the stack belongs to us. CR3 is for
+    ;; usermode and all other registers are also from usermode.
+    (push rbp)
+    (mov rbp rsp)
+
+    ;; RBP layout: RBP RIP CS RFLAGS RSP SS
+    ;; Find the ustate and update the data for syscall-usermode-run.
+    (mov rsp (mem64+ gs ,(* 8 CPU-VECTOR:USTATE)))
+    (sar rsp ,(shift 'fixnum))
+    (mov (mem64+ rsp ,USTATE:RAX) rax)
+    (mov (mem64+ rsp ,USTATE:RDI) rdi)
+    (mov (mem64+ rsp ,USTATE:RSI) rsi)
+    (add rsp ,USTATE:IRET-SP)
+
+    ;; Save the iretq data
+    (push (mem64+ rbp ,(* 8 5))) ;SS
+    (push (mem64+ rbp ,(* 8 4))) ;RSP
+    (push (mem64+ rbp ,(* 8 3))) ;RFLAGS
+    (push (mem64+ rbp ,(* 8 2))) ;CS
+    (push (mem64+ rbp ,(* 8 1))) ;RIP
+
+    ;; Save the usermode register state
+    (%label syscall-usermode-resume-2)
+    ,@(map (lambda (reg)
+             `(push ,(if (eq? reg 'rbp) '(mem64+ rbp) reg)))
+           '(rax rbx rcx rdx rsi rdi rbp
+                 r8 r9 r10 r11 r12 r13 r14 r15))
+    ;; FIXME: Save the usermode FPU state, FS & GS.
+
+    (mov rax pml4)
+    (mov cr3 rax)               ;restore the normal page table
+    (lidt (mem+ idtr))          ;restore the normal interrupt handlers
+
+    ;; Save the pointer for the next syscall-usermode-run
+    (mov rax (mem64+ gs ,(* 8 CPU-VECTOR:USTATE)))
+    (sar rax ,(shift 'fixnum))
+    (mov (mem64+ rax ,USTATE:RSP) rsp)
+    (mov (mem64+ fs ,(* 8 CPU-VECTOR:USTATE)) 0) ;no longer running from usermode
+
+    ;; Return to the scheduler.
+    ;; RCX->RIP, R11->RFLAGS, IA32_STAR[63:48]+16->CS,
+    ;; IA32_STAR[63:48]+8->SS.
+    (mov rsp (mem64+ gs ,(* 8 CPU-VECTOR:SCHEDULER-SP)))
+    (sar rsp ,(shift 'fixnum))
+    (mov r11d ,(bitwise-ior (RFLAGS-IOPL 3)
+                            (RFLAGS AC)))
+    (xor rax rax)                       ;returned from sys_urun
+    (pop rcx)
+
+    ;; FIXME: not all of these need to be preserved
+    (pop r15)
+    (pop r14)
+    (pop r13)
+    (pop r12)
+    (pop r10)
+    (pop r9)
+    (pop r8)
+    (pop rbp)
+    (pop rdi)
+    (pop rsi)
+    (pop rdx)
+    (pop rbx)
+
     (sysretq)))
 
 (define (data)

@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -33,6 +33,10 @@
     CPU-VECTOR:BOOT-LOADER-DATA
     CPU-VECTOR:SCHEDULER-RUNNING?
     CPU-VECTOR:CPU-NUMBER
+    CPU-VECTOR:USTATE
+    CPU-VECTOR:LAST-INTERRUPT-CODE
+    CPU-VECTOR:LAST-FAULTING-ADDRESS
+    CPU-VECTOR:SCRATCH
     PROCESS-VECTOR:ERROR-INVOKER
     PROCESS-VECTOR:START-CURRENT-HEAP
     PROCESS-VECTOR:SIZE-CURRENT-HEAP
@@ -66,6 +70,10 @@
 (define-const CPU-VECTOR:BOOT-LOADER-DATA 8)
 (define-const CPU-VECTOR:SCHEDULER-RUNNING? 9)
 (define-const CPU-VECTOR:CPU-NUMBER 10)
+(define-const CPU-VECTOR:USTATE 11)
+(define-const CPU-VECTOR:LAST-INTERRUPT-CODE 12)
+(define-const CPU-VECTOR:LAST-FAULTING-ADDRESS 13)
+(define-const CPU-VECTOR:SCRATCH 14)
 
 ;; Indexes into the process vector (offset from the address stored in
 ;; CPU-VECTOR:PROCESS-VECTOR).

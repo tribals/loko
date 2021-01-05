@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019-2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -21,7 +21,6 @@
 
 (library (loko arch amd64 processes)
   (export
-    ;; process stuff
     $process-start)
   (import
     (rnrs (6))
@@ -63,7 +62,6 @@
       (when (fx>? (fx+ start (fx+ HEAP-SIZE STACK-SIZE)) VIRTUAL-ADDRESS-TOP)
         (error 'heap-area "There is no heap area with this number" n))
       start))
-  (define (print . x) (for-each display x) (newline))
   (define PROCESS-SAVE-SIZE 4096)
   (let ((start-current-heap (heap-area area))
         (size-current-heap (fxdiv HEAP-SIZE 2))
@@ -72,7 +70,6 @@
         (stack-bottom (fx+ (stack-area area) 4096))
         (stack-top (fx+ (stack-area area) (fx- STACK-SIZE PROCESS-SAVE-SIZE)))
         (stack-size (fx- (fx- STACK-SIZE PROCESS-SAVE-SIZE) 4096)))
-    ;; (print "stack-bottom: " (number->string stack-bottom 16))
     ($mmap stack-bottom (+ stack-size PROCESS-SAVE-SIZE) 'stack)
     ($mmap (heap-area area) HEAP-SIZE 'heap)
     (let ((rflags (bitwise-ior (expt 2 18)  ;Alignment check

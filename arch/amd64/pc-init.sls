@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019-2020 Göran Weinholt
+;; Copyright © 2019-2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -28,8 +28,7 @@
 ;; Fibers do not work fully here.
 
 ;;; TODO: mmap must be able to manage virtual addresses itself (like
-;;; Linux's mmap). Make it so the address can be a type of address
-;;; instead: 'low-1MB, 'low-4GB or 'full-64bit ?
+;;; Linux's mmap).
 
 (library (loko arch amd64 pc-init)
   (export)
@@ -41,6 +40,7 @@
     (loko system unsafe)
     (loko arch amd64 pc-ap-boot)
     (loko arch amd64 processes)
+    (loko arch amd64 pc-ustate)
     (only (loko runtime context) CPU-VECTOR:SCHEDULER-SP CPU-VECTOR:LAST-INTERRUPT-VECTOR)
     (only (loko runtime io) $init-standard-ports)
     (only (loko runtime control) print-condition)
@@ -87,16 +87,20 @@
            (else (string-append (number->string x) "Q"))))))
 
 ;; Loko syscalls
-(define (sys_hlt) (syscall -1))
+(define (sys_hlt)
+  (syscall -1))
 
-(define (read-msr reg)
+(define (sys_read-msr reg)
   (let ((bv (make-bytevector 8)))
     (syscall -2 reg (bytevector-address bv))
     (bytevector-u64-native-ref bv 0)))
 
-(define (write-msr reg v)
+(define (sys_write-msr reg v)
   (syscall -3 reg (bitwise-and v #xffffffff)
            (bitwise-arithmetic-shift-right v 32)))
+
+(define (sys_urun ustate)
+  (syscall -4 ustate))
 
 (define (copy-utf8z addr)
   (do ((end addr (fx+ end 1))
@@ -395,7 +399,7 @@
 (define APIC:error-vector (+ ABA #x370))
 
 (define (check-apic-base)
-  (unless (eqv? ABA (bitwise-and (read-msr APIC-MSR) #x000FFFFFFFFFF000))
+  (unless (eqv? ABA (bitwise-and (sys_read-msr APIC-MSR) #x000FFFFFFFFFF000))
     (error 'check-apic-base
            "The Local APIC must not be relocated before boot")))
 
@@ -532,16 +536,17 @@
   (fields (immutable pid)
           (mutable next)
           (mutable prev)
-          (mutable sp)
+          (mutable sp)               ;if usermode?=#t then this is ustate
           (mutable status)
           (mutable msg)
           (mutable wakeup)
           (mutable wait-vector)
-          (mutable queue))
+          (mutable queue)
+          (mutable usermode?))
   (protocol
    (lambda (p)
-     (lambda (pid sp)
-       (p pid #f #f sp 'run #f #f #f '())))))
+     (lambda (pid sp usermode?)
+       (p pid #f #f sp 'run #f #f #f '() usermode?)))))
 
 (define (pcb-link! q np)
   (cond ((or (not q) (eq? q np))
@@ -644,7 +649,8 @@
       ;; IRQ. If a runnable process would receive an IRQ then it must
       ;; be queued as a message.
       (when (fixnum? vec)
-        (cond ((eqv? vec APIC-vector-timer)
+        (cond ((fx<? vec 32))           ;trap or syscall
+              ((eqv? vec APIC-vector-timer)
                (apic-EOI))
               ((fx<=? PIC-vector-offset vec (fx+ PIC-vector-offset 15))
                (handle-single-PIC-irq (fx- vec PIC-vector-offset) #f))
@@ -802,13 +808,26 @@
         ((new-process)
          (let* ((pid *next-pid*)
                 (sp ($process-start pid))
-                (npcb (make-pcb pid sp)))
+                (npcb (make-pcb pid sp #f)))
            ;; (display "new process\n")
            (set! *runq* (pcb-link! *runq* npcb))
            (hashtable-set! *pids* pid npcb)
            (pcb-msg-set! pcb 'ok)
            (vector-set! msg 1 pid)
            (set! *next-pid* (+ *next-pid* 1))))
+
+        ((new-usermode-process)
+         (let ((ustate (vector-ref msg 2)))
+           (let* ((pid *next-pid*)
+                  (npcb (make-pcb pid ustate #t)))
+             (display "new usermode process, ustate=#x")
+             (display (number->string ustate 16))
+             (newline)
+             (set! *runq* (pcb-link! *runq* npcb))
+             (hashtable-set! *pids* pid npcb)
+             (pcb-msg-set! pcb 'ok)
+             (vector-set! msg 1 pid)
+             (set! *next-pid* (+ *next-pid* 1)))))
 
         (else
          (display "Bad message: ")
@@ -855,7 +874,7 @@
          (newline)))))
 
   ;; Start the boot process.
-  (let ((boot (make-pcb 1 ($process-start 1))))
+  (let ((boot (make-pcb 1 ($process-start 1) #f)))
     (set! *runq* (pcb-link! *runq* boot))
     (display "Starting the first process...\n")
     (hashtable-set! *pids* (pcb-pid boot) boot))
@@ -887,20 +906,72 @@
            (when DEBUG
              (display #\R)
              (flush-output-port (current-output-port)))
-           (let* ((pcb *runq*)
-                  (msg ($switch-stack (pcb-sp pcb) (pcb-msg pcb))))
-             ;; (write-timer-vector LVT-MASK)
-             (pcb-sp-set! pcb (get-saved-sp!))
-             (when (and DEBUG (eq? msg 'preempted))
-               (display #\P)
-               (flush-output-port (current-output-port)))
-             (unless (eq? msg 'preempted)
-               (pcb-msg-set! pcb #f))
-             (handle-message pcb msg current-time)
+           (let ((pcb *runq*))
+             (if (pcb-usermode? pcb)
+                 (let* ((msg (sys_urun (pcb-sp pcb)))
+                        (vec ($processor-data-ref CPU-VECTOR:LAST-INTERRUPT-VECTOR)))
+                   ;; FIXME: Remove the debugging
+                   (display "U")
+                   (write vec)
+                   (handle-irq)
+                   ;; FIXME: interrupts or syscalls before
+                   ;; rescheduling the process
+                   (cond
+                     ((fx>=? vec 32)
+                      ;; The usermode process was preempted by an interrupt
+                      (display "Int!")
+                      #f)
+                     ((fx<=? 0 vec 31)
+                      ;; The usermode process triggered a fault/trap/abort
+                      (display "Trap!")
+                      (pcb-status-set! pcb 'suspended)
+                      (set! *runq* (pcb-unlink! pcb))
+                      #;(set! *waitq* (cons pcb *waitq*))
+                      )
+                     (else              ;negative or non-fixnum
+                      ;; The usermode process performed a syscall
+                      (display "Syscall!")
+                      (let ((ustate (pcb-sp pcb)))
+                        ;; TODO: Tell whatever process started the
+                        ;; usermode process that this has happened.
+                        ;; That process should handle the syscall and
+                        ;; then either resume or delete the usermode
+                        ;; process.
+                        (let ((rax (get-mem-s61 (fx+ ustate USTATE:RAX)))
+                              (rdi (get-mem-s61 (fx+ ustate USTATE:RDI)))
+                              (rsi (get-mem-s61 (fx+ ustate USTATE:RSI))))
+                          (define ENOSYS 38)
+                          (display (list 'rax (number->string rax 16)
+                                         'rdi (number->string rdi 16)
+                                         'rsi (number->string rsi 16)))
+                          (case rax
+                            ((1)        ;__NR_write
+                             (display "/WRITE/")
+                             (put-mem-s61 (fx+ ustate USTATE:RAX) (- ENOSYS)))
+                            ((60)       ;__NR_exit
+                             (display "/EXIT: ")
+                             (display rdi)
+                             (display "/")
+                             ;; FIXME: As it is, nothing deallocates
+                             ;; the pages allocated the process.
+                             (pcb-status-set! pcb 'exited)
+                             (set! *runq* (pcb-unlink! pcb)))
+                            (else
+                             (put-mem-s61 (fx+ ustate USTATE:RAX) (- ENOSYS))
+                             #;(pcb-status-set! pcb 'suspended)
+                             #;(set! *waitq* (cons pcb *waitq*))
+                             ))))
+                      )))
+                 (let ((msg ($switch-stack (pcb-sp pcb) (pcb-msg pcb))))
+                   (pcb-sp-set! pcb (get-saved-sp!))
+                   ;; (write-timer-vector LVT-MASK)
+                   (when (and DEBUG (eq? msg 'preempted))
+                     (display #\P)
+                     (flush-output-port (current-output-port)))
+                   (unless (eq? msg 'preempted)
+                     (pcb-msg-set! pcb #f))
+                   (handle-message pcb msg current-time)))
              (when *runq*
-               ;; TODO: it would be better to always
-               ;; have a process in *runq*, and let that
-               ;; process be the "idle" process.
                (set! *runq* (pcb-next *runq*)))
              (scheduler-loop))))))
 
@@ -1252,7 +1323,7 @@
     (assert (= VIRTUAL-SIGN 48))
     (when (eq? type 'identity)
       ;; This is needed because of where thread areas are placed.
-      (assert (< end (* 1024 1024 1024 1024))))
+      (assert (< end (* 2 512 1024 1024 1024))))
     (do ((addr start (fx+ addr 4096)))
         ((fx=? addr end))
       (let ((pml4 (vaddr-pml4 addr))
@@ -1485,7 +1556,7 @@
   (write-timer-divide apic-divisor)
 
   ;; Enable the APIC and disable anything not supported.
-  (write-msr APIC-MSR (bitwise-ior ABA (expt 2 APIC-base-reg:AE)))
+  (sys_write-msr APIC-MSR (bitwise-ior ABA (expt 2 APIC-base-reg:AE)))
   (write-spurious-int 'enable APIC-vector-spurious)
 
   ;; Calibrate the timer against the i8253/i8254 PIT and set

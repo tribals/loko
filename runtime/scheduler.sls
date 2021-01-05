@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019-2020 Göran Weinholt
+;; Copyright © 2019-2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -43,6 +43,7 @@
     get-command-line
     scheduler-wait
     new-process
+    new-usermode-process
     process-exit
 
     ;; Process identifiers
@@ -62,7 +63,7 @@
     (except (loko system $host) dma-allocate dma-free
             enable-irq acknowledge-irq wait-irq-operation
             signal-signal! enable-signal acknowledge-signal
-            wait-signal-operation)
+            wait-signal-operation new-usermode-process)
     (only (loko runtime context) CPU-VECTOR:SCHEDULER-RUNNING?
           CPU-VECTOR:SCHEDULER-SP)
     (prefix (srfi :98 os-environment-variables) srfi-98:))
@@ -124,6 +125,13 @@
     (assert (eq? status 'ok))
     (make-pid (vector-ref status 1))))
 
+(define (new-usermode-process ustate)
+  (assert (fixnum? ustate))
+  (let* ((msg (vector 'new-usermode-process #f ustate))
+         (status ($process-yield msg)))
+    (assert (eq? status 'ok))
+    (make-pid (vector-ref msg 1))))
+
 (define (process-exit status)
   ($process-yield `(exit ,(pid-value (get-pid))
                          ,status)))
@@ -133,7 +141,7 @@
 
 (define (dma-allocate size mask)
   (assert (fixnum? size))
-  (assert (fixnum? mask))             ;#xfffff000 is a nice mask
+  (assert (fixnum? mask))
   (let* ((v `#(allocate ,size ,mask #f))
          (s ($process-yield v)))
     (unless (eq? s 'ok)

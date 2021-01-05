@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -32,7 +32,8 @@
     (loko arch amd64 registers)
     (loko arch amd64 objects)
     (loko runtime context)
-    (prefix (loko arch amd64 pc-segments) pc-segments:))
+    (prefix (loko arch amd64 pc-segments) pc-segments:)
+    (loko arch amd64 pc-ustate))
 
 ;; These are programmed into the PICs and designate offsets into the
 ;; IDT. Must be aligned to 8.
@@ -48,6 +49,10 @@
 ;; (define irq-APIC-perfcnt (+ APIC-offset 5))
 ;; (define irq-APIC-thermal (+ APIC-offset 6))
 
+;; Descriptor types
+(define interrupt-gate #b1110)          ;disables interrupts
+(define trap-gate #b1111)               ;does not disable interrupts
+
 (define (sysdesc dpl type offset selector ist)
   ;; Encodes a 64-bit system descriptor. Interrupt and trap gates
   ;; only right now. The DPL controls which privilege levels can
@@ -61,65 +66,98 @@
                 ,(ash dpl (+ 32 13))    ;Descriptor Privilege Level
                 ,(ash 1 (+ 32 15))))    ;Segment Present
 
-(define idt-entries
-  (let ((idt (make-vector 256 0)))
-    ;; Code segment selector to use for the IDT (this is an index into
-    ;; the GDT). Because HLT only runs in CPL=0, this cs must be used
-    ;; for everything that can interrupt HLT.
-    (define cs pc-segments:code-PL0-non-conforming)
-    ;; Code segment selector for exceptions that run in CPL=3. XXX:
-    ;; the interrupt handler for these will overwrite the Scheme
-    ;; stack, but that might be OK, just as long as enough debugging
-    ;; info is available elsewhere. Anything here with IST=0 must
-    ;; accept that the Scheme stack is gone.
-    (define cs-cpl3 pc-segments:code-PL3)
-    (define interrupt-gate #b1110)    ;disables interrupts
-    (define trap-gate #b1111)         ;does not disable interrupts
-    ;; 0-31: Exceptions. The * suffix means an error code is pushed
-    ;; on the stack.
-    (vector-set! idt 0 (sysdesc 0 trap-gate 'fault-DE cs-cpl3 0))
-    (vector-set! idt 1 (sysdesc 0 interrupt-gate 'trap/fault-DB cs 7))
-    (vector-set! idt 2 (sysdesc 0 interrupt-gate 'int-NMI cs 1))
-    (vector-set! idt 3 (sysdesc 0 interrupt-gate 'trap-BP cs 7))
-    ;;4 #OF INTO (impossible)
-    ;;5 #BR BOUND (impossible)
-    (vector-set! idt 6 (sysdesc 0 trap-gate 'fault-UD cs-cpl3 0))
-    (vector-set! idt 7 (sysdesc 0 interrupt-gate 'fault-NM cs 7))
-    (vector-set! idt 8 (sysdesc 0 interrupt-gate 'abort-DF* cs 7))
-    ;;9 Not used anymore
-    (vector-set! idt 10 (sysdesc 0 interrupt-gate 'fault-TS* cs 7))
-    (vector-set! idt 11 (sysdesc 0 interrupt-gate 'fault-NP* cs 7))
-    (vector-set! idt 12 (sysdesc 0 trap-gate 'fault-SS* cs-cpl3 0))
-    (vector-set! idt 13 (sysdesc 0 trap-gate 'fault-GP* cs-cpl3 0))
-    (vector-set! idt 14 (sysdesc 0 interrupt-gate 'fault-PF* cs 2))
-    ;;15 Intel reserved
-    (vector-set! idt 16 (sysdesc 0 interrupt-gate 'fault-MF cs 7))
-    (vector-set! idt 17 (sysdesc 0 trap-gate 'fault-AC* cs-cpl3 0))
-    (vector-set! idt 18 (sysdesc 0 interrupt-gate 'abort-MC cs 7))
-    (vector-set! idt 19 (sysdesc 0 interrupt-gate 'fault-XM cs 7)) ;aka #XF?
-    ;;30 Security Exception #SX
-    ;;31 Reserved
-    ;; Fill in every entry so there is never a #GP due to a missing
-    ;; IDT entry. N.B.! This can not handle pushed error codes. It
-    ;; is not possible to know if new vectors in the 0-31 range will
-    ;; have error codes.
-    (letrec ((int-generic-n
-              (lambda (n name)
-                ;; TODO: align these?
-                `((%label ,name)
-                  (push ,(immediate n))
-                  (jmp int-generic)))))
-      (let lp ((i 0) (handlers '()))
-        (cond ((fx=? i (vector-length idt))
-               (cons idt (reverse handlers)))
-              ((and (eqv? (vector-ref idt i) 0)
-                    (fx>=? i 32))
-               (let ((name (string->symbol
-                            (string-append "int-" (number->string i 16)))))
-                 (vector-set! idt i (sysdesc 0 interrupt-gate name cs 6))
-                 (lp (fx+ i 1) (append (reverse (int-generic-n i name)) handlers))))
-              (else
-               (lp (fx+ i 1) handlers)))))))
+(define (make-default-idt)
+  ;; Code segment selector to use for the IDT (this is an index into
+  ;; the GDT). Because HLT only runs in CPL=0, this cs must be used
+  ;; for everything that can interrupt HLT.
+  (define cs pc-segments:code-PL0-non-conforming)
+  ;; Code segment selector for exceptions that run in CPL=3. XXX: the
+  ;; interrupt handler for these will overwrite the Scheme stack, but
+  ;; that might be OK, just as long as enough debugging info is
+  ;; available elsewhere. Anything here with IST=0 must accept that
+  ;; the Scheme stack is gone.
+  (define cs-cpl3 pc-segments:code-PL3)
+  (define idt (make-vector 256 0))
+  ;; 0-31: Exceptions. The * suffix means an error code is pushed
+  ;; on the stack.
+  (vector-set! idt 0 (sysdesc 0 trap-gate 'fault-DE cs-cpl3 0))
+  (vector-set! idt 1 (sysdesc 0 interrupt-gate 'trap/fault-DB cs 7))
+  (vector-set! idt 2 (sysdesc 0 interrupt-gate 'int-NMI cs 1))
+  (vector-set! idt 3 (sysdesc 0 interrupt-gate 'trap-BP cs 7))
+  ;;4 #OF INTO (impossible)
+  ;;5 #BR BOUND (impossible)
+  (vector-set! idt 6 (sysdesc 0 trap-gate 'fault-UD cs-cpl3 0))
+  (vector-set! idt 7 (sysdesc 0 interrupt-gate 'fault-NM cs 7))
+  (vector-set! idt 8 (sysdesc 0 interrupt-gate 'abort-DF* cs 7))
+  ;;9 Not used anymore
+  (vector-set! idt 10 (sysdesc 0 interrupt-gate 'fault-TS* cs 7))
+  (vector-set! idt 11 (sysdesc 0 interrupt-gate 'fault-NP* cs 7))
+  (vector-set! idt 12 (sysdesc 0 trap-gate 'fault-SS* cs-cpl3 0))
+  (vector-set! idt 13 (sysdesc 0 trap-gate 'fault-GP* cs-cpl3 0))
+  (vector-set! idt 14 (sysdesc 0 interrupt-gate 'fault-PF* cs 2))
+  ;;15 Intel reserved
+  (vector-set! idt 16 (sysdesc 0 interrupt-gate 'fault-MF cs 7))
+  (vector-set! idt 17 (sysdesc 0 trap-gate 'fault-AC* cs-cpl3 0))
+  (vector-set! idt 18 (sysdesc 0 interrupt-gate 'abort-MC cs 7))
+  (vector-set! idt 19 (sysdesc 0 interrupt-gate 'fault-XM cs 7)) ;aka #XF?
+  ;;30 Security Exception #SX
+  ;;31 Reserved
+  ;; Fill in every entry so there is never a #GP due to a missing
+  ;; IDT entry. N.B.! This can not handle pushed error codes. It
+  ;; is not possible to know if new vectors in the 0-31 range will
+  ;; have error codes.
+  (let lp ((i 0))
+    (unless (fx=? i (vector-length idt))
+      (cond
+        ((and (eqv? (vector-ref idt i) 0) (fx>=? i 32))
+         (let ((name (string->symbol
+                      (string-append "int-" (number->string i 16)))))
+           (vector-set! idt i (sysdesc 0 interrupt-gate name cs 6))
+           (lp (fx+ i 1))))
+        (else
+         (lp (fx+ i 1))))))
+  (vector->list idt))
+
+(define (make-usermode-idt)
+  (define (sysdesc* dpl type offset selector ist)
+    (sysdesc dpl type `(bitwise-ior ,offset ,pc-segments:supervisor-addr)
+             selector ist))
+  (define cs pc-segments:code-PL0-non-conforming)
+  (define idt (make-vector 256 0))
+  (define ist 7)
+  ;; 0-31: Exceptions. The * suffix means an error code is pushed
+  ;; on the stack. Only need special handlers for those that store
+  ;; extra error information (e.g. an error code or CR2).
+  ;; TODO: Let usermode handle e.g #AC by itself. Let usermode invoke some
+  ;; of these directly, int3?
+  (vector-set! idt 2 (sysdesc* 0 interrupt-gate 'int-NMI cs 1)) ;try to ignore NMI
+  (vector-set! idt 8 (sysdesc* 0 interrupt-gate 'abort-usermode-DF* cs ist))
+  (vector-set! idt 10 (sysdesc* 0 interrupt-gate 'fault-usermode-TS* cs ist))
+  (vector-set! idt 11 (sysdesc* 0 interrupt-gate 'fault-usermode-NP* cs ist))
+  (vector-set! idt 12 (sysdesc* 0 interrupt-gate 'fault-usermode-SS* cs ist))
+  (vector-set! idt 13 (sysdesc* 0 interrupt-gate 'fault-usermode-GP* cs ist))
+  (vector-set! idt 14 (sysdesc* 0 interrupt-gate 'fault-usermode-PF* cs ist))
+  (vector-set! idt 17 (sysdesc* 0 interrupt-gate 'fault-usermode-AC* cs ist))
+  ;; Everything else calls a generic handler.
+  (do ((i 0 (fx+ i 1)))
+      ((fx=? i (vector-length idt)))
+    (when (eqv? (vector-ref idt i) 0)
+      (let ((name (string->symbol
+                   (string-append "int-usermode-" (number->string i 16)))))
+        (vector-set! idt i (sysdesc* 0 interrupt-gate name cs ist)))))
+  (vector->list idt))
+
+;; Makes code for interrupt handlers that push the interrupt number
+;; and then call a generic handler.
+(define (make-generic-handlers prefix target)
+  (let lp ((i 0))
+    (if (fx=? i 256)
+        '()
+        (let ((name (string->symbol (string-append prefix (number->string i 16)))))
+          `((%label ,name)
+            (push ,(immediate i))
+            (jmp ,target)
+            ,@(lp (fx+ i 1)))))))
 
 (define (text)
   (define (pvec i) `(,(+ 8 (* 8 i) (- (tag 'vector)))))
@@ -243,9 +281,10 @@
     ;; that seems to raise #DF since HLT runs at CPL=0. Using AMD's
     ;; MWAIT this could be done at CPL=3.
 
-    ;; RSP layout: RIP CS RFLAGS RSP SS
+    ;; RSP layout: interrupt-number RIP CS RFLAGS RSP SS
 
-    ,@(cdr idt-entries)
+    ,@(make-generic-handlers "int-" 'int-generic)
+
     (%align 16)
     (%label int-generic)
     ,@(let ((iret '#(pc iret)))
@@ -325,15 +364,76 @@
     (movdqa xmm0 (mem128+ rsp ,(* 16 0)))
     (add rsp ,(* 16 3))
     (pop (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR))) ;restore process-vector
-    (iretq)))
+    (iretq)
+
+;;; Usermode
+
+    ;; Interrupt handlers for usermode. All interrupts in usermode
+    ;; cause a return to the scheduler. CPL=0, interrupts are
+    ;; disabled, the stack is on IST7. All other registers are from
+    ;; the usermode process.
+
+    (%label fault-usermode-PF*)
+    ;; (swapgs)
+    (pop (mem64+ gs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-CODE)))
+    (mov (mem64+ gs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-VECTOR)) 14)
+    (push rax)
+    (mov rax cr2)
+    (mov (mem64+ gs ,(* 8 CPU-VECTOR:LAST-FAULTING-ADDRESS)) rax)
+    (pop rax)
+    (jmp syscall-usermode-resume)
+
+    ;; Generic handlers for faults with an error code
+    ,@(apply append
+             (map (lambda (vector-number label)
+                    `((%label ,label)
+                      ;; (swapgs)
+                      (pop (mem64+ gs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-CODE)))
+                      (mov (mem64+ gs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-VECTOR))
+                           ,(immediate vector-number))
+                      (jmp syscall-usermode-resume)))
+                  '(8 10 11 12 13 17)
+                  '(abort-usermode-DF*
+                    fault-usermode-TS*
+                    fault-usermode-NP*
+                    fault-usermode-SS*
+                    fault-usermode-GP*
+                    fault-usermode-AC*)))
+
+    ,@(make-generic-handlers "int-usermode-" 'int-usermode-generic)
+
+    (%align 16)
+    (%label int-usermode-generic)
+    ;; (swapgs)
+    (pop (mem64+ gs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-VECTOR))) ;save vector number
+    (jmp syscall-usermode-resume)
+
+    (%align 16)
+    (%label int-usermode-generic*)      ;trap that pushes a code
+    ;; (swapgs)
+    (pop (mem64+ gs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-VECTOR))) ;save vector number
+    (jmp syscall-usermode-resume)))
 
 (define (data)
-  `((%align 8 0)
+  `(;; Default interrupt descriptor tables (for Scheme code)
+
+    (%align 8 0)
     (%label idtr)
     (%u16 (- idt-end idt 1))
     (%u64 idt)
 
     (%align 8 0)
-    (%label idt)                      ;Interrupt Descriptor Table
-    (%u128 ,@(vector->list (car idt-entries)))
-    (%label idt-end))))
+    (%label idt)
+    (%u128 ,@(make-default-idt))
+    (%label idt-end)
+
+    ;; Interrupt descriptor table for when in usermode
+
+    (%label idtr-usermode)
+    (%u16 (- idt-usermode-end idt-usermode 1))
+    (%u64 (bitwise-ior ,pc-segments:supervisor-addr idt-usermode))
+
+    (%align 8 0)
+    (%label idt-usermode)
+    (%u128 ,@(make-usermode-idt))
+    (%label idt-usermode-end))))
