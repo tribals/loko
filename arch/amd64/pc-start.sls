@@ -138,7 +138,7 @@
     (mov ecx ,(MSR IA32_FS_BASE))
     (xor edx edx)
     (wrmsr)
-    (mov ecx ,(MSR IA32_GS_BASE))
+    (mov ecx ,(MSR IA32_KERNEL_GS_BASE))
     (mov edx (>> ,pc-segments:supervisor-addr 32))
     (wrmsr)
 

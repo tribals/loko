@@ -23,6 +23,8 @@
   (export
     USTATE-SIZE
     USTATE:CR3
+    USTATE:FSBASE
+    USTATE:GSBASE
     USTATE:RSP
     USTATE:RBP
     USTATE:RAX
@@ -38,13 +40,15 @@
     ((_ name v)
      (define-syntax name (identifier-syntax v)))))
 
-(define-const USTATE-SIZE 4096)
-(define-const USTATE:CR3 (* 8 0))
-(define-const USTATE:RSP (* 8 1))
-(define-const USTATE:RBP (* 8 2))
-(define-const USTATE:RAX (* 8 3))
-(define-const USTATE:RDI (* 8 4))
-(define-const USTATE:RSI (* 8 5))
+(define-const USTATE-SIZE   4096)
+(define-const USTATE:CR3    (* 8 0))
+(define-const USTATE:FSBASE (* 8 1))
+(define-const USTATE:GSBASE (* 8 2))
+(define-const USTATE:RSP    (* 8 3))
+(define-const USTATE:RBP    (* 8 4))
+(define-const USTATE:RAX    (* 8 5))
+(define-const USTATE:RDI    (* 8 6))
+(define-const USTATE:RSI    (* 8 7))
 
 ;; FIXME: just define all of them instead of doing the stack thing
 ;; rax

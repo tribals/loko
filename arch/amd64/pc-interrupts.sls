@@ -374,7 +374,7 @@
     ;; the usermode process.
 
     (%label fault-usermode-PF*)
-    ;; (swapgs)
+    (swapgs)
     (pop (mem64+ gs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-CODE)))
     (mov (mem64+ gs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-VECTOR)) 14)
     (push rax)
@@ -387,7 +387,7 @@
     ,@(apply append
              (map (lambda (vector-number label)
                     `((%label ,label)
-                      ;; (swapgs)
+                      (swapgs)
                       (pop (mem64+ gs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-CODE)))
                       (mov (mem64+ gs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-VECTOR))
                            ,(immediate vector-number))
@@ -404,13 +404,13 @@
 
     (%align 16)
     (%label int-usermode-generic)
-    ;; (swapgs)
+    (swapgs)
     (pop (mem64+ gs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-VECTOR))) ;save vector number
     (jmp syscall-usermode-resume)
 
     (%align 16)
     (%label int-usermode-generic*)      ;trap that pushes a code
-    ;; (swapgs)
+    (swapgs)
     (pop (mem64+ gs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-VECTOR))) ;save vector number
     (jmp syscall-usermode-resume)))
 

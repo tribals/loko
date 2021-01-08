@@ -27,6 +27,11 @@
 ;; with the Linux syscall interface which obviously does not return
 ;; fixnums.
 
+;; Code that runs at CPL=0 with a usermode page table should use GS
+;; instead of FS to locate the per-CPU data structure. It is set to
+;; the same value as FS, but with an offset that makes the pages
+;; accessible only to code running at CPL=0.
+
 (library (loko arch amd64 pc-syscalls)
   (export
     text data
@@ -87,7 +92,7 @@
     ;; There are no fixnums here, it's all integers.
     ;; Do NOT clobber the stack, it's a Scheme stack!
 
-    ;; (swapgs)
+    (swapgs)
     (cmp (mem64+ gs ,(* 8 CPU-VECTOR:USTATE)) 0)
     (jne syscall-usermode-vector)       ;usermode?
 
@@ -106,6 +111,7 @@
     ;; Returns to 64-bit CPL=3 code.
     (xor eax eax)
     (dec rax)
+    (swapgs)
     (sysretq)
 
     (%label syscall-usermode-vector)
@@ -147,6 +153,7 @@
     (hlt)                               ;int-generic runs after this
     (cli)                               ;set RFLAGS.IF=0 again
     (xor eax eax)
+    (swapgs)
     (sysretq)
 
 ;;; Read an MSR
@@ -159,6 +166,7 @@
     (mov (mem32+ rsi 4) edx)
     (xor eax eax)
     (mov rcx r10)
+    (swapgs)
     (sysretq)
 
 ;;; Write an MSR
@@ -171,6 +179,7 @@
     (wrmsr)
     (xor eax eax)
     (mov rcx r10)
+    (swapgs)
     (sysretq)
 
 ;;; Run (or resume) a usermode process
@@ -179,10 +188,10 @@
     (%align 8)
     (%label syscall-usermode-run)       ; rdi = ustate
     ;; FIXME: The scheduler needs to verify that there is enough stack
-    ;; space available.
+    ;; space available. It would be better to save the state before
+    ;; entering this syscall instead.
     ;; FIXME: Verify that this is running from the scheduler and
     ;; return an error otherwise.
-    ;; FIXME: Some are not needed
     (push rbx)
     (push rdx)
     (push rsi)
@@ -208,7 +217,21 @@
     (mov rax (mem64+ rdi ,USTATE:CR3))
     (mov cr3 rax)                       ;switch to the usermode process page table
     (or rsp rsi)
-    ;; FIXME: Restore the FPU state, FS & GS
+
+    ;; Restore the user's FSBASE & GSBASE
+    (mov rax (mem64+ rdi ,USTATE:FSBASE))
+    (mov rdx rax)
+    (sar rdx 32)
+    (mov ecx ,(MSR IA32_FS_BASE))
+    (wrmsr)
+    (mov rax (mem64+ rdi ,USTATE:GSBASE))
+    (mov rdx rax)
+    (sar rdx 32)
+    (mov ecx ,(MSR IA32_KERNEL_GS_BASE)) ;this becomes the user GS base
+    (wrmsr)
+
+    ;; FIXME: Restore the FPU state
+
     (pop r15)
     (pop r14)
     (pop r13)
@@ -224,13 +247,14 @@
     (pop rcx)
     (pop rbx)
     (pop rax)
+    (swapgs)
     (iretq)                  ;comes back to -resume via interrupt or syscall
 
     (%align 8)
     (%label syscall-usermode-resume)
     ;; Usermode was preempted; jump back to the scheduler. CPL=0,
-    ;; interrupts are disabled, the stack belongs to us. CR3 is for
-    ;; usermode and all other registers are also from usermode.
+    ;; interrupts are disabled, GS and the stack belong to us. CR3 is
+    ;; for usermode and all other registers are also from usermode.
     (push rbp)
     (mov rbp rsp)
 
@@ -250,23 +274,45 @@
     (push (mem64+ rbp ,(* 8 2))) ;CS
     (push (mem64+ rbp ,(* 8 1))) ;RIP
 
-    ;; Save the usermode register state
+    ;; Usermode was preempted or yielded. Save the usermode register state.
     (%label syscall-usermode-resume-2)
     ,@(map (lambda (reg)
              `(push ,(if (eq? reg 'rbp) '(mem64+ rbp) reg)))
            '(rax rbx rcx rdx rsi rdi rbp
                  r8 r9 r10 r11 r12 r13 r14 r15))
-    ;; FIXME: Save the usermode FPU state, FS & GS.
 
     (mov rax pml4)
     (mov cr3 rax)               ;restore the normal page table
     (lidt (mem+ idtr))          ;restore the normal interrupt handlers
 
     ;; Save the pointer for the next syscall-usermode-run
-    (mov rax (mem64+ gs ,(* 8 CPU-VECTOR:USTATE)))
-    (sar rax ,(shift 'fixnum))
-    (mov (mem64+ rax ,USTATE:RSP) rsp)
-    (mov (mem64+ fs ,(* 8 CPU-VECTOR:USTATE)) 0) ;no longer running from usermode
+    (mov rbp (mem64+ gs ,(* 8 CPU-VECTOR:USTATE)))
+    (sar rbp ,(shift 'fixnum))
+    (mov (mem64+ rbp ,USTATE:RSP) rsp)
+    (mov (mem64+ gs ,(* 8 CPU-VECTOR:USTATE)) 0) ;no longer running from usermode
+
+    ;; Save the usermode FSBASE and GSBASE
+    (mov ecx ,(MSR IA32_FS_BASE))
+    (rdmsr)
+    (sal rdx 32)
+    (or rax rdx)
+    (mov (mem64+ rbp ,USTATE:FSBASE) rax)
+    (mov ecx ,(MSR IA32_KERNEL_GS_BASE)) ;actually user GS base
+    (rdmsr)
+    (sal rdx 32)
+    (or rax rdx)
+    (mov (mem64+ rbp ,USTATE:GSBASE) rax)
+
+    ;; FIXME: Save the usermode FPU state
+
+    ;; Restore FS for the scheduler.
+    (mov ecx ,(MSR IA32_GS_BASE))
+    (rdmsr)
+    (mov ecx ,(MSR IA32_FS_BASE))
+    (and edx ,(bitwise-and #xFFFFFFFF
+                           (bitwise-not
+                            (bitwise-bit-field pc-segments:supervisor-addr 32 64))))
+    (wrmsr)
 
     ;; Return to the scheduler.
     ;; RCX->RIP, R11->RFLAGS, IA32_STAR[63:48]+16->CS,
@@ -291,7 +337,7 @@
     (pop rsi)
     (pop rdx)
     (pop rbx)
-
+    (swapgs)
     (sysretq)))
 
 (define (data)

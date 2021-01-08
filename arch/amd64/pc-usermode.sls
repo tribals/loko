@@ -250,7 +250,7 @@
         (cs pc-segments:code-PL3)
         (ss pc-segments:data-PL3)
         (rflags (bitwise-ior (RFLAGS AC IF)))
-        (rax #x1234)
+        (rax 0)
         (rbx 0)
         (rcx 0)
         (rdx 0)
