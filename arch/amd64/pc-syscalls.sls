@@ -230,8 +230,10 @@
     (mov ecx ,(MSR IA32_KERNEL_GS_BASE)) ;this becomes the user GS base
     (wrmsr)
 
-    ;; FIXME: Restore the FPU state
+    ;; Restore the FPU state
+    (fxrstor (mem+ rdi ,USTATE:FXSAVE))
 
+    ;; Restore GP registers
     (pop r15)
     (pop r14)
     (pop r13)
@@ -303,7 +305,10 @@
     (or rax rdx)
     (mov (mem64+ rbp ,USTATE:GSBASE) rax)
 
-    ;; FIXME: Save the usermode FPU state
+    ;; Save the usermode FPU state and reset it
+    (fxsave (mem+ rbp ,USTATE:FXSAVE))
+    (fninit)
+    (ldmxcsr (mem32+ mxcsr-default))
 
     ;; Restore FS for the scheduler.
     (mov ecx ,(MSR IA32_GS_BASE))

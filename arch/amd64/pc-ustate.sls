@@ -22,6 +22,7 @@
 (library (loko arch amd64 pc-ustate)
   (export
     USTATE-SIZE
+    USTATE-ALIGN
     USTATE:CR3
     USTATE:FSBASE
     USTATE:GSBASE
@@ -31,6 +32,7 @@
     USTATE:RDI
     USTATE:RSI
     USTATE:IRET-SP
+    USTATE:FXSAVE
     )
   (import
     (rnrs (6)))
@@ -41,6 +43,7 @@
      (define-syntax name (identifier-syntax v)))))
 
 (define-const USTATE-SIZE   4096)
+(define-const USTATE-ALIGN  (fxnot (fx- 16 1)))
 (define-const USTATE:CR3    (* 8 0))
 (define-const USTATE:FSBASE (* 8 1))
 (define-const USTATE:GSBASE (* 8 2))
@@ -69,5 +72,6 @@
 ;; r15
 
 (define-const USTATE:IRET-SP (* 8 128)) ;top of stack for iretq data (5 quads)
+(define-const USTATE:FXSAVE (* 8 128))  ;512-byte area, 16 byte alignment
 
 )

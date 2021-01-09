@@ -246,7 +246,7 @@
   (print-full-table))
 
 (define ($make-ustate pt entry rsp)
-  (let ((&ustate (dma-allocate USTATE-SIZE -8))
+  (let ((&ustate (dma-allocate USTATE-SIZE USTATE-ALIGN))
         (cs pc-segments:code-PL3)
         (ss pc-segments:data-PL3)
         (rflags (bitwise-ior (RFLAGS AC IF)))
@@ -266,6 +266,10 @@
         (r14 0)
         (r15 0))
     (put-mem-s61 (fx+ &ustate USTATE:CR3) pt)
+
+    ;; Initialize the FXSAVE area
+    (put-mem-u32 (fx+ &ustate (fx+ USTATE:FXSAVE #x18))
+                 (MXCSR PM UM OM ZM DM IM))
 
     ;; Create a stack for syscall-usermode-run
     (let* ((sp (fx+ &ustate USTATE:IRET-SP))
