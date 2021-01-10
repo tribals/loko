@@ -83,6 +83,8 @@
     (wrmsr)))
 
 (define (text)
+  (define syscall-error '#(syscall error))
+  (define syscall-usermode-resume-2 '#(syscall umres2))
   `((%align 8)
     (%label syscall-vector)
     ;; Preserve RCX and R11 in order to do SYSRET.
@@ -109,6 +111,7 @@
     ;; IA32_STAR[63:48]+8->SS.
 
     ;; Returns to 64-bit CPL=3 code.
+    (%label ,syscall-error)
     (xor eax eax)
     (dec rax)
     (swapgs)
@@ -127,11 +130,8 @@
     (mov rsp (mem64+ gs ,(* 8 CPU-VECTOR:USTATE)))
     (sar rsp ,(shift 'fixnum))
     (mov (mem64+ rsp ,USTATE:RBP) rbp)
-    (mov (mem64+ rsp ,USTATE:RAX) rax)
-    (mov (mem64+ rsp ,USTATE:RDI) rdi)
-    (mov (mem64+ rsp ,USTATE:RSI) rsi)
-    (lea rbp (mem64+ rsp ,USTATE:RBP))
-    (add rsp ,USTATE:IRET-SP)
+    (lea rbp (mem64+ rsp ,USTATE:RBP))  ;hacky
+    (add rsp ,USTATE-IRET-TOP)
 
     ;; Save data for iretq
     (push ,pc-segments:data-PL3)                 ;SS
@@ -143,7 +143,7 @@
 
     ;; Save the process state and switch back to the scheduler. For
     ;; reasons, RBP should point to RBP.
-    (jmp syscall-usermode-resume-2)
+    (jmp ,syscall-usermode-resume-2)
 
 ;;; Enable interrupts and wait for an interrupt
     ;; should possibly be monitor/mwait instead
@@ -187,33 +187,38 @@
     ;; interrupt (or a trap) that jumps to syscall-usermode-resume.
     (%align 8)
     (%label syscall-usermode-run)       ; rdi = ustate
-    ;; FIXME: The scheduler needs to verify that there is enough stack
-    ;; space available. It would be better to save the state before
-    ;; entering this syscall instead.
-    ;; FIXME: Verify that this is running from the scheduler and
-    ;; return an error otherwise.
-    (push rbx)
-    (push rdx)
-    (push rsi)
-    (push rdi)
-    (push rbp)
-    (push r8)
-    (push r9)
-    (push r10)
-    (push r12)
-    (push r13)
-    (push r14)
-    (push r15)
 
-    (push rcx)
+    ;; Check that we're running from the scheduler and save the
+    ;; scheduler's stack pointer.
+    ;; (cmp (mem64+ fs ,(* 8 CPU-VECTOR:SCHEDULER-SP)) 0)
+    ;; (jne ,syscall-error)
     (mov (mem64+ fs ,(* 8 CPU-VECTOR:SCHEDULER-SP)) rsp)
     (sal (mem64+ fs ,(* 8 CPU-VECTOR:SCHEDULER-SP)) ,(shift 'fixnum))
+
+    ;; Save all other registers not clobbered by the syscall. XXX:
+    ;; Each CPU needs one of these areas so it doesn't really need to
+    ;; live in the ustate.
+    (mov (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 0))) rbx)
+    (mov (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 1))) rdx)
+    (mov (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 2))) rsi)
+    (mov (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 3))) rbp)
+    (mov (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 4))) r8)
+    (mov (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 5))) r9)
+    (mov (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 6))) r10)
+    (mov (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 7))) r12)
+    (mov (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 8))) r13)
+    (mov (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 9))) r14)
+    (mov (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 10))) r15)
+    (mov (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 11))) rcx)
+    (mov (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 12))) r11)
+    (mov (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 13))) rdi)
+
     (mov rsi ,pc-segments:supervisor-addr)
     (or rdi rsi)
     (mov (mem64+ fs ,(* 8 CPU-VECTOR:USTATE)) rdi)
     (sal (mem64+ fs ,(* 8 CPU-VECTOR:USTATE)) ,(shift 'fixnum))
-    (lidt (mem+ idtr-usermode))        ;FIXME: slow, should be avoided
-    (mov rsp (mem64+ rdi ,USTATE:RSP))
+    (lidt (mem+ idtr-usermode))
+    (lea rsp (mem64+ rdi ,USTATE-IRET-BOTTOM))
     (mov rax (mem64+ rdi ,USTATE:CR3))
     (mov cr3 rax)                       ;switch to the usermode process page table
     (or rsp rsi)
@@ -234,21 +239,7 @@
     (fxrstor (mem+ rdi ,USTATE:FXSAVE))
 
     ;; Restore GP registers
-    (pop r15)
-    (pop r14)
-    (pop r13)
-    (pop r12)
-    (pop r11)
-    (pop r10)
-    (pop r9)
-    (pop r8)
-    (pop rbp)
-    (pop rdi)
-    (pop rsi)
-    (pop rdx)
-    (pop rcx)
-    (pop rbx)
-    (pop rax)
+    ,@(map (lambda (reg) `(pop ,reg)) (reverse USTATE-GP-REGS))
     (swapgs)
     (iretq)                  ;comes back to -resume via interrupt or syscall
 
@@ -264,10 +255,7 @@
     ;; Find the ustate and update the data for syscall-usermode-run.
     (mov rsp (mem64+ gs ,(* 8 CPU-VECTOR:USTATE)))
     (sar rsp ,(shift 'fixnum))
-    (mov (mem64+ rsp ,USTATE:RAX) rax)
-    (mov (mem64+ rsp ,USTATE:RDI) rdi)
-    (mov (mem64+ rsp ,USTATE:RSI) rsi)
-    (add rsp ,USTATE:IRET-SP)
+    (add rsp ,USTATE-IRET-TOP)
 
     ;; Save the iretq data
     (push (mem64+ rbp ,(* 8 5))) ;SS
@@ -277,36 +265,34 @@
     (push (mem64+ rbp ,(* 8 1))) ;RIP
 
     ;; Usermode was preempted or yielded. Save the usermode register state.
-    (%label syscall-usermode-resume-2)
+    (%label ,syscall-usermode-resume-2)
     ,@(map (lambda (reg)
              `(push ,(if (eq? reg 'rbp) '(mem64+ rbp) reg)))
-           '(rax rbx rcx rdx rsi rdi rbp
-                 r8 r9 r10 r11 r12 r13 r14 r15))
+           USTATE-GP-REGS)
 
     (mov rax pml4)
     (mov cr3 rax)               ;restore the normal page table
     (lidt (mem+ idtr))          ;restore the normal interrupt handlers
 
-    ;; Save the pointer for the next syscall-usermode-run
-    (mov rbp (mem64+ gs ,(* 8 CPU-VECTOR:USTATE)))
-    (sar rbp ,(shift 'fixnum))
-    (mov (mem64+ rbp ,USTATE:RSP) rsp)
-    (mov (mem64+ gs ,(* 8 CPU-VECTOR:USTATE)) 0) ;no longer running from usermode
+    ;; No longer running from usermode
+    (mov rdi (mem64+ gs ,(* 8 CPU-VECTOR:USTATE)))
+    (sar rdi ,(shift 'fixnum))
+    (mov (mem64+ gs ,(* 8 CPU-VECTOR:USTATE)) 0)
 
     ;; Save the usermode FSBASE and GSBASE
     (mov ecx ,(MSR IA32_FS_BASE))
     (rdmsr)
     (sal rdx 32)
     (or rax rdx)
-    (mov (mem64+ rbp ,USTATE:FSBASE) rax)
+    (mov (mem64+ rdi ,USTATE:FSBASE) rax)
     (mov ecx ,(MSR IA32_KERNEL_GS_BASE)) ;actually user GS base
     (rdmsr)
     (sal rdx 32)
     (or rax rdx)
-    (mov (mem64+ rbp ,USTATE:GSBASE) rax)
+    (mov (mem64+ rdi ,USTATE:GSBASE) rax)
 
     ;; Save the usermode FPU state and reset it
-    (fxsave (mem+ rbp ,USTATE:FXSAVE))
+    (fxsave (mem+ rdi ,USTATE:FXSAVE))
     (fninit)
     (ldmxcsr (mem32+ mxcsr-default))
 
@@ -319,29 +305,27 @@
                             (bitwise-bit-field pc-segments:supervisor-addr 32 64))))
     (wrmsr)
 
-    ;; Return to the scheduler.
-    ;; RCX->RIP, R11->RFLAGS, IA32_STAR[63:48]+16->CS,
-    ;; IA32_STAR[63:48]+8->SS.
+    ;; Return to the scheduler. Restore the stack and the GP registers.
     (mov rsp (mem64+ gs ,(* 8 CPU-VECTOR:SCHEDULER-SP)))
     (sar rsp ,(shift 'fixnum))
-    (mov r11d ,(bitwise-ior (RFLAGS-IOPL 3)
-                            (RFLAGS AC)))
+    (mov (mem64+ fs ,(* 8 CPU-VECTOR:SCHEDULER-SP)) 0)
     (xor rax rax)                       ;returned from sys_urun
-    (pop rcx)
 
-    ;; FIXME: not all of these need to be preserved
-    (pop r15)
-    (pop r14)
-    (pop r13)
-    (pop r12)
-    (pop r10)
-    (pop r9)
-    (pop r8)
-    (pop rbp)
-    (pop rdi)
-    (pop rsi)
-    (pop rdx)
-    (pop rbx)
+    (mov rbx (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 0))))
+    (mov rdx (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 1))))
+    (mov rsi (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 2))))
+    (mov rbp (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 3))))
+    (mov r8 (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 4))))
+    (mov r9 (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 5))))
+    (mov r10 (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 6))))
+    (mov r12 (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 7))))
+    (mov r13 (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 8))))
+    (mov r14 (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 9))))
+    (mov r15 (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 10))))
+    (mov rcx (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 11)))) ;rip
+    (mov r11 (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 12)))) ;rflags
+    (mov rdi (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 13))))
+
     (swapgs)
     (sysretq)))
 

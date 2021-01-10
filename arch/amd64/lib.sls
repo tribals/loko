@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -323,6 +323,9 @@
     ,@(map (lambda (r) `(xor ,r ,r))
            '(eax ecx edx ebx ebp esi edi r8d r9d r10d r11d r12d #;r13d #;r14d r15d))
     (ldmxcsr (mem32+ mxcsr-default))
+    ,@(map (lambda (r) `(xorpd ,r ,r))
+           '(xmm0 xmm1 xmm2 xmm3 xmm4 xmm5 xmm6 xmm7 xmm8 xmm9 xmm10 xmm11 xmm12 xmm13 xmm14 xmm15))
+    ;; (vzeroall)
     (call scheme-start)
     (mov rdi ,(immediate 'start))
     (jmp (mem64+ *panic))
@@ -354,6 +357,10 @@
     (pop (mem64+ rax ,@(pvec PROCESS-VECTOR:STACK-SIZE)))
     ,@(map (lambda (r) `(xor ,r ,r))
            '(eax ecx edx ebx ebp esi edi r8d r9d r10d r11d r12d #;r13d #;r14d r15d))
+    (ldmxcsr (mem32+ mxcsr-default))
+    ,@(map (lambda (r) `(xorpd ,r ,r))
+           '(xmm0 xmm1 xmm2 xmm3 xmm4 xmm5 xmm6 xmm7 xmm8 xmm9 xmm10 xmm11 xmm12 xmm13 xmm14 xmm15))
+    ;; (vzeroall)
     (popfq)                           ;also enables interrupts
     (mov (mem64+ fs ,(* 8 CPU-VECTOR:SCHEDULER-RUNNING?)) ,(immediate #f)) ;not currently yielding
     (ret)

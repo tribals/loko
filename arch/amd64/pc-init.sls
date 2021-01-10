@@ -572,6 +572,8 @@
           (else
            (pcb-next-set! a c)
            (pcb-prev-set! c a)
+           (pcb-next-set! q #f)
+           (pcb-prev-set! q #f)
            c))))
 
 (define (pcb-enqueue-message! pcb msg)
@@ -668,46 +670,43 @@
                  (display (cons 'sirq vec))
                  (flush-output-port (current-output-port))))))))
   (define (handle-wait-queue current-time)
-    ;; TODO: this implementation of the wait queue conses too much and
-    ;; is O(n) in the number of sleeping processes.
-    (unless (null? *waitq*)
-      ;; Make runnable any process where there is a
-      ;; message in the queue or the wakeup time is in
-      ;; the past.
-      (set! *waitq*
-            (filter (lambda (pcb)
-                      (let ((wakeup (pcb-wakeup pcb))
-                            (wv (pcb-wait-vector pcb)))
-                        (unless (vector? wv)
-                          (error 'scheduler
-                                 "A process is in the wait queue without a wait vector"
-                                 (pcb-pid pcb)))
-                        (cond ((not (null? (pcb-queue pcb)))
-                               (when wakeup
-                                 (vector-set! wv 1 (TSC->nanoseconds
-                                                    cpu-freq
-                                                    (- wakeup current-time))))
-                               (vector-set! wv 2 (pcb-dequeue-message! pcb))
-                               (set! *runq* (pcb-link! *runq* pcb))
-                               (pcb-status-set! pcb 'runnable)
-                               (pcb-wakeup-set! pcb #f)
-                               (pcb-msg-set! pcb 'message)
-                               #f)
-                              ((not wakeup))
-                              ((<= current-time wakeup))
-                              (else
-                               ;; (display "WAKING UP: ")
-                               ;; (display current-time)
-                               ;; (newline)
+    ;; Make runnable any process where there is a message in the queue
+    ;; or the wakeup time is in the past. TODO: this implementation is
+    ;; O(n).
+    (set! *waitq*
+          (filter (lambda (pcb)
+                    (let ((wakeup (pcb-wakeup pcb))
+                          (wv (pcb-wait-vector pcb)))
+                      (unless (vector? wv)
+                        (error 'scheduler
+                               "A process is in the wait queue without a wait vector"
+                               (pcb-pid pcb)))
+                      (cond ((not (null? (pcb-queue pcb)))
+                             (when wakeup
                                (vector-set! wv 1 (TSC->nanoseconds
                                                   cpu-freq
-                                                  (- wakeup current-time)))
-                               (set! *runq* (pcb-link! *runq* pcb))
-                               (pcb-status-set! pcb 'runnable)
-                               (pcb-wakeup-set! pcb #f)
-                               (pcb-msg-set! pcb 'timeout)
-                               #f))))
-                    *waitq*))))
+                                                  (- wakeup current-time))))
+                             (vector-set! wv 2 (pcb-dequeue-message! pcb))
+                             (set! *runq* (pcb-link! *runq* pcb))
+                             (pcb-status-set! pcb 'runnable)
+                             (pcb-wakeup-set! pcb #f)
+                             (pcb-msg-set! pcb 'message)
+                             #f)
+                            ((not wakeup))
+                            ((<= current-time wakeup))
+                            (else
+                             ;; (display "WAKING UP: ")
+                             ;; (display current-time)
+                             ;; (newline)
+                             (vector-set! wv 1 (TSC->nanoseconds
+                                                cpu-freq
+                                                (- wakeup current-time)))
+                             (set! *runq* (pcb-link! *runq* pcb))
+                             (pcb-status-set! pcb 'runnable)
+                             (pcb-wakeup-set! pcb #f)
+                             (pcb-msg-set! pcb 'timeout)
+                             #f))))
+                  *waitq*)))
   (define (handle-message pcb msg current-time)
     ;; These messages should be cleaned up already by wrappers around
     ;; $process-yield, so no error catching is necessary here.
@@ -922,7 +921,7 @@
                       (display "Int!")
                       #f)
                      ((fx<=? 0 vec 31)
-                      ;; The usermode process triggered a fault/trap/abort
+                      ;; The usermode process triggered a fault/trap
                       (display "Trap!")
                       (pcb-status-set! pcb 'suspended)
                       (set! *runq* (pcb-unlink! pcb))
@@ -939,11 +938,13 @@
                         ;; process.
                         (let ((rax (get-mem-s61 (fx+ ustate USTATE:RAX)))
                               (rdi (get-mem-s61 (fx+ ustate USTATE:RDI)))
-                              (rsi (get-mem-s61 (fx+ ustate USTATE:RSI))))
+                              (rsi (get-mem-s61 (fx+ ustate USTATE:RSI)))
+                              (r15 (get-mem-s61 (fx+ ustate USTATE:R15))))
                           (define ENOSYS 38)
                           (display (list 'rax (number->string rax 16)
                                          'rdi (number->string rdi 16)
-                                         'rsi (number->string rsi 16)))
+                                         'rsi (number->string rsi 16)
+                                         'r15 (number->string r15 16)))
                           (case rax
                             ((1)        ;__NR_write
                              (display "/WRITE/")

@@ -32,8 +32,7 @@
     (loko arch amd64 registers)
     (loko arch amd64 objects)
     (loko runtime context)
-    (prefix (loko arch amd64 pc-segments) pc-segments:)
-    (loko arch amd64 pc-ustate))
+    (prefix (loko arch amd64 pc-segments) pc-segments:))
 
 ;; These are programmed into the PICs and designate offsets into the
 ;; IDT. Must be aligned to 8.
@@ -131,7 +130,7 @@
   ;; TODO: Let usermode handle e.g #AC by itself. Let usermode invoke some
   ;; of these directly, int3?
   (vector-set! idt 2 (sysdesc* 0 interrupt-gate 'int-NMI cs 1)) ;try to ignore NMI
-  (vector-set! idt 8 (sysdesc* 0 interrupt-gate 'abort-usermode-DF* cs ist))
+  (vector-set! idt 8 (sysdesc* 0 interrupt-gate 'abort-DF* cs 7)) ;double faults are fatal
   (vector-set! idt 10 (sysdesc* 0 interrupt-gate 'fault-usermode-TS* cs ist))
   (vector-set! idt 11 (sysdesc* 0 interrupt-gate 'fault-usermode-NP* cs ist))
   (vector-set! idt 12 (sysdesc* 0 interrupt-gate 'fault-usermode-SS* cs ist))
@@ -392,9 +391,8 @@
                       (mov (mem64+ gs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-VECTOR))
                            ,(immediate vector-number))
                       (jmp syscall-usermode-resume)))
-                  '(8 10 11 12 13 17)
-                  '(abort-usermode-DF*
-                    fault-usermode-TS*
+                  '(10 11 12 13 17)
+                  '(fault-usermode-TS*
                     fault-usermode-NP*
                     fault-usermode-SS*
                     fault-usermode-GP*
@@ -404,12 +402,6 @@
 
     (%align 16)
     (%label int-usermode-generic)
-    (swapgs)
-    (pop (mem64+ gs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-VECTOR))) ;save vector number
-    (jmp syscall-usermode-resume)
-
-    (%align 16)
-    (%label int-usermode-generic*)      ;trap that pushes a code
     (swapgs)
     (pop (mem64+ gs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-VECTOR))) ;save vector number
     (jmp syscall-usermode-resume)))
