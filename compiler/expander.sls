@@ -1220,13 +1220,16 @@
     (add-fdes-finalizer!      $host)
     (call-fd-finalizer        $host)
     (install-vfs              $host)
-    ($process-start           $host)
 
-    (new-usermode-process     $host)
+    ($process-start           $host)
     ($make-ustate             $host)
     (make-usermode-page-table $host)
     (page-table-map!          $host)
+    (new-usermode-process     $host)
     (binfmt-elf-load          $host)
+    (wait-process-operation   $host)
+    (process-resume           $host)
+    (process-exit             $host)
 
     (dma-allocate             $host)
     (dma-free                 $host)

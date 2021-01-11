@@ -44,10 +44,12 @@
     scheduler-wait
     new-process
     new-usermode-process
+    wait-process-operation
     process-exit
+    process-resume
 
     ;; Process identifiers
-    pid? pid-value
+    pid? pid-id
 
     ;; XXX: Stands to be cleaned up
     pc-current-ticks
@@ -63,7 +65,8 @@
     (except (loko system $host) dma-allocate dma-free
             enable-irq acknowledge-irq wait-irq-operation
             signal-signal! enable-signal acknowledge-signal
-            wait-signal-operation new-usermode-process)
+            wait-signal-operation new-usermode-process
+            process-exit process-resume wait-process-operation)
     (only (loko runtime context) CPU-VECTOR:SCHEDULER-RUNNING?
           CPU-VECTOR:SCHEDULER-SP)
     (prefix (srfi :98 os-environment-variables) srfi-98:))
@@ -81,15 +84,68 @@
     ($processor-data-set! CPU-VECTOR:SCHEDULER-RUNNING? #t) ;currently yielding
     (let ((msg ($switch-stack sched-sp msg)))
       ($processor-data-set! CPU-VECTOR:SCHEDULER-RUNNING? #f) ;no longer yielding
-      ($enable-interrupts)    ;FIXME: should not be used under Linux
+      ($enable-interrupts)    ;FIXME: should not be used under Linux or BSD
       ;; (display "Secret code from scheduler: ")
       ;; (write msg)
       ;; (newline)
       msg)))
 
+(define subprocesses (make-eqv-hashtable))
+
 (define-record-type pid
   (sealed #t) (opaque #f)
-  (fields value))
+  (fields id
+          ;; One pending received message, or #f
+          (mutable msg)
+          (mutable msg-cvar))
+  (protocol
+   (lambda (p)
+     (lambda (id)
+       (p id #f (make-cvar))))))
+
+(define (get-pid)
+  (let ((id ($process-yield '(get-pid))))
+    (assert (fixnum? id))
+    (make-pid id)))
+
+(define (new-process)
+  (let ((status ($process-yield (vector 'new-process #f))))
+    (assert (eq? status 'ok))
+    (make-pid (vector-ref status 1))))
+
+(define (new-usermode-process ustate)
+  (assert (fixnum? ustate))
+  (let* ((msg (vector 'new-usermode-process #f ustate))
+         (status ($process-yield msg)))
+    (assert (eq? status 'ok))
+    (let ((pid (make-pid (vector-ref msg 1))))
+      (hashtable-set! subprocesses (pid-id pid) pid)
+      pid)))
+
+(define (process-resume pid)
+  (assert (pid? pid))
+  (let* ((msg (vector 'resume-process #f (pid-id pid)))
+         (status ($process-yield msg)))
+    (assert (eq? status 'ok))))
+
+;; An operation that waits for an updated status on a pid. Only
+;; supposed to be used by a single fiber. Returns 'syscall or '(trap .
+;; <trap-number>).
+(define (wait-process-operation pid)
+  (wrap-operation (wait-operation (pid-msg-cvar pid))
+                  (lambda _
+                    (let ((msg (pid-msg pid)))
+                      (pid-msg-set! pid #f)
+                      (pid-msg-cvar-set! pid (make-cvar))
+                      msg))))
+
+(define (process-exit pid status)
+  (assert (or (pid? pid) (not pid)))
+  (let* ((msg (vector 'exit-process #f (and pid (pid-id pid)) status))
+         (status ($process-yield msg)))
+    (assert (eq? status 'ok))))
+
+;;; Misc calls to the scheduler
 
 (define (get-command-line)
   (let ((cmdline ($process-yield '(command-line))))
@@ -112,29 +168,8 @@
            (list (string-copy fn) '() start len)])
          modules)))
 
-(define (get-pid)
-  (let ((id ($process-yield '(get-pid))))
-    (assert (fixnum? id))
-    (make-pid id)))
-
 (define (get-boot-loader)
   ($process-yield '(boot-loader)))
-
-(define (new-process)
-  (let ((status ($process-yield (vector 'new-process #f))))
-    (assert (eq? status 'ok))
-    (make-pid (vector-ref status 1))))
-
-(define (new-usermode-process ustate)
-  (assert (fixnum? ustate))
-  (let* ((msg (vector 'new-usermode-process #f ustate))
-         (status ($process-yield msg)))
-    (assert (eq? status 'ok))
-    (make-pid (vector-ref msg 1))))
-
-(define (process-exit status)
-  ($process-yield `(exit ,(pid-value (get-pid))
-                         ,status)))
 
 (define (pc-current-ticks)
   ($process-yield '(current-ticks)))
@@ -189,12 +224,18 @@
      #f)
     ((message)
      (let ((msg (vector-ref vec 2)))
-       ;; This is currently just IRQ vector numbers, but can be used to
-       ;; implement message passing between processes.
        (cond ((and (fixnum? msg) (vector-ref *interrupt-cvars* msg))
               => (lambda (cvar)
+                   ;; An IRQ was received by the processor.
                    (vector-set! *interrupt-seq* msg (+ 1 (vector-ref *interrupt-seq* msg)))
-                   (signal-cvar! cvar))))))
+                   (signal-cvar! cvar)))
+             ((and (pair? msg) (hashtable-ref subprocesses (car msg) #f))
+              => (lambda (pid)
+                   ;; A subprocess has been suspended due to a trap or
+                   ;; syscall. Some fiber should be waiting around to
+                   ;; handle this and then do process-resume.
+                   (pid-msg-set! pid (cdr msg))
+                   (signal-cvar! (pid-msg-cvar pid)))))))
     (else
      (error who "Unknown reply from scheduler" reply))))
 
@@ -267,8 +308,8 @@
 
 ;;; This is an actual scheduler implementation, pid 0
 
-;; This is pid 0 on Linux and NetBSD. It is not a real scheduler at
-;; this point.
+;; This is pid 0 on Linux and NetBSD. It is not a complete scheduler
+;; at this point.
 
 (define (scheduler-loop kernel buddies)
   ;; TODO: if msg is 'preempted then SIGURG delivery has been
@@ -314,14 +355,16 @@
                ;; unmasked.
                (set! URG-masked #f)
                (set! will-unmask?* #f)))
-        (when (pair? msg)
-          (case (car msg)
-            ((exit)
-             (let ((target (cadr msg))
-                   (reason (caddr msg)))
+        (when (vector? msg)
+          (case (vector-ref msg 0)
+            ((exit-process)
+             (let ((pid (vector-ref msg 2))
+                   (status (vector-ref msg 3)))
                ;; XXX: Can't use conditions as reason because they are
                ;; generative.
-               (exit (if (fixnum? reason) reason (eqv? reason #t)))))
+               (exit (if (fixnum? status) status (eqv? status #t)))))))
+        (when (pair? msg)
+          (case (car msg)
             ((new-process)
              ;; TODO:
              (set! m* 'ok))

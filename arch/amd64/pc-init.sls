@@ -542,11 +542,12 @@
           (mutable wakeup)
           (mutable wait-vector)
           (mutable queue)
-          (mutable usermode?))
+          (mutable usermode?)
+          (mutable parent))
   (protocol
    (lambda (p)
-     (lambda (pid sp usermode?)
-       (p pid #f #f sp 'run #f #f #f '() usermode?)))))
+     (lambda (pid sp usermode? parent)
+       (p pid #f #f sp 'run #f #f #f '() usermode? parent)))))
 
 (define (pcb-link! q np)
   (cond ((or (not q) (eq? q np))
@@ -567,13 +568,13 @@
   ;; q must also be the currently pointed to entry.
   (let ((a (pcb-prev q))
         (c (pcb-next q)))
+    (pcb-next-set! q #f)
+    (pcb-prev-set! q #f)
     (cond ((eq? a q)
            #f)
           (else
            (pcb-next-set! a c)
            (pcb-prev-set! c a)
-           (pcb-next-set! q #f)
-           (pcb-prev-set! q #f)
            c))))
 
 (define (pcb-enqueue-message! pcb msg)
@@ -807,7 +808,7 @@
         ((new-process)
          (let* ((pid *next-pid*)
                 (sp ($process-start pid))
-                (npcb (make-pcb pid sp #f)))
+                (npcb (make-pcb pid sp #f pcb)))
            ;; (display "new process\n")
            (set! *runq* (pcb-link! *runq* npcb))
            (hashtable-set! *pids* pid npcb)
@@ -818,15 +819,50 @@
         ((new-usermode-process)
          (let ((ustate (vector-ref msg 2)))
            (let* ((pid *next-pid*)
-                  (npcb (make-pcb pid ustate #t)))
-             (display "new usermode process, ustate=#x")
-             (display (number->string ustate 16))
-             (newline)
+                  (npcb (make-pcb pid ustate #t pcb)))
+             (when DEBUG
+               (display "new usermode process, ustate=#x")
+               (display (number->string ustate 16))
+               (newline))
              (set! *runq* (pcb-link! *runq* npcb))
              (hashtable-set! *pids* pid npcb)
              (pcb-msg-set! pcb 'ok)
              (vector-set! msg 1 pid)
              (set! *next-pid* (+ *next-pid* 1)))))
+
+        ((resume-process)
+         (let ((pid (vector-ref msg 2)))
+           (let ((target (hashtable-ref *pids* pid #f)))
+             (when #t DEBUG
+               (write (list 'resume pid target))
+               (newline))
+             (cond
+               ((and target (eq? 'suspend (pcb-status target)))
+                (set! *runq* (pcb-link! *runq* target))
+                (pcb-status-set! target 'runnable)
+                (pcb-msg-set! pcb 'ok))
+               (else
+                (pcb-msg-set! pcb 'fail))))))
+
+        ((exit-process)
+         (let ((pid (vector-ref msg 2))
+               (status (vector-ref msg 3)))
+           (let ((target (if (not pid)
+                             pcb
+                             (hashtable-ref *pids* pid #f))))
+             (when #t DEBUG
+               (write (list 'exit pid target status))
+               (newline))
+             (cond
+               ((pcb? target)
+                ;; TODO: Free the memory allocated to the target process
+                (hashtable-set! *pids* (pcb-pid target) #f)
+                (when (pcb-next target)
+                  (set! *runq* (pcb-unlink! target)))
+                (pcb-status-set! target 'exited)
+                (pcb-msg-set! pcb 'ok))
+               (else
+                (pcb-msg-set! pcb 'fail))))))
 
         (else
          (display "Bad message: ")
@@ -840,20 +876,6 @@
       (case (car msg)
         ((get-pid)
          (pcb-msg-set! pcb (pcb-pid pcb)))
-        ((exit)
-         ;; XXX: `reason` is a condition object, but using the types
-         ;; from the other process.
-         (let ((target (cadr msg))
-               (reason (caddr msg)))
-           ;; TODO: well...
-           (display "process exited: ")
-           (display (list target reason))
-           (newline)
-           (when (eqv? (pcb-pid pcb) target)
-             ;; XXX: free the resources etc,
-             ;; remove from *irq-vectors*
-             (hashtable-set! *pids* (pcb-pid pcb) #f)
-             (set! *runq* (pcb-unlink! pcb)))))
         ((boot-loader)
          (pcb-msg-set! pcb 'multiboot))
         ((command-line)
@@ -873,7 +895,7 @@
          (newline)))))
 
   ;; Start the boot process.
-  (let ((boot (make-pcb 1 ($process-start 1) #f)))
+  (let ((boot (make-pcb 1 ($process-start 1) #f #f)))
     (set! *runq* (pcb-link! *runq* boot))
     (display "Starting the first process...\n")
     (hashtable-set! *pids* (pcb-pid boot) boot))
@@ -896,79 +918,40 @@
              (display #\H)
              (display (list (number->string (pic-get-isr) 2)
                             (number->string (pic-get-irr) 2)))
-             (display " ")
-             (flush-output-port (current-output-port)))
+             (display " "))
            (sys_hlt)
            (scheduler-loop))
           (else
            ;; Schedule the next runnable process
            (when DEBUG
-             (display #\R)
-             (flush-output-port (current-output-port)))
+             (display #\R))
            (let ((pcb *runq*))
              (if (pcb-usermode? pcb)
                  (let* ((msg (sys_urun (pcb-sp pcb)))
                         (vec ($processor-data-ref CPU-VECTOR:LAST-INTERRUPT-VECTOR)))
-                   ;; FIXME: Remove the debugging
-                   (display "U")
-                   (write vec)
-                   (handle-irq)
-                   ;; FIXME: interrupts or syscalls before
-                   ;; rescheduling the process
+                   (when DEBUG
+                     (write (cons 'U vec)))
                    (cond
                      ((fx>=? vec 32)
                       ;; The usermode process was preempted by an interrupt
-                      (display "Int!")
-                      #f)
+                      (handle-irq))
                      ((fx<=? 0 vec 31)
                       ;; The usermode process triggered a fault/trap
-                      (display "Trap!")
-                      (pcb-status-set! pcb 'suspended)
+                      (pcb-status-set! pcb 'suspend)
                       (set! *runq* (pcb-unlink! pcb))
-                      #;(set! *waitq* (cons pcb *waitq*))
-                      )
-                     (else              ;negative or non-fixnum
+                      (pcb-enqueue-message! (pcb-parent pcb)
+                                            `(,(pcb-pid pcb) . (trap . ,vec))))
+                     (else
                       ;; The usermode process performed a syscall
-                      (display "Syscall!")
-                      (let ((ustate (pcb-sp pcb)))
-                        ;; TODO: Tell whatever process started the
-                        ;; usermode process that this has happened.
-                        ;; That process should handle the syscall and
-                        ;; then either resume or delete the usermode
-                        ;; process.
-                        (let ((rax (get-mem-s61 (fx+ ustate USTATE:RAX)))
-                              (rdi (get-mem-s61 (fx+ ustate USTATE:RDI)))
-                              (rsi (get-mem-s61 (fx+ ustate USTATE:RSI)))
-                              (r15 (get-mem-s61 (fx+ ustate USTATE:R15))))
-                          (define ENOSYS 38)
-                          (display (list 'rax (number->string rax 16)
-                                         'rdi (number->string rdi 16)
-                                         'rsi (number->string rsi 16)
-                                         'r15 (number->string r15 16)))
-                          (case rax
-                            ((1)        ;__NR_write
-                             (display "/WRITE/")
-                             (put-mem-s61 (fx+ ustate USTATE:RAX) (- ENOSYS)))
-                            ((60)       ;__NR_exit
-                             (display "/EXIT: ")
-                             (display rdi)
-                             (display "/")
-                             ;; FIXME: As it is, nothing deallocates
-                             ;; the pages allocated the process.
-                             (pcb-status-set! pcb 'exited)
-                             (set! *runq* (pcb-unlink! pcb)))
-                            (else
-                             (put-mem-s61 (fx+ ustate USTATE:RAX) (- ENOSYS))
-                             #;(pcb-status-set! pcb 'suspended)
-                             #;(set! *waitq* (cons pcb *waitq*))
-                             ))))
-                      )))
+                      (pcb-status-set! pcb 'suspend)
+                      (set! *runq* (pcb-unlink! pcb))
+                      (pcb-enqueue-message! (pcb-parent pcb)
+                                            `(,(pcb-pid pcb) . syscall)))))
                  (let ((msg ($switch-stack (pcb-sp pcb) (pcb-msg pcb))))
                    (pcb-sp-set! pcb (get-saved-sp!))
                    ;; (write-timer-vector LVT-MASK)
                    (when (and DEBUG (eq? msg 'preempted))
-                     (display #\P)
-                     (flush-output-port (current-output-port)))
+                     (display #\P))
                    (unless (eq? msg 'preempted)
                      (pcb-msg-set! pcb #f))
                    (handle-message pcb msg current-time)))

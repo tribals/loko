@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019-2020 Göran Weinholt
+;; Copyright © 2019-2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -239,13 +239,13 @@
   (time-init-set! 'current-ticks netbsd-current-ticks))
 
 (define (netbsd-process-init)
-  (init-set! 'exit process-exit)
-  (init-set! 'emergency-exit process-exit)
+  (init-set! 'exit (lambda (obj) (process-exit #f obj)))
+  (init-set! 'emergency-exit (lambda (obj) (process-exit #f obj)))
   (init-set! 'command-line (get-command-line))
   (init-set! 'environment-variables (get-environment))
   (init-set! 'machine-type '#(amd64 netbsd))
   (let ((pid (get-pid)))
-    (case (pid-value pid)
+    (case (pid-id pid)
       ((1)
        (netbsd-process-setup))
       (else

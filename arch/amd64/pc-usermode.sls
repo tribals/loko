@@ -33,6 +33,10 @@
     (prefix (loko arch amd64 pc-segments) pc-segments:)
     (loko arch amd64 registers))
 
+(define-record-type page-table
+  (sealed #t)
+  (fields &pt))
+
 (define (make-usermode-page-table)
   (let ((&pt (dma-allocate 4096 (fxnot 4095)))
         (&pml4 ($linker-address 'pml4)))
@@ -42,12 +46,13 @@
           (dw1 (get-mem-u32 (fx+ &pml4 (- 4096 4)))))
       (put-mem-u32 (fx+ &pt (- 4096 8)) dw0)
       (put-mem-u32 (fx+ &pt (- 4096 4)) dw1))
-    &pt))
+    (make-page-table &pt)))
 
 ;; FIXME: There is essentially another copy of this procedure in pc-init.
 
 ;; Create a virtual memory mapping from vaddr to paddr.
-(define (page-table-map! pt vaddr paddr rwx get-4K-zero-page)
+(define (page-table-map! ptrec vaddr paddr rwx get-4K-zero-page)
+  (define pt (page-table-&pt ptrec))
   ;; XXX: the {put,get}-mem-s61 procedures can't be used fully
   ;; correctly because the NX flag is bit 63.
   (define (get-mem-u64 a)
@@ -245,7 +250,7 @@
   #;
   (print-full-table))
 
-(define ($make-ustate pt entry rsp)
+(define ($make-ustate ptrec entry rsp)
   (let ((&ustate (dma-allocate USTATE-SIZE USTATE-ALIGN))
         (cs pc-segments:code-PL3)
         (ss pc-segments:data-PL3)
@@ -265,7 +270,7 @@
         (r13 0)
         (r14 0)
         (r15 0))
-    (put-mem-s61 (fx+ &ustate USTATE:CR3) pt)
+    (put-mem-s61 (fx+ &ustate USTATE:CR3) (page-table-&pt ptrec))
 
     ;; Initialize the FXSAVE area
     (put-mem-u32 (fx+ &ustate (fx+ USTATE:FXSAVE #x18))
@@ -293,4 +298,5 @@
     (put-mem-s61 (fx+ &ustate USTATE:R14) r14)
     (put-mem-s61 (fx+ &ustate USTATE:R15) r15)
 
+    ;; FIXME: wrap in a suitable record type
     &ustate)))

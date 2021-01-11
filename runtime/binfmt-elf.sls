@@ -39,7 +39,7 @@
               (lambda (p)
                 (for-each (lambda (x) (display x p)) x*)))))
 
-(define (log/debug . x*) (log/x INFO x*))
+(define (log/debug . x*) (log/x DEBUG x*))
 (define (hex x) (number->string x 16))
 
 ;; Load an ELF executable into a new usermode process state.
