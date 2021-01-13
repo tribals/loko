@@ -48,21 +48,27 @@
     (loko system $x86)
     (except (loko system $host) $process-start)
     (loko system $primitives)
-    (only (loko) loko-version))
+    (only (loko) loko-version)
+    (loko system logging)
+    (loko runtime time))
 
 ;; Boot modules.
 ;; (("filename" (args ...) base-address length) ...)
 (define *boot-modules* '())
 
-(define-syntax debug
-  (syntax-rules ()
-    [(_ x* ...)
-     (values)]
-    [(_ x* ...)
-     (begin
-       (write (list x* ...) (current-error-port))
-       (newline (current-error-port))
-       (values))]))
+(define (log/x severity . x*)
+  (send-log severity
+            (call-with-string-output-port
+              (lambda (p)
+                (for-each (lambda (x) (display x p)) x*)))))
+
+(define (log/debug . x*) (apply log/x DEBUG x*))
+(define (log/info . x*) (apply log/x INFO x*))
+(define (log/notice . x*) (apply log/x NOTICE x*))
+(define (log/warning . x*) (apply log/x WARNING x*))
+(define (log/emergency . x*) (apply log/x EMERGENCY x*))
+(define (wrt x)
+  (call-with-string-output-port (lambda (p) (write x p))))
 
 (define (fmt-human-readable-bytes x)
   (define k (* 1024))
@@ -579,9 +585,7 @@
 
 (define (pcb-enqueue-message! pcb msg)
   ;; TODO: real messages and real queues
-  ;; (print "Message to " (pcb-pid pcb) ":")
-  ;; (write msg)
-  ;; (newline)
+  ;; (log/debug "Message to " (pcb-pid pcb) ":" (wrt msg))
   (pcb-queue-set! pcb (cons msg (pcb-queue pcb))))
 
 (define (pcb-dequeue-message! pcb)
@@ -716,10 +720,10 @@
              (display #\T)
              (flush-output-port (current-output-port)))
             (else
-             (debug (fxdiv (rdtsc) (fxdiv cpu-freq 1000))
-                    (pcb-pid pcb) 'isr (number->string (pic-get-isr) 2)
-                    'irr (number->string (pic-get-irr) 2)
-                    'msg: msg))))
+             (log/debug (fxdiv (rdtsc) (fxdiv cpu-freq 1000))
+                        (pcb-pid pcb) 'isr (number->string (pic-get-isr) 2)
+                        'irr (number->string (pic-get-irr) 2)
+                        'msg: msg))))
     (when (vector? msg)
       (case (vector-ref msg 0)
         ((send)
@@ -865,9 +869,7 @@
                 (pcb-msg-set! pcb 'fail))))))
 
         (else
-         (display "Bad message: ")
-         (write msg)
-         (newline)
+         (log/warning "Bad message: " (wrt msg))
          (pcb-msg-set! pcb 'error))))
     ;; Old message types (should be migrated to vectors, since the
     ;; vectors allow a response to be given with vector-set! while the
@@ -890,14 +892,12 @@
         ((current-ticks)
          (pcb-msg-set! pcb (fxdiv (rdtsc) (fxdiv cpu-freq 1000))))
         (else
-         (display "bad message: ")
-         (write msg)
-         (newline)))))
+         (log/warning "bad message: " (wrt msg))))))
 
   ;; Start the boot process.
   (let ((boot (make-pcb 1 ($process-start 1) #f #f)))
     (set! *runq* (pcb-link! *runq* boot))
-    (display "Starting the first process...\n")
+    (log/notice "Starting the first process, hold on to your hat!")
     (hashtable-set! *pids* (pcb-pid boot) boot))
 
   (let scheduler-loop ()
@@ -1373,15 +1373,33 @@
           (else
            'nop)))
 
+  (time-init-set! 'current-ticks (lambda () 0))
+  (current-log-callback
+   (lambda (e)
+     (let ((severity (cdr (assq 'SEVERITY e)))
+           (message (cdr (assq 'MESSAGE e)))
+           (subsystem (cond ((assq 'SUBSYSTEM e) => cdr)
+                            (else #f))))
+       (define p (current-error-port))
+       (display (cdr (assq 'JIFFY e)) p)
+       (display " " p)
+       (when subsystem
+         (display subsystem p)
+         (display " " p))
+       (display "[" p)
+       (display (severity->symbol severity) p)
+       (display "] " p)
+       (display (cdr (assq 'MESSAGE e)) p)
+       (newline p))))
+
   (check-cpu)
   (check-apic-base)
-  (print "Loko Scheme " (loko-version) " <https://scheme.fail>")
+  (log/info "Loko Scheme " (loko-version) " <https://scheme.fail>")
   (init-set! '$mmap longmode-mmap)
   (init-set! 'exit
              (lambda (status)
-               (display "Loko has stopped running. Sorry about that.\nExit status: "
-                        (current-error-port))
-               (write status (current-error-port)) (newline (current-error-port))
+               (log/emergency "Loko has stopped running. Sorry about that. Exit status: "
+                              status)
                (let lp ()
                  (sys_hlt)
                  (lp))))
@@ -1390,7 +1408,7 @@
   ;; Check that #AC works
   (guard (exn (else #f))
     (get-mem-u32 #x200001)           ;safe way to trigger #AC
-    (display "Fatal: Loko can't run because the system does not support #AC.\n")
+    (log/emergency "Loko can't run because the system does not support #AC")
     (exit 70))
 
   ;; ;; Copy the BIOS data area.
@@ -1483,11 +1501,11 @@
     (define (make-area-buddy area)
       (make-buddy (area-base area) (- (area-top area) (area-base area)) 12))
     ;; (for-each print-area usable)
-    (print "Free RAM: "
-           (fmt-human-readable-bytes
-            (fold-left (lambda (acc area)
-                         (+ acc (- (area-top area) (area-base area))))
-                       0 usable)))
+    (log/info "Free RAM: "
+              (fmt-human-readable-bytes
+               (fold-left (lambda (acc area)
+                            (+ acc (- (area-top area) (area-base area))))
+                          0 usable)))
     ;; Make buddy allocators for low areas first, identity map the
     ;; high RAM using these, and then make buddy allocators for the
     ;; high areas.
@@ -1502,12 +1520,12 @@
                                  (fx- (area-top area) (area-base area)) 'identity))
                 usable-high)
       (set! *buddies* (append (map make-area-buddy usable-high) *buddies*))
-      (print "Buddy allocators:")
+      (log/info "Buddy allocators:")
       (for-each (lambda (buddy)
-                  (print " [" (number->string (buddy-start-address buddy) 16)
-                         "," (number->string (+ (buddy-start-address buddy)
-                                                (buddy-capacity buddy)) 16)
-                         ") " (fmt-human-readable-bytes (buddy-capacity buddy))))
+                  (log/info " [" (number->string (buddy-start-address buddy) 16)
+                            "," (number->string (+ (buddy-start-address buddy)
+                                                   (buddy-capacity buddy)) 16)
+                            ") " (fmt-human-readable-bytes (buddy-capacity buddy))))
                 *buddies*)))
 
   ;; A null page might catch some bugs.
@@ -1546,18 +1564,19 @@
   ;; Calibrate the timer against the i8253/i8254 PIT and set
   ;; the local APIC timer to fire periodically at 1000 Hz.
   (let-values ([(bus-freq cpu-freq) (calibrate-APIC&CPU-against-PIT)])
+    (time-init-set! 'current-ticks (lambda () (fxdiv (rdtsc) (fxdiv cpu-freq 1000))))
     (let* ((scheduler-frequency 1/1000)
            (interval (max (div bus-freq (* apic-divisor (/ scheduler-frequency)))
                           100)))
-      (print "CPU frequency = " cpu-freq
-             " Hz, APIC frequency = " bus-freq " Hz")
-      (print "APIC timer = " interval)
-      (print "Hardware uptime = " (div (rdtsc) cpu-freq) " seconds")
+      (log/info "CPU frequency = " cpu-freq
+                " Hz, APIC frequency = " bus-freq " Hz")
+      (log/info "APIC timer = " interval)
+      (log/info "Hardware uptime = " (div (rdtsc) cpu-freq) " seconds")
       (write-timer-initial-count interval)
       (write-timer-vector (fxior APIC-vector-timer LVT-TMM))
       (write-timer-divide apic-divisor)
 
-      (print "Booting application processors...")
+      (log/info "Booting application processors...")
       ;; XXX: The page is hardcoded to #x3000 now due to a bug in
       ;; machine-code's 16-bit mode support
       (let ([temp-page #x3000 #; (pc-dma-allocate 4096 #x000ff000)])
@@ -1569,22 +1588,16 @@
                 (unless (and (> current start)
                              (> current target))
                   (lp))))))
-        #; (print "AP boot page: #x" (and temp-page (number->string temp-page 16)))
+        #; (log/debug "AP boot page: #x" (and temp-page (number->string temp-page 16)))
         (when temp-page
           (boot-application-processors temp-page APIC:ICR-low busywait))
         #;(pc-dma-free temp-page)
 
         ;; Useful info
         (unless (null? *boot-modules*)
-          (display "Boot modules: ")
-          (write (map car *boot-modules*))
-          (newline))
-        (display "Boot environment: ")
-        (write (get-environment-variables))
-        (newline)
-        (display "Boot command line: ")
-        (write (command-line))
-        (newline)
+          (log/info "Boot modules: " (wrt (map car *boot-modules*))))
+        (log/info "Boot environment: " (wrt (get-environment-variables)))
+        (log/info "Boot command line: " (wrt (command-line)))
 
         ;; Switch over to the scheduler, which will start the first process
         (pc-scheduler cpu-freq interval *buddies*)))))
