@@ -1,6 +1,6 @@
 @c -*-texinfo-*-
 @c Loko Scheme Developer's Manual.
-@c Copyright © 2019, 2020 Göran Weinholt
+@c Copyright © 2019, 2020, 2021 Göran Weinholt
 @c See loko.texi for the license.
 
 @node Standard libraries
@@ -45,6 +45,13 @@ environment variables. Documented at
 @code{(srfi :170 posix)} -- access to common POSIX operations,
 currently only available on Linux.
 Documented at @url{https://srfi.schemers.org/srfi-170/srfi-170.html}.
+@end itemize
+
+@item
+@code{(srfi :215 logging)} -- central log exchange. This is used in
+Loko Scheme as a target for all kinds of logs, including crashes
+in fibers and log messages from drivers.
+Documented at @url{https://srfi.schemers.org/srfi-215/srfi-215.html}.
 @end itemize
 
 The package @url{https://akkuscm.org/packages/loko-srfi/, loko-srfi}
