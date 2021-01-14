@@ -18,6 +18,7 @@ __NR_epoll_wait
 __NR_execve
 __NR_execveat
 __NR_exit
+__NR_exit_group
 __NR_faccessat
 __NR_fchdir
 __NR_fchmod

@@ -26,6 +26,7 @@
     __NR_execve
     __NR_execveat
     __NR_exit
+    __NR_exit_group
     __NR_faccessat
     __NR_fchdir
     __NR_fchmod
@@ -1178,6 +1179,7 @@
 (define-inlined __NR_execve 59)
 (define-inlined __NR_execveat 322)
 (define-inlined __NR_exit 60)
+(define-inlined __NR_exit_group 231)
 (define-inlined __NR_faccessat 269)
 (define-inlined __NR_fchdir 81)
 (define-inlined __NR_fchmod 91)

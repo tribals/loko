@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019-2020 Göran Weinholt
+;; Copyright © 2019-2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -43,6 +43,7 @@
     sys_execve
     sys_execveat
     sys_exit
+    sys_exit_group
     sys_faccessat
     sys_fchdir
     sys_fchmod
@@ -213,6 +214,7 @@
 (define-syscall (execve *filename *argv *envp))
 (define-syscall (execveat fd *filename *argv *envp flags))
 (define-syscall (exit status))
+(define-syscall (exit_group status))
 (define-syscall (faccessat dfd *filename mode flags))
 (define-syscall (fchdir fd))
 (define-syscall (fchmod fd mode))
