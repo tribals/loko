@@ -229,6 +229,9 @@
                    ;; An IRQ was received by the processor.
                    (vector-set! *interrupt-seq* msg (+ 1 (vector-ref *interrupt-seq* msg)))
                    (signal-cvar! cvar)))
+             ;; FIXME: This message should be split across multiple
+             ;; slots of the wait vector. The pair belongs to the
+             ;; scheduler's heap.
              ((and (pair? msg) (hashtable-ref subprocesses (car msg) #f))
               => (lambda (pid)
                    ;; A subprocess has been suspended due to a trap or

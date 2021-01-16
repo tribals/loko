@@ -24,6 +24,9 @@
     USTATE-SIZE
     USTATE-ALIGN
     USTATE:CR3
+    USTATE:CR2
+    USTATE:FAULT-NUMBER
+    USTATE:FAULT-CODE
     USTATE:FSBASE
     USTATE:GSBASE
     USTATE:SS
@@ -60,11 +63,14 @@
     ((_ name v)
      (define-syntax name (identifier-syntax v)))))
 
-(define-const USTATE-SIZE   4096)
-(define-const USTATE-ALIGN  (fxnot (fx- 16 1)))
-(define-const USTATE:CR3    (* 8 0))
-(define-const USTATE:FSBASE (* 8 1))
-(define-const USTATE:GSBASE (* 8 2))
+(define-const USTATE-SIZE         4096)
+(define-const USTATE-ALIGN        (fxnot (fx- 16 1)))
+(define-const USTATE:CR3          (* 8 0))
+(define-const USTATE:CR2          (* 8 1))
+(define-const USTATE:FAULT-NUMBER (* 8 2))
+(define-const USTATE:FAULT-CODE   (* 8 3))
+(define-const USTATE:FSBASE       (* 8 4))
+(define-const USTATE:GSBASE       (* 8 5))
 
 ;; The iretq data (one u64 for each, from lower address to higher
 ;; address): RIP, CS, RFLAGS, RSP, SS. Followed by GP regs that are

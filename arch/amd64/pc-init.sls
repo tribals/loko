@@ -22,7 +22,7 @@
 ;; At this point the standard library has been loaded and should be
 ;; available.
 
-;; This libary is responsible for reading the boot loader data,
+;; This library is responsible for reading the boot loader data,
 ;; starting up processes and doing process scheduling.
 
 ;; Fibers do not work fully here.
@@ -41,7 +41,8 @@
     (loko arch amd64 pc-ap-boot)
     (loko arch amd64 processes)
     (loko arch amd64 pc-ustate)
-    (only (loko runtime context) CPU-VECTOR:SCHEDULER-SP CPU-VECTOR:LAST-INTERRUPT-VECTOR)
+    (only (loko runtime context) CPU-VECTOR:SCHEDULER-SP CPU-VECTOR:LAST-INTERRUPT-VECTOR
+          CPU-VECTOR:LAST-INTERRUPT-CODE CPU-VECTOR:LAST-FAULTING-ADDRESS)
     (only (loko runtime io) $init-standard-ports)
     (only (loko runtime control) print-condition)
     (loko runtime buddy)
@@ -932,15 +933,23 @@
                    (when DEBUG
                      (write (cons 'U vec)))
                    (cond
+                     ((not (fixnum? vec))
+                      (log/debug "Bad LAST-INTERRUPT-VECTOR: " (wrt vec)))
                      ((fx>=? vec 32)
                       ;; The usermode process was preempted by an interrupt
                       (handle-irq))
                      ((fx<=? 0 vec 31)
                       ;; The usermode process triggered a fault/trap
+                      (put-mem-s61 (fx+ (pcb-sp pcb) USTATE:FAULT-NUMBER) vec)
+                      (put-mem-s61 (fx+ (pcb-sp pcb) USTATE:FAULT-CODE)
+                                   ($processor-data-ref CPU-VECTOR:LAST-INTERRUPT-CODE))
+                      (when (eqv? vec 14)
+                        (put-mem-s61 (fx+ (pcb-sp pcb) USTATE:CR2)
+                                     ($processor-data-ref CPU-VECTOR:LAST-FAULTING-ADDRESS)))
                       (pcb-status-set! pcb 'suspend)
                       (set! *runq* (pcb-unlink! pcb))
                       (pcb-enqueue-message! (pcb-parent pcb)
-                                            `(,(pcb-pid pcb) . (trap . ,vec))))
+                                            `(,(pcb-pid pcb) . trap)))
                      (else
                       ;; The usermode process performed a syscall
                       (pcb-status-set! pcb 'suspend)
