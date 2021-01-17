@@ -1228,6 +1228,7 @@
     ($make-ustate             $host)
     (make-usermode-page-table $host)
     (page-table-map!          $host)
+    (page-table-lookup        $host)
     (new-usermode-process     $host)
     (binfmt-elf-load          $host)
     (wait-process-operation   $host)

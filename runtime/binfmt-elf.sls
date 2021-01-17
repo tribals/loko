@@ -109,4 +109,4 @@
             ;; Initial program counter
             (let ((entry (elf-image-entry elf)))
               (log/debug "ELF entry: " (hex entry)  " stack: " (hex sp))
-              ($make-ustate pt entry sp)))))))))
+              (values pt ($make-ustate pt entry sp))))))))))
