@@ -234,9 +234,9 @@
   (init-set! 'exit (lambda (status)
                      ;; XXX: status must be a byte?
                      (let lp ()
-                       (sys_exit (if (fixnum? status)
-                                     status
-                                     (if (not status) 1 0)))
+                       (sys_exit_group (if (fixnum? status)
+                                           status
+                                           (if (not status) 1 0)))
                        (lp))))
   (linux-init-signal-handlers)
   (linux-init-terminal)
