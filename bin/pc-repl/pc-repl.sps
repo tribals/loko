@@ -585,6 +585,16 @@
   (define prev #f)
   (define prompty (wherey))
 
+  (define (redraw-prompt)
+    (gotoxy 0 prompty)
+    (text-color LightGreen)
+    (print "> ")
+    (let ((prompt-width (wherex)))
+      (text-color Default)
+      (print line)
+      (clreol)
+      (gotoxy (fx+ cur prompt-width) (wherey))))
+
   ;; Receive logs, with buffering
   (current-log-callback
    (let ((logw-ch (make-channel)))
@@ -600,21 +610,12 @@
   ;; input and dispatch it to either another process or the window
   ;; handling, and output screen updates.
 
+  (redraw-prompt)
+
   (unless (interaction-environment)
     (interaction-environment (new-interaction-environment)))
   (parameterize ((env (interaction-environment)))
     (do ((stop #f)) (stop)
-
-      (gotoxy 0 prompty)
-      (text-color LightGreen)
-      (print "> ")
-      (let ((prompt-width (wherex)))
-        (text-color Default)
-        (print line)
-        (clreol)
-        (gotoxy (fx+ cur prompt-width) (wherey)))
-
-      (update-screen+time)
       (match (perform-operation
               (choice-operation
                (wrap-operation (get-operation log-ch) (lambda (x) (cons 'log x)))
@@ -718,6 +719,7 @@
               (set! cur (fx+ cur 1)))))
 
          ;; Update the screen immediately after handling user input
+         (redraw-prompt)
          (update-screen+time)]
 
         [('log . e)
@@ -750,7 +752,8 @@
              (print "] ")
              (println message)
 
-             (set! prompty (wherey))))]))))
+             (set! prompty (wherey))))
+         (redraw-prompt)]))))
 
 (define (print-lines string)
   (let ((p (open-string-input-port string)))
