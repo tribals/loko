@@ -22,9 +22,11 @@
 (library (loko arch amd64 pc-usermode)
   (export
     $make-ustate
+    $free-ustate
     make-usermode-page-table
     page-table-map!
-    page-table-lookup)
+    page-table-lookup
+    page-table-free!)
   (import
     (rnrs)
     (loko system unsafe)
@@ -44,16 +46,18 @@
 
 (define-record-type page-table
   (sealed #t)
-  (fields &pt))
+  (fields &pt (mutable valid?)))
 
 (define (make-usermode-page-table)
   (let ((&pt (dma-allocate 4096 (fxnot 4095)))
         (&pml4 ($linker-address 'pml4)))
     ;; Copy the entry for the last part of the address space. This is
-    ;; used for supervisor mode (supervisor-addr).
+    ;; used for supervisor mode (supervisor-addr). Zero out the U/S
+    ;; bit for good measure.
     (put-mem-u64 (fx+ &pt (- 4096 8))
-                 (get-mem-u64 (fx+ &pml4 (- 4096 8))))
-    (make-page-table &pt)))
+                 (bitwise-and (get-mem-u64 (fx+ &pml4 (- 4096 8)))
+                              (bitwise-not (expt 2 page-U/S))))
+    (make-page-table &pt #t)))
 
 ;; XXX: the {put,get}-mem-s61 procedures can't be used fully
 ;; correctly because the NX flag is bit 63.
@@ -77,6 +81,9 @@
 (define page-PCD 4)                 ;page-level cache disable(*)
 (define page-A   5)                 ;accessed
 (define page-NX  63)                ;no-execute
+
+;; Also available in all levels, but specific to Loko
+(define page-TBF 9)                 ;to be freed on page table free
 
 ;; Flags available only in the lowest level of the page table
 (define page-D       6)             ;dirty
@@ -110,6 +117,8 @@
 (define (entry-writable? x) (fxbit-set? x page-R/W))
 
 (define (entry-user? x) (fxbit-set? x page-U/S))
+
+(define (entry-to-be-freed? x) (fxbit-set? x page-TBF))
 
 ;; Uses the second u32 of the entry
 (define (entry^-no-execute? x) (fxbit-set? x (fx- page-NX 32)))
@@ -216,8 +225,7 @@
            (print))))
   (define (print-pde e base)
     (cond ((pde-2M? e)
-           (display #\.)
-           #;(print "   PDE 2M page #x" (fmt-addr base) " => #x"
+           (print "   PDE 2M page #x" (fmt-addr base) " => #x"
                     (fmt-addr (pde-2M-address e)) #\tab (pde-2M-flags e)))
           (else
            (print "   PDE 4K table base #x" (fmt-addr base) " entry at #x"
@@ -244,27 +252,33 @@
 ;; FIXME: There is essentially another copy of this procedure in pc-init.
 
 ;; Create a virtual memory mapping from vaddr to paddr. Only uses 4K pages.
-(define (page-table-map! ptrec vaddr paddr rwx get-4K-zero-page)
+(define (page-table-map! ptrec vaddr paddr rwx to-be-freed? get-4K-zero-page)
   ;; XXX: can ELF have unreadable pages?
   (define higher-attributes
     (fxior (expt 2 page-P)
            (expt 2 page-R/W)
-           (expt 2 page-U/S)))
-  (define attributes
-    (bitwise-ior (expt 2 page-P)
+           (expt 2 page-U/S)
+           (expt 2 page-TBF)))
+  (define page-attributes
+    (bitwise-ior (bitwise-ior
+                  (expt 2 page-P)
+                  (expt 2 page-U/S))
+                 (if to-be-freed?
+                     (expt 2 page-TBF)
+                     0)
                  (if (fxbit-set? rwx 1)
                      (expt 2 page-R/W)
                      (if (not (fxbit-set? rwx 0))
                          (expt 2 page-NX)
-                         0))
-                 (expt 2 page-U/S)))
+                         0))))
   (assert (fx=? vaddr (align-down vaddr 4096)))
   (assert (fx=? paddr (align-down paddr 4096)))
+  (assert (page-table-valid? ptrec))
   (let ((pml4 (vaddr-pml4 vaddr))
         (rest (fxand vaddr (- (expt 2 VIRTUAL-SIGN) 1))))
     (let ((pdp (vaddr-pdp rest)) (pd (vaddr-pd rest)) (pt (vaddr-pt rest)))
       ;; Populate the table.
-      (print "Populate: " (list pml4 pdp pd pt (number->string attributes 16)))
+      (print "Populate: " (list pml4 pdp pd pt (number->string page-attributes 16)))
       (let ((&pml4e (fx+ (get-pml4t ptrec)
                          (fx* pml4 8))))
         ;; Add a PML4E
@@ -295,7 +309,7 @@
                       ;; Add a PTE
                       (when (not (entry-present? (get-mem-u32 &pte)))
                         (print "Adding a PTE")
-                        (put-mem-u64 &pte (bitwise-ior paddr attributes))))))))))))))
+                        (put-mem-u64 &pte (bitwise-ior paddr page-attributes))))))))))))))
 
 ;; Look up a virtual address in a page table, checking that usermode
 ;; has permissions along the way. Returns the physical address and the
@@ -304,6 +318,7 @@
   (define test (fxior (expt 2 page-P)
                       (expt 2 page-U/S)
                       (if write? (expt 2 page-R/W) 0)))
+  (assert (page-table-valid? ptrec))
   (let ((pml4 (vaddr-pml4 vaddr))
         (rest (fxand vaddr (- (expt 2 VIRTUAL-SIGN) 1))))
     (let ((pdp (vaddr-pdp rest)) (pd (vaddr-pd rest)) (pt (vaddr-pt rest)))
@@ -335,11 +350,83 @@
                                         (values (fx+ (pte-address e) offset)
                                                 (fx- (expt 2 VIRTUAL-PT) offset))))))))))))))))
 
+;; Free all user-accessible pages in the page table and the page table
+;; itself.
+(define (page-table-free! ptrec)
+  (define (free addr)
+    (print "Freeing " (fmt-addr addr))
+    (dma-free addr))
+
+  (define (table-for-each proc table-base)
+    ;; Run proc on each of the present user-accessible entries in a
+    ;; descriptor table, which are marked to be freed.
+    (define test (fxior (expt 2 page-P)
+                        (expt 2 page-U/S)
+                        (expt 2 page-TBF)))
+    (do ((i 0 (fx+ i 8)))
+        ((fx=? i 4096))
+      (let ((e (get-mem-s61 (fx+ table-base i))))
+        (when (fx=? test (fxand e test))
+          (proc e (fxarithmetic-shift-right i 3)))))
+    (free table-base))
+
+  (define (free-pml4e e base)
+    (print " PML4E table base #x" (fmt-addr base) " entry at #x"
+           (fmt-addr (pml4e-address e)) #\tab (pml4e-flags e))
+    (table-for-each
+     (lambda (pdpe i)
+       (free-pdpe pdpe (fxior base (fxarithmetic-shift-left i VIRTUAL-PDP))))
+     (pml4e-address e)))
+
+  (define (free-pdpe e base)
+    (cond ((pdpe-1G? e)
+           (print "  PDPE 1G page #x" (fmt-addr base) " => #x"
+                  (fmt-addr (pdpe-1G-address e)))
+           (free (pdpe-1G-address e)))
+          (else
+           (print "  PDPE table base #x" (fmt-addr base)
+                  " entry at #x" (fmt-addr (pdpe-address e))
+                  #\tab (pdpe-flags e))
+           (table-for-each
+            (lambda (pde i)
+              (free-pde pde (fxior base (fxarithmetic-shift-left i VIRTUAL-PD))))
+            (pdpe-address e))
+           (print))))
+
+  (define (free-pde e base)
+    (cond ((pde-2M? e)
+           (print "   PDE 2M page #x" (fmt-addr base) " => #x"
+                  (fmt-addr (pde-2M-address e)) #\tab (pde-2M-flags e))
+           (free (pde-2M-address e)))
+          (else
+           (print "   PDE 4K table base #x" (fmt-addr base) " entry at #x"
+                  (fmt-addr (pde-4K-address e)) #\tab (pde-4K-flags e))
+           (table-for-each
+            (lambda (pte i)
+              (free-pte pte (fxior base (fxarithmetic-shift-left i VIRTUAL-PT))))
+            (pde-4K-address e))
+           (print))))
+
+  (define (fmt-addr x)
+    (and x (number->string x 16)))
+
+  (define (free-pte e base)
+    (print "    PTE page #x" (fmt-addr base) " => #x"
+           (fmt-addr (pte-address e)) #\tab (pte-flags e))
+    (free (pte-address e)))
+
+  (assert (page-table-valid? ptrec))
+  (page-table-valid?-set! ptrec #f)
+  (table-for-each
+   (lambda (pml4e i)
+     (free-pml4e pml4e (fxarithmetic-shift-left i VIRTUAL-PML4)))
+   (get-pml4t ptrec)))
+
 (define ($make-ustate ptrec entry rsp)
   (let ((&ustate (dma-allocate USTATE-SIZE USTATE-ALIGN))
         (cs pc-segments:code-PL3)
         (ss pc-segments:data-PL3)
-        (rflags (RFLAGS AC IF))
+        (rflags (RFLAGS IF))
         (rax 0)
         (rbx 0)
         (rcx 0)
@@ -358,6 +445,7 @@
     (put-mem-s61 (fx+ &ustate USTATE:CR3) (page-table-&pt ptrec))
 
     ;; Initialize the FXSAVE area
+    (put-mem-u16 (fx+ &ustate (fx+ USTATE:FXSAVE #x00)) #x037F)
     (put-mem-u32 (fx+ &ustate (fx+ USTATE:FXSAVE #x18))
                  (MXCSR PM UM OM ZM DM IM))
 
@@ -384,4 +472,9 @@
     (put-mem-s61 (fx+ &ustate USTATE:R15) r15)
 
     ;; FIXME: wrap in a suitable record type
-    &ustate)))
+    &ustate))
+
+(define ($free-ustate ustate)
+  (dma-free ustate))
+
+)
