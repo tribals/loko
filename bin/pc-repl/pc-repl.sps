@@ -91,6 +91,9 @@
   (loko drivers net rtl8169)
   (loko drivers net virtio)
 
+  (loko kernel osabi-linux)
+  (srfi :98)
+
   (text-mode console)
   (text-mode console events)
   (text-mode console model))
@@ -699,23 +702,48 @@
 
            ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'Enter)
                  (not (keyboard-event-has-modifiers? ev)))
-            (unless (equal? line "")
-              (set! prev line)
-              (call/cc
-                (lambda (k)
-                  (guard (exn ((lexical-violation? exn)
-                               (set! text-cursor-color LightRed)
-                               (k #t)))
-                    (let* ((line-p (open-string-input-port line))
-                           (datum (read line-p)))
-                      (set! line (if (port-eof? line-p) "" (get-string-all line-p)))
-                      (set! cur 0)
-                      (println)
-                      (clreol)
-                      (eval-expr datum env)
-                      (unless (eqv? (wherex) 0)
-                        (println))
-                      (set! prompty (wherey))))))))
+            (cond
+              ((equal? line ""))
+
+              ((char=? (string-ref line 0) #\@)
+               ;; Program invocation
+               (set! prev line)
+               (let ((cmdline (substring line 1 (string-length line))))
+                 (set! line "")
+                 (set! cur 0)
+                 (println)
+                 (clreol)
+                 (guard (exn
+                         ((serious-condition? exn)
+                          (log/error "Command failed: " exn)))
+
+                   (spawn-linux-process cmdline
+                                        (list (string->utf8 cmdline)
+                                              (string->utf8 "arg0")
+                                              (string->utf8 "arg1")
+                                              (string->utf8 "arg2"))
+                                        (list (string->utf8 "USER=x")
+                                              (string->utf8 "PATH=/")
+                                              (string->utf8 "HOME=/home/user"))))))
+
+              (else
+               ;; Scheme expression
+               (set! prev line)
+               (call/cc
+                 (lambda (k)
+                   (guard (exn ((lexical-violation? exn)
+                                (set! text-cursor-color LightRed)
+                                (k #t)))
+                     (let* ((line-p (open-string-input-port line))
+                            (datum (read line-p)))
+                       (set! line (if (port-eof? line-p) "" (get-string-all line-p)))
+                       (set! cur 0)
+                       (println)
+                       (clreol)
+                       (eval-expr datum env)
+                       (unless (eqv? (wherex) 0)
+                         (println))
+                       (set! prompty (wherey)))))))))
 
            ((and (key-press-event? ev) (keyboard-event-char ev)) =>
             (lambda (char)
@@ -752,11 +780,15 @@
                    ((eqv? severity INFO) (text-color LightGreen))
                    ((eqv? severity ERROR) (text-color LightRed))
                    ((eqv? severity WARNING) (text-color Yellow))
+                   ((eqv? severity CRITICAL) (text-color LightMagenta))
                    (else (text-color Default)))
              (print (severity->symbol severity))
              (text-color Default)
              (print "] ")
              (println message)
+             (cond ((assq 'EXCEPTION e) =>
+                    (lambda (exn)
+                      (print-condition (cdr exn)))))
 
              (set! prompty (wherey))))
          (redraw-prompt)]))))
