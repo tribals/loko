@@ -24,7 +24,8 @@
 (import
   (rnrs)
   (rnrs eval)
-  (only (loko) parameterize make-parameter pretty-print include library-directories)
+  (only (loko) parameterize make-parameter pretty-print include library-directories
+        port-buffer-mode-set!)
   (only (loko system r7rs) current-output-port* current-input-port* current-error-port*)
   (loko match)
   (loko queues)
@@ -519,25 +520,32 @@
          (println "A non-condition object was raised:")
          (print/write exn))))
 
-(define (make-console-output-port color)
+(define (make-console-output-port color bufmode)
   (define id "console")
   (define (write! str start count)
+    ;; XXX: This makes a mess of the prompt if it runs in a fiber. The
+    ;; TUI fiber should really receive this as messages. But it would
+    ;; be excellent to parse ANSI codes here as well.
     (text-color color)
     (do ((count count (fx- count 1))
          (i 0 (fx+ i 1)))
         ((eqv? count 0))
       (let ((c (string-ref str i)))
         (cond ((eqv? c #\newline)
-               (println)
-               #;(update-screen)
-               )
+               (println))
               (else
                (print (string c))))))
+    (update-screen)
     count)
   (define get-position #f)
   (define set-position! #f)
   (define close #f)
-  (make-custom-textual-output-port id write! get-position set-position! close))
+  (let ((p (make-custom-textual-output-port id write! get-position set-position! close)))
+    (port-buffer-mode-set! p bufmode)
+    p))
+
+(current-output-port* (make-console-output-port Default (buffer-mode line)))
+(current-error-port* (make-console-output-port LightRed (buffer-mode none)))
 
 (define (eval-expr datum env)
   (call/cc
@@ -551,8 +559,6 @@
             (print-condition exn))
           (k #t))
         (lambda ()
-          (current-output-port* (make-console-output-port Default))
-          (current-error-port* (make-console-output-port LightRed))
           (call-with-values
             ;; TODO: should redirect input to console and use parameters
             (lambda ()
