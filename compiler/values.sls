@@ -1,6 +1,6 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; Loko Scheme
-;; Copyright © 2019, 2020 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2020, 2021 Göran Weinholt <goran@weinholt.se>
 #!r6rs
 
 ;; Multiple values handling
@@ -56,7 +56,8 @@
     cpuid
     force
     $values
-    rdrand rdseed))
+    rdrand rdseed
+    page-table-lookup))
 
 (define (single-valued? x)
   (cond ((const? x) #t)
