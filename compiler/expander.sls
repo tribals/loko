@@ -1232,7 +1232,6 @@
     (page-table-lookup        $host)
     (page-table-free!         $host)
     (new-usermode-process     $host)
-    (binfmt-elf-load          $host)
     (wait-process-operation   $host)
     (process-resume           $host)
     (process-exit             $host)

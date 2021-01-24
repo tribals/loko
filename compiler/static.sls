@@ -161,7 +161,6 @@
                                "loko/arch/amd64/pc-start")
                              '())
                        "loko/arch/amd64/pc-usermode"
-                       "loko/runtime/binfmt-elf"
                        "loko/arch/amd64/pc-ap-boot"
                        "loko/arch/amd64/pc-init")
                      '())

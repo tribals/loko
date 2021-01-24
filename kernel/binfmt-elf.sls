@@ -19,7 +19,7 @@
 
 ;;; ELF binary format loader
 
-(library (loko runtime binfmt-elf)
+(library (loko kernel binfmt-elf)
   (export
     binfmt-elf-load)
   (import
