@@ -116,30 +116,34 @@
     (port-buffer-mode-set! p (buffer-mode none))
     p))
 
-(define (linux-write pt ustate fd vaddr size)
+(define (linux-write pt ustate fdesc vaddr size)
   (let ((size (fxmin #x7ffff000 size)))
     (cond
+      ((not fdesc)
+       (- EBADF))
       ((fx<? size 0)
        (- EINVAL))
+      ((eqv? size 0)
+       0)
       (else
        (let ((umem (open-user-memory-input-port pt)))
          (set-port-position! umem vaddr)
-         (let lp ((written 0))
-           (cond ((fx=? size written)
-                  (flush-output-port (current-output-port))
-                  written)
-                 (else
-                  (let ((b (get-u8 umem)))
-                    (cond ((eof-object? b)
-                           (- EFAULT))
-                          (else
-                           (display (integer->char b))
-                           (lp (fx+ written 1)))))))))))))
+         (match (get-message fdesc)
+           [(resp-ch bv start count)
+            (let ((n (get-bytevector-n! umem bv start (fxmin count size))))
+              (cond ((eof-object? n)
+                     (put-message resp-ch -1)
+                     (- EFAULT))
+                    (else
+                     (put-message resp-ch n)
+                     n)))]))))))
 
-(define (linux-writev pt ustate fd *iov iovcnt)
+(define (linux-writev pt ustate fdesc *iov iovcnt)
   (let ((umem (open-user-memory-input-port pt)))
     (set-port-position! umem *iov)
     (cond
+      ((not fdesc)
+       (- EBADF))
       ((fx<? iovcnt 0)
        (- EINVAL))
       (else
@@ -155,7 +159,7 @@
                       written)
                   (let ((iov_base (bytevector-u64-native-ref bv 0))
                         (iov_len (bytevector-u64-native-ref bv 8)))
-                    (let ((n (linux-write pt ustate fd iov_base iov_len)))
+                    (let ((n (linux-write pt ustate fdesc iov_base iov_len)))
                       (if (fx<? n 0)
                           (if (eqv? written 0)
                               n
@@ -187,7 +191,26 @@
                (else (- EFAULT))))
         (else (- ENOSYS))))
 
-(define (handle-linux-process pid pt ustate)
+(define (wrap-output-port output-port ch)
+  (spawn-fiber (lambda ()
+                 (define (read! bv start count)
+                   (let ((resp-ch (make-channel)))
+                     (put-message ch (list resp-ch bv start count))
+                     (let ((n (get-message resp-ch)))
+                       (if (eq? n 'fail)
+                           (read! bv start count)
+                           n))))
+                 (let* ((pb (make-custom-binary-input-port "fd" read! #f #f #f))
+                        (p (transcoded-port pb (native-transcoder))))
+                   ;; FIXME: No quite efficient, is it, and it doesn't
+                   ;; work as an implementation of pipes. But this is
+                   ;; used to get transcoding of UTF-8 when printing
+                   ;; to the console.
+                   (let lp ()
+                     (put-char output-port (get-char p))
+                     (lp))))))
+
+(define (handle-linux-process pid pt ustate fds)
   (define (loop)
     (match (perform-operation (wait-process-operation pid))
       ('syscall
@@ -205,13 +228,15 @@
          (cond
            ((eqv? rax __NR_write)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
-                         (linux-write pt ustate rdi rsi rdx))
+                         (linux-write pt ustate (hashtable-ref fds rdi #f)
+                                      rsi rdx))
             (process-resume pid)
             (loop))
 
            ((eqv? rax __NR_writev)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
-                         (linux-writev pt ustate rdi rsi rdx))
+                         (linux-writev pt ustate (hashtable-ref fds rdi #f)
+                                       rsi rdx))
             (process-resume pid)
             (loop))
 
@@ -261,6 +286,7 @@
     ($free-ustate ustate)))
 
 (define (spawn-linux-process path command-line environment)
+  (define fds (make-eqv-hashtable))
   (define auxv
     `((,AT_PAGESZ . 4096)
       (,AT_PLATFORM . ,(string->utf8 "x86_64"))
@@ -270,9 +296,17 @@
       (,AT_EUID . 0)
       (,AT_GID . 0)
       (,AT_EGID . 0)))
+  (let ((stdin (make-channel))
+        (stdout (make-channel))
+        (stderr (make-channel)))
+    ;; TODO: Handle stdin
+    (hashtable-set! fds 1 stdout)
+    (hashtable-set! fds 2 stderr)
+    (wrap-output-port (current-output-port) stdout)
+    (wrap-output-port (current-error-port) stderr))
   (let-values ([(pt ustate) (binfmt-elf-load path command-line environment auxv)])
     (define pid (new-usermode-process ustate))
     (spawn-fiber
      (lambda ()
-       (handle-linux-process pid pt ustate)))
+       (handle-linux-process pid pt ustate fds)))
     pid)))
