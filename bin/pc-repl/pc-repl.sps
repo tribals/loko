@@ -633,6 +633,7 @@
   (define prompty (wherey))
   (define outputx 0)
   (define outputy (wherey))
+  (define visible-severity INFO)
 
   (define (redraw-prompt)
     (gotoxy 0 prompty)
@@ -780,6 +781,16 @@
                         (eval-expr datum (interaction-environment))
                         (update-screen+time))))))))))
 
+         ((and (key-press-event? ev) (eq? (keyboard-event-char ev) #\+)
+               (enum-set=? (keyboard-event-mods ev) (modifier-set ctrl)))
+          (unless (eqv? visible-severity DEBUG)
+            (set! visible-severity (fx+ visible-severity 1))))
+
+         ((and (key-press-event? ev) (eqv? (keyboard-event-char ev) #\-)
+               (enum-set=? (keyboard-event-mods ev) (modifier-set ctrl)))
+          (unless (eqv? visible-severity EMERGENCY)
+            (set! visible-severity (fx- visible-severity 1))))
+
          ((and (key-press-event? ev) (keyboard-event-char ev)) =>
           (lambda (char)
             (set! line (string-append (substring line 0 cur)
@@ -796,7 +807,7 @@
              (message (cdr (assq 'MESSAGE e)))
              (subsystem (cond ((assq 'SUBSYSTEM e) => cdr)
                               (else #f))))
-         (unless (fx>=? severity DEBUG)
+         (when (fx<=? severity visible-severity)
            (gotoxy 0 prompty)
            (clreol)
            (gotoxy outputx outputy)
