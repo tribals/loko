@@ -1,7 +1,7 @@
 #!/usr/bin/env scheme-script
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme PC bare-metal graphical REPL
-;; Copyright © 2019-2020 Göran Weinholt
+;; Copyright © 2019-2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -24,6 +24,7 @@
 (import
   (rnrs)
   (rnrs eval)
+  (rnrs mutable-strings)
   (only (loko) parameterize make-parameter pretty-print include library-directories
         port-buffer-mode-set!)
   (only (loko system r7rs) current-output-port* current-input-port* current-error-port*)
@@ -523,27 +524,19 @@
          (println "A non-condition object was raised:")
          (print/write exn))))
 
+(define tui-output-ch (make-channel))
+
 (define (make-console-output-port color bufmode)
   (define id "console")
   (define (write! str start count)
-    ;; XXX: This makes a mess of the prompt if it runs in a fiber. The
-    ;; TUI fiber should really receive this as messages. But it would
-    ;; be excellent to parse ANSI codes here as well.
-    (text-color color)
-    (do ((count count (fx- count 1))
-         (i 0 (fx+ i 1)))
-        ((eqv? count 0))
-      (let ((c (string-ref str i)))
-        (cond ((eqv? c #\newline)
-               (println))
-              (else
-               (print (string c))))))
-    (update-screen)
+    ;; TODO: Parse ANSI codes
+    (put-message tui-output-ch (list color (substring str start (+ start (min 200 count)))))
     count)
-  (define get-position #f)
-  (define set-position! #f)
-  (define close #f)
-  (let ((p (make-custom-textual-output-port id write! get-position set-position! close)))
+  (letrec ((close
+            (lambda ()
+              ;; TODO: Maybe it's better to allow this and then repair it
+              (error 'close-port "Closing the console ports is not permitted" p)))
+           (p (make-custom-textual-output-port id write! #f #f close)))
     (port-buffer-mode-set! p bufmode)
     p))
 
@@ -555,34 +548,79 @@
     (lambda (k)
       (with-exception-handler
         (lambda (exn)
-          ;; TODO: what about warnings?
-          ;; TODO: flush output ports?
-          (let ((p (current-error-port)))
-            (text-color Default)
-            (print-condition exn))
-          (k #t))
+          (send-log WARNING
+                    (call-with-string-output-port
+                      (lambda (p)
+                        (display "Exception from the expression " p)
+                        (write datum p)))
+                    'EXCEPTION exn)
+          (when (serious-condition? exn)
+            (k #t)))
         (lambda ()
           (call-with-values
-            ;; TODO: should redirect input to console and use parameters
             (lambda ()
-              (let-values ((v* (eval datum (env))))
+              (let-values ((v* (eval datum env)))
                 (flush-output-port (current-output-port))
                 (flush-output-port (current-error-port))
                 (apply values v*)))
             (case-lambda
               ((x)
-               (cond (($void? x)
-                      (text-color DarkGray)
-                      (write x))
-                     (else
-                      (pretty-print x))))
-              (()
-               (text-color DarkGray)
-               (println "No return values"))
+               (unless ($void? x)
+                 (pretty-print x)))
+              (() #f)
               (x*
                (for-each pretty-print x*))))
           (flush-output-port (current-output-port))
           (flush-output-port (current-error-port)))))))
+
+(define (spawn-program cmdline)
+  ;; XXX: This is a pretty cheap command line parser that's just meant
+  ;; to be used to launch some initial program which then does more
+  ;; advanced shell stuff.
+  (define (parse-cmdline cmdline)
+    (let ((p (open-string-input-port cmdline)))
+      (let f ()
+        (let-values ([(strp extract) (open-string-output-port)])
+          (let lp ((prev #f))
+            (let ((c (get-char p)))
+              (cond ((eof-object? c)
+                     (if prev
+                         (list (extract))
+                         '()))
+                    ((char-whitespace? c)
+                     (cond
+                       ((not prev)
+                        (lp prev))
+                       ((char-whitespace? prev)
+                        (lp c))
+                       (else
+                        (cons (extract) (f)))))
+                    ((eqv? c #\")
+                     (let lp* ()
+                       (let ((c (get-char p)))
+                         (cond ((eof-object? c)
+                                (error 'spawn-program "Unterminated quote" cmdline))
+                               ((eqv? c #\")
+                                (cons (extract) (f)))
+                               (else
+                                (put-char strp c)
+                                (lp*))))))
+                    (else
+                     (put-char strp c)
+                     (lp c)))))))))
+  (guard (exn
+          ((serious-condition? exn)
+           (send-log ERROR "Command start failed"
+                     'EXCEPTION exn)))
+    (let ((command-line (parse-cmdline cmdline)))
+      (when (null? command-line)
+        (error 'spawn-program "Empty command line" cmdline))
+      (spawn-linux-process (car command-line)
+                           (map string->utf8 command-line)
+                           (map (lambda (var)
+                                  (string->utf8
+                                   (string-append (car var) "=" (cdr var))))
+                                (get-environment-variables))))))
 
 (define env (make-parameter #f))
 
@@ -593,6 +631,8 @@
   (define cur 0)
   (define prev #f)
   (define prompty (wherey))
+  (define outputx 0)
+  (define outputy (wherey))
 
   (define (redraw-prompt)
     (gotoxy 0 prompty)
@@ -623,175 +663,198 @@
 
   (unless (interaction-environment)
     (interaction-environment (new-interaction-environment)))
-  (parameterize ((env (interaction-environment)))
-    (do ((stop #f)) (stop)
-      (match (perform-operation
-              (choice-operation
-               (wrap-operation (get-operation log-ch) (lambda (x) (cons 'log x)))
-               (wrap-operation (get-operation event-ch) (lambda (x) (cons 'event x)))))
-        ;; An input event
-        [('event . ev)
+  (do ((stop #f)) (stop)
+    (match (perform-operation
+            (choice-operation
+             (wrap-operation (get-operation log-ch) (lambda (x) (cons 'log x)))
+             (wrap-operation (get-operation event-ch) (lambda (x) (cons 'event x)))
+             (wrap-operation (get-operation tui-output-ch) (lambda (x) (cons 'output x)))))
+      ;; An input event
+      [('event . ev)
 
-         (set! text-cursor-color Gray)
+       (set! text-cursor-color Gray)
 
-         (when #f
-           ;; Debug event handling
-           (cond
-             ((key-press-event? ev)
-              (log/debug (list 'press (enum-set->list (keyboard-event-mods ev))
-                               (keyboard-event-char ev) (keyboard-event-key ev)
-                               (keyboard-event-location ev))))
-             ((unknown-event? ev)
-              (log/debug (list 'unknown (unknown-event-source ev)
-                               (if (integer? (unknown-event-data ev))
-                                   (number->string (unknown-event-data ev) 16)
-                                   (unknown-event-data ev)))))
-             (else
-              (log/debug ev))))
-
+       (when #f
+         ;; Debug event handling
          (cond
-           ((and (key-press-event? ev)
-                 (enum-set=? (keyboard-event-mods ev) (modifier-set ctrl))
-                 (eqv? (keyboard-event-key ev) #\l))
-            (clrscr))
+           ((key-press-event? ev)
+            (log/debug (list 'press (enum-set->list (keyboard-event-mods ev))
+                             (keyboard-event-char ev) (keyboard-event-key ev)
+                             (keyboard-event-location ev))))
+           ((unknown-event? ev)
+            (log/debug (list 'unknown (unknown-event-source ev)
+                             (if (integer? (unknown-event-data ev))
+                                 (number->string (unknown-event-data ev) 16)
+                                 (unknown-event-data ev)))))
+           (else
+            (log/debug ev))))
 
-           ((resize-event? ev)
-            #f)
+       (cond
+         ((and (key-press-event? ev)
+               (enum-set=? (keyboard-event-mods ev) (modifier-set ctrl))
+               (eqv? (keyboard-event-key ev) #\l))
+          (clrscr))
 
-           ((and (key-press-event? ev)
-                 (or (and
-                       (enum-set=? (keyboard-event-mods ev) (modifier-set ctrl))
-                       (eqv? (keyboard-event-key ev) #\a))
-                     (eq? (keyboard-event-key ev) 'Home)))
-            (set! cur 0))
+         ((resize-event? ev)
+          #f)
 
-           ((and (key-press-event? ev)
-                 (or (and
-                       (enum-set=? (keyboard-event-mods ev) (modifier-set ctrl))
-                       (eqv? (keyboard-event-key ev) #\e))
-                     (eq? (keyboard-event-key ev) 'End)))
-            (set! cur (string-length line)))
+         ((and (key-press-event? ev)
+               (or (and
+                     (enum-set=? (keyboard-event-mods ev) (modifier-set ctrl))
+                     (eqv? (keyboard-event-key ev) #\a))
+                   (eq? (keyboard-event-key ev) 'Home)))
+          (set! cur 0))
 
-           ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'Backspace)
-                 (enum-set=? (enum-set-difference (keyboard-event-mods ev)
-                                                  (modifier-set shift))
-                             (modifier-set)))
-            (unless (eqv? cur 0)
-              (set! line (string-append (substring line 0 (fx- cur 1))
-                                        (substring line cur (string-length line))))
-              (set! cur (fx- cur 1))))
+         ((and (key-press-event? ev)
+               (or (and
+                     (enum-set=? (keyboard-event-mods ev) (modifier-set ctrl))
+                     (eqv? (keyboard-event-key ev) #\e))
+                   (eq? (keyboard-event-key ev) 'End)))
+          (set! cur (string-length line)))
 
-           ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'ArrowLeft)
-                 (not (keyboard-event-has-modifiers? ev)))
-            (unless (eqv? cur 0)
-              (set! cur (fx- cur 1))))
+         ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'Backspace)
+               (enum-set=? (enum-set-difference (keyboard-event-mods ev)
+                                                (modifier-set shift))
+                           (modifier-set)))
+          (unless (eqv? cur 0)
+            (set! line (string-append (substring line 0 (fx- cur 1))
+                                      (substring line cur (string-length line))))
+            (set! cur (fx- cur 1))))
 
-           ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'ArrowRight)
-                 (not (keyboard-event-has-modifiers? ev)))
-            (unless (eqv? cur (string-length line))
-              (set! cur (fx+ cur 1))))
+         ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'ArrowLeft)
+               (not (keyboard-event-has-modifiers? ev)))
+          (unless (eqv? cur 0)
+            (set! cur (fx- cur 1))))
 
-           ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'ArrowUp)
-                 (not (keyboard-event-has-modifiers? ev)))
-            (set! line prev)
-            (set! cur (string-length line)))
+         ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'ArrowRight)
+               (not (keyboard-event-has-modifiers? ev)))
+          (unless (eqv? cur (string-length line))
+            (set! cur (fx+ cur 1))))
 
-           ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'Tab)
-                 (not (keyboard-event-has-modifiers? ev)))
-            #f)
+         ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'ArrowUp)
+               (not (keyboard-event-has-modifiers? ev)))
+          (set! line prev)
+          (set! cur (string-length line)))
 
-           ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'Enter)
-                 (not (keyboard-event-has-modifiers? ev)))
-            (cond
-              ((equal? line ""))
+         ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'Tab)
+               (not (keyboard-event-has-modifiers? ev)))
+          #f)
 
-              ((char=? (string-ref line 0) #\@)
-               ;; Program invocation
-               (set! prev line)
-               (let ((cmdline (substring line 1 (string-length line))))
-                 (set! line "")
-                 (set! cur 0)
-                 (println)
-                 (clreol)
-                 (guard (exn
-                         ((serious-condition? exn)
-                          (log/error "Command failed: " exn)))
+         ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'Enter)
+               (not (keyboard-event-has-modifiers? ev)))
+          (cond
+            ((equal? line ""))
 
-                   (spawn-linux-process cmdline
-                                        (list (string->utf8 cmdline)
-                                              (string->utf8 "arg0")
-                                              (string->utf8 "arg1")
-                                              (string->utf8 "arg2"))
-                                        (list (string->utf8 "USER=x")
-                                              (string->utf8 "PATH=/")
-                                              (string->utf8 "HOME=/home/user"))))))
+            ((char=? (string-ref line 0) #\@)
+             ;; Program invocation
+             (set! prev line)
+             (let ((cmdline (substring line 1 (string-length line))))
+               (set! line "")
+               (set! cur 0)
+               (println)
+               (clreol)
+               (set! prompty (wherey))
+               (set! outputx 0)
+               (set! outputy (wherey))
+               (spawn-program cmdline)))
 
-              (else
-               ;; Scheme expression
-               (set! prev line)
-               (call/cc
-                 (lambda (k)
-                   (guard (exn ((lexical-violation? exn)
-                                (set! text-cursor-color LightRed)
-                                (k #t)))
-                     (let* ((line-p (open-string-input-port line))
-                            (datum (read line-p)))
-                       (set! line (if (port-eof? line-p) "" (get-string-all line-p)))
-                       (set! cur 0)
-                       (println)
-                       (clreol)
-                       (eval-expr datum env)
-                       (unless (eqv? (wherex) 0)
-                         (println))
-                       (set! prompty (wherey)))))))))
+            (else
+             ;; Scheme expression
+             (set! prev line)
+             (call/cc
+               (lambda (k)
+                 (guard (exn ((lexical-violation? exn)
+                              (set! text-cursor-color LightRed)
+                              (k #t)))
+                   (let* ((line-p (open-string-input-port line))
+                          (datum (read line-p)))
+                     (set! line (if (port-eof? line-p) "" (get-string-all line-p)))
+                     (set! cur 0)
+                     (println)
+                     (clreol)
+                     (set! prompty (wherey))
+                     (set! outputx 0)
+                     (set! outputy (wherey))
+                     (spawn-fiber
+                      (lambda ()
+                        (eval-expr datum (interaction-environment))
+                        (update-screen+time))))))))))
 
-           ((and (key-press-event? ev) (keyboard-event-char ev)) =>
-            (lambda (char)
-              (set! line (string-append (substring line 0 cur)
-                                        (string char)
-                                        (substring line cur (string-length line))))
-              (set! cur (fx+ cur 1)))))
+         ((and (key-press-event? ev) (keyboard-event-char ev)) =>
+          (lambda (char)
+            (set! line (string-append (substring line 0 cur)
+                                      (string char)
+                                      (substring line cur (string-length line))))
+            (set! cur (fx+ cur 1)))))
 
-         ;; Update the screen immediately after handling user input
-         (redraw-prompt)
-         (update-screen+time)]
+       ;; Update the screen immediately after handling user input
+       (redraw-prompt)
+       (update-screen+time)]
 
-        [('log . e)
-         (let ((severity (cdr (assq 'SEVERITY e)))
-               (message (cdr (assq 'MESSAGE e)))
-               (subsystem (cond ((assq 'SUBSYSTEM e) => cdr)
-                                (else #f))))
-           (unless (fx>=? severity DEBUG)
-             (gotoxy 0 prompty)
-             (clreol)
+      [('log . e)
+       (let ((severity (cdr (assq 'SEVERITY e)))
+             (message (cdr (assq 'MESSAGE e)))
+             (subsystem (cond ((assq 'SUBSYSTEM e) => cdr)
+                              (else #f))))
+         (unless (fx>=? severity DEBUG)
+           (gotoxy 0 prompty)
+           (clreol)
+           (gotoxy outputx outputy)
 
-             (cond ((assq 'JIFFY e) =>
-                    (lambda (x)
-                      (text-color Gray)
-                      (print (cdr x))
-                      (print " "))))
-             (when subsystem
-               (text-color DarkGray)
-               (print subsystem)
-               (print " "))
-             (text-color Default)
-             (print "[")
-             (cond ((eqv? severity DEBUG) (text-color White))
-                   ((eqv? severity INFO) (text-color LightGreen))
-                   ((eqv? severity ERROR) (text-color LightRed))
-                   ((eqv? severity WARNING) (text-color Yellow))
-                   ((eqv? severity CRITICAL) (text-color LightMagenta))
-                   (else (text-color Default)))
-             (print (severity->symbol severity))
-             (text-color Default)
-             (print "] ")
-             (println message)
-             (cond ((assq 'EXCEPTION e) =>
-                    (lambda (exn)
-                      (print-condition (cdr exn)))))
+           (cond ((assq 'JIFFY e) =>
+                  (lambda (x)
+                    (text-color Gray)
+                    (print (cdr x))
+                    (print " "))))
+           (when subsystem
+             (text-color DarkGray)
+             (print subsystem)
+             (print " "))
+           (text-color Default)
+           (print "[")
+           (cond ((eqv? severity DEBUG) (text-color White))
+                 ((eqv? severity INFO) (text-color LightGreen))
+                 ((eqv? severity ERROR) (text-color LightRed))
+                 ((eqv? severity WARNING) (text-color Yellow))
+                 ((eqv? severity CRITICAL) (text-color LightMagenta))
+                 (else (text-color Default)))
+           (print (severity->symbol severity))
+           (text-color Default)
+           (print "] ")
+           (println message)
+           (cond ((assq 'EXCEPTION e) =>
+                  (lambda (exn)
+                    (print-condition (cdr exn)))))
+           (set! outputx (wherex))
+           (set! outputy (wherey))
+           (unless (eqv? 0 outputx)
+             (println))
 
-             (set! prompty (wherey))))
-         (redraw-prompt)]))))
+           (set! prompty (wherey))))
+       (redraw-prompt)]
+
+      [('output color str)
+       (gotoxy 0 prompty)
+       (clreol)
+       (gotoxy outputx outputy)
+       (text-color color)
+       (do ((buf (make-string 1))
+            (i 0 (fx+ i 1)))
+           ((fx=? i (string-length str)))
+         (let ((c (string-ref str i)))
+           (cond ((eqv? c #\newline)
+                  (println))
+                 (else
+                  ;; XXX: The text-mode API is a bit unfortunate for
+                  ;; this particular use case.
+                  (string-set! buf 0 c)
+                  (print buf)))))
+       (set! outputx (wherex))
+       (set! outputy (wherey))
+       (unless (eqv? 0 outputx)
+         (println))
+       (set! prompty (wherey))
+       (redraw-prompt)])))
 
 (define (print-lines string)
   (let ((p (open-string-input-port string)))

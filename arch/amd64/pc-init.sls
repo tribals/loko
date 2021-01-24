@@ -838,7 +838,7 @@
         ((resume-process)
          (let ((pid (vector-ref msg 2)))
            (let ((target (hashtable-ref *pids* pid #f)))
-             (when #t DEBUG
+             (when DEBUG
                (write (list 'resume pid target))
                (newline))
              (cond
@@ -855,7 +855,7 @@
            (let ((target (if (not pid)
                              pcb
                              (hashtable-ref *pids* pid #f))))
-             (when #t DEBUG
+             (when DEBUG
                (write (list 'exit pid target status))
                (newline))
              (cond
