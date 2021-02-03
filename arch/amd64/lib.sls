@@ -427,7 +427,7 @@
     (%utf8z "\x1b;[0;1;31mLoko Scheme panic: \x1b;[33m")
     (%label panic-msg0-end)
     (%label panic-msg1)
-    (%utf8z "\r\n")
+    (%utf8z "\x1b;[0m\r\n")
     (%label panic-msg1-end)))
 
 (define (data-end)
