@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2020 Göran Weinholt
+;; Copyright © 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -245,9 +245,6 @@ All the bugs are mine. -- weinholt
     (define (pp-DO expr col extra)
       (pp-general expr col extra #f pp-expr-list pp-expr-list pp-expr))
 
-    (define (pp-LIBRARY expr col extra)
-      (pp-general expr col extra #f pp-expr #f #f))
-
 ;;; define formatting style (change these to suit your style)
 
     (define indent-general 2)
@@ -258,7 +255,7 @@ All the bugs are mine. -- weinholt
 
     (define (style head)
       (case head
-        ((lambda let* letrec letrec* define when unless fix guard) pp-LAMBDA)
+        ((lambda let* letrec letrec* define when unless fix guard library define-library) pp-LAMBDA)
         ((if)                        pp-IF)
         ((set!)                      pp-SET!)
         ((cond)                      pp-COND)
@@ -267,7 +264,6 @@ All the bugs are mine. -- weinholt
         ((let)                       pp-LET)
         ((begin)                     pp-BEGIN)
         ((do)                        pp-DO)
-        ((library)                   pp-LIBRARY)
         (else                        #f)))
 
     (pr obj col 0 pp-expr))
