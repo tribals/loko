@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -1982,6 +1982,17 @@
          (emit `(mov ,info ,(cg (cadr operand*) 'value env #f)))
          (emit `(mov (mem64+ ,proc ,(fx- 8 (tag 'procedure))) ,info))
          (cg-void ctxt)))
+      (($procedure-ref)
+       (let* ((proc (reg)) (info (reg)) (idx (reg)) (ret (reg)))
+         (emit `(mov ,proc ,(cg (car operand*) 'value env #f)))
+         (emit `(mov ,idx ,(cg (cadr operand*) 'value env #f)))
+         (cg-check-fixnum? idx (cadr operand*))
+         (emit `(mov ,info (mem64+ ,proc ,(fx- 8 (tag 'procedure)))))
+         (with-restart-handler (index proceed)
+           (emit `(cmp ,idx (mem64+ ,info ,(fx- 16 (tag 'box))))
+                 `(jb ,proceed)))
+         (emit `(mov ,ret (mem64+ ,proc ,idx ,(fx- 16 (tag 'procedure)))))
+         ret))
 
       ;; for call/cc
       (($copy-stack)
@@ -2072,13 +2083,6 @@
          (emit `(lea ,tmp (mem+ rsp LOCALS))
                `(sal ,tmp ,(shift 'fixnum)))
          tmp))
-      (($get-mem-object)              ;very unsafe
-       ;; Also for stack traces.
-       (let ((ret (reg)))
-         (emit `(mov rdx ,(cg (car operand*) 'value env #f))
-               `(sar rdx ,(shift 'fixnum))
-               `(mov ,ret (mem64+ rdx)))
-         ret))
 
       ;; ((apply) (cg-apply operand* ctxt env tail?))
 

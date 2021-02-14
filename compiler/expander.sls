@@ -1276,6 +1276,8 @@
     ($box-header-value        $p)
     ($procedure-info          $p)
     ($procedure-info-set!     $p)
+    ($procedure-length        $p)
+    ($procedure-ref           $p)
     ($processor-data-set!     $p)
     ($processor-data-ref      $p)
     ($copy-stack              $p)
@@ -1292,7 +1294,6 @@
     ($linker-address          $p)     ;link-time access to linker symbols
     ($heap-remaining          $p)     ;for the time-it procedure
     ($stack-pointer           $p)     ;for stack traces
-    ($get-mem-object          $p)     ;also for stack traces
     ($object->fixnum          $p)
     ;; ($current-closure         $p)
     ($syscall/carry!          $p)     ;FIXME: should use multiple values instead

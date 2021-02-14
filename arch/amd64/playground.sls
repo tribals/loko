@@ -34,13 +34,12 @@
     (loko system time)
     (loko system unsafe)
     (only (loko system $x86) rdtsc cpuid)
-    (only (loko system $primitives) $box-ref
-          $procedure-info $processor-data-ref
+    (only (loko system $primitives) $box? $box-ref $box-type
+          $object->fixnum
+          $procedure-info $procedure-length $procedure-ref
+          $processor-data-ref
           $heap-remaining
-          $valgrind
-          ;; Stack traces
-          $stack-pointer
-          $get-mem-object)
+          $valgrind)
     (loko match)
     (loko arch amd64 disassembler)
     (only (loko runtime context)
@@ -363,14 +362,23 @@
     (else
      (print "The procedure " proc " is interpreted\n"))))
 
-(define (stack-trace p)
+(define (stack-trace k p)
   ;; This code is currently specific to amd64. This code will work
   ;; *very* unreliably if interpreted by a tree code interpreter.
+  (define who 'stack-trace)
   (define (print . x) (for-each (lambda (x) (display x p)) x) (newline p))
-  (define (stack-top)
-    (fx* (vector-ref ($processor-data-ref CPU-VECTOR:PROCESS-VECTOR)
-                     PROCESS-VECTOR:STACK-TOP)
-         8))
+  (define (continuation-stack k)
+    ;; Continuations are returned from call/cc as closures where one
+    ;; of the free variables is a boxed stack.
+    (if (not (procedure? k))
+        (error who "Not a continuation" k)
+        (let lp ((i 0))
+          (if (fx=? i ($procedure-length k))
+              (error who "Not a continuation" k)
+              (let ((v ($procedure-ref k i)))
+                (if (and ($box? v) (eq? ($box-type v) 'stack))
+                    v
+                    (lp (fx+ i 1))))))))
   (define (get-mem-uint addr size)
     ;; XXX: this clearly shows that the encoding is too complex for
     ;; an assembler decoder. Always using two bytes for the size
@@ -399,54 +407,52 @@
                              mask)
                 (fx+ addr 5))
             mask))))
-    (let ((top (stack-top))
-          (rsp ($stack-pointer)))
-      (print "Stack trace from #x" (number->string rsp 16) " to #x" (number->string top 16)
-             " (" (- top rsp) " bytes)")
-      (let lp ((frame 0) (rsp rsp))
-        (cond ((fx=? rsp top)
-               (print "End of stack trace"))
-              ((fx>? rsp top)
-               (print "End of stack trace due to OVERRUN"))
-              (else
-               (let ((rip (get-mem-s61 rsp))
-                     (rsp (fx+ rsp 8)))
-                 ;; TODO: look up where the code of rip comes from
-                 (print " Frame " frame " has return address #x" (number->string rip 16) ".")
-                 (when (<= #x200000 rip #xffffffff) ;XXX: should probably just catch #PF
-                   (let ((frame (fx+ frame 1))
-                         (op0 (get-mem-u8 rip))
-                         (op1 (get-mem-u8 (fx+ rip 1)))
-                         (modr/m (get-mem-u8 (fx+ rip 2))))
-                     (let ((size-bytes (fxbit-field modr/m 3 7)))
-                       (cond ((or (not (fx=? op0 #x0F))
-                                  (not (fx=? op1 #x1F))
-                                  (fxzero? size-bytes))
-                              ;; This is not a liveness NOP, skip it.
-                              (print "  (no live locals)")
-                              (lp frame rsp))
-                             (else
-                              (let ((locals (fx+ (get-mem-uint (fx+ rip 3) size-bytes) 1))
-                                    (livemask (get-livemask (fx+ (fx+ rip 3) size-bytes)
-                                                            size-bytes)))
-                                (do ((i 0 (fx+ i 1))
-                                     (laddr rsp (fx+ laddr 8)))
-                                    ((fx=? i locals))
-                                  (cond ((bitwise-bit-set? livemask i)
-                                         ;; XXX: ONLY if the local is in
-                                         ;; the livemask is it ever safe
-                                         ;; to do $get-mem-object on it.
-                                         (display "  Local " p)
-                                         (display i p)
-                                         (display ": " p)
-                                         (let ((v ($get-mem-object laddr)))
-                                           ;; TODO: size-limited pretty printing
-                                           (write v p)
-                                           (newline p)))
-                                        #;
-                                        (else
-                                         (print "   Local " i " is not live."))))
-                                (lp frame (fx+ rsp (fx* locals 8)))))))))))))))
+  (let* ((stk (continuation-stack k))
+         (len ($box-ref stk 0)))
+    (print "Stack trace (most recent frame first):")
+    (let lp ((frame 0) (idx 1))
+      (cond ((fx=? idx len)
+             (print "End of stack trace."))
+            ((fx>? idx len)
+             (print "End of stack trace.")
+             (print "WARNING: Overrun in stack decoding."))
+            (else
+             (let ((rip ($object->fixnum ($box-ref stk idx)))
+                   (idx (fx+ idx 1)))
+               ;; TODO: look up where the code of rip comes from
+               (print " Frame " frame " has return address #x" (number->string rip 16) ".")
+               (when (<= #x200000 rip #xffffffff) ;XXX: should probably just catch #PF
+                 (let ((frame (fx+ frame 1))
+                       (op0 (get-mem-u8 rip))
+                       (op1 (get-mem-u8 (fx+ rip 1)))
+                       (modr/m (get-mem-u8 (fx+ rip 2))))
+                   (let ((size-bytes (fxbit-field modr/m 3 7)))
+                     (cond ((or (not (fx=? op0 #x0F))
+                                (not (fx=? op1 #x1F))
+                                (fxzero? size-bytes))
+                            ;; This is not a liveness NOP, skip it.
+                            (print "  (no live locals)")
+                            (lp frame idx))
+                           (else
+                            (let ((locals (fx+ (get-mem-uint (fx+ rip 3) size-bytes) 1))
+                                  (livemask (get-livemask (fx+ (fx+ rip 3) size-bytes)
+                                                          size-bytes)))
+                              (do ((i 0 (fx+ i 1))
+                                   (idx idx (fx+ idx 1)))
+                                  ((fx=? i locals))
+                                (cond ((bitwise-bit-set? livemask i)
+                                       ;; XXX: ONLY if the local is in
+                                       ;; the livemask is it ever safe
+                                       ;; to do $box-ref on it from a
+                                       ;; boxed stack.
+                                       (display "  Local " p)
+                                       (display i p)
+                                       (display ": " p)
+                                       (let ((v ($box-ref stk idx)))
+                                         ;; TODO: size-limited pretty printing
+                                         (write v p)
+                                         (newline p)))))
+                              (lp frame (fx+ idx (fx* locals 1)))))))))))))))
 
 ;; Valgrind requests (valgrind.h)
 (define RUNNING_ON_VALGRIND #x1001)

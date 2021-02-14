@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -45,6 +45,8 @@
             dynamic-wind
             with-exception-handler raise raise-continuable
             assertion-violation error)
+    (only (loko runtime conditions) make-continuation-condition
+          continuation-condition? condition-continuation)
     (only (loko) parameterize make-parameter)
     (prefix (only (rnrs) procedure? apply call-with-values values) sys:)
     (except (loko system $primitives) $values)
@@ -183,6 +185,9 @@
   (define EX_SOFTWARE 70)            ;Linux: internal software error
   (define p (transcoded-port (standard-error-port) (native-transcoder)))
   (display "An exception has been raised, but no exception handler is installed.\n" p)
+  (when (continuation-condition? x)
+    (let ((k (condition-continuation x)))
+      (stack-trace k p)))
   (print-condition x p)
   (when (serious-condition? x)
     (exit EX_SOFTWARE)))
@@ -210,25 +215,34 @@
       ((car handlers) obj))))
 
 (define (error who msg . irritants)
-  (raise (condition
-          (make-error)
-          (if who (make-who-condition who) (condition))
-          (make-message-condition msg)
-          (make-irritants-condition irritants))))
+  (call/cc
+    (lambda (k)
+      (raise (condition
+              (make-error)
+              (if who (make-who-condition who) (condition))
+              (make-message-condition msg)
+              (make-irritants-condition irritants)
+              (make-continuation-condition k))))))
 
 (define (assertion-error expr pos)
-  (raise (condition
-          (make-assertion-violation)
-          (make-who-condition 'assert)
-          (make-message-condition "Assertion failed")
-          (make-irritants-condition (list expr))
-          (annotation-source->condition pos))))
+  (call/cc
+    (lambda (k)
+      (raise (condition
+              (make-assertion-violation)
+              (make-who-condition 'assert)
+              (make-message-condition "Assertion failed")
+              (make-irritants-condition (list expr))
+              (annotation-source->condition pos)
+              (make-continuation-condition k))))))
 
 (define (undefined-variable variable-name)
-  (raise (condition
-          (make-assertion-violation)
-          (make-message-condition "Undefined variable referenced or mutated")
-          (make-irritants-condition (list variable-name)))))
+  (call/cc
+    (lambda (k)
+      (raise (condition
+              (make-assertion-violation)
+              (make-message-condition "Undefined variable referenced or mutated")
+              (make-irritants-condition (list variable-name))
+              (make-continuation-condition k))))))
 
 (define (assertion-violation who msg . irritants)
   (define EX_SOFTWARE 70)            ;Linux: internal software error
@@ -245,23 +259,32 @@
      ($debug-display #\newline)
      (exit EX_SOFTWARE))             ;XXX: exit might not work
     (who
-     (raise (condition
-             (make-assertion-violation)
-             (make-who-condition who)
-             (make-message-condition msg)
-             (make-irritants-condition irritants))))
+     (call/cc
+       (lambda (k)
+         (raise (condition
+                 (make-assertion-violation)
+                 (make-who-condition who)
+                 (make-message-condition msg)
+                 (make-irritants-condition irritants)
+                 (make-continuation-condition k))))))
     (else
-     (raise (condition
-             (make-assertion-violation)
-             (make-message-condition msg)
-             (make-irritants-condition irritants))))))
+     (call/cc
+       (lambda (k)
+         (raise (condition
+                 (make-assertion-violation)
+                 (make-message-condition msg)
+                 (make-irritants-condition irritants)
+                 (make-continuation-condition k))))))))
 
 (define (implementation-restriction who msg . irritants)
-  (raise (condition
-          (make-implementation-restriction-violation)
-          (make-who-condition who)
-          (make-message-condition msg)
-          (make-irritants-condition irritants))))
+  (call/cc
+    (lambda (k)
+      (raise (condition
+              (make-implementation-restriction-violation)
+              (make-who-condition who)
+              (make-message-condition msg)
+              (make-irritants-condition irritants)
+              (make-continuation-condition k))))))
 
 ;; Prints conditions with portable R6RS code. It does not print the
 ;; &condition type. It also prints e.g. "&who:" since that condition

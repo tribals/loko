@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -36,7 +36,10 @@
     $box-type
     $box-type-set!
     $box-header-type-eq?
-    $box-header-value)
+    $box-header-value
+
+    $procedure-ref
+    $procedure-length)
   (import
     (rnrs)
     (prefix (loko system $x86) sys:)
@@ -106,4 +109,10 @@
              (let ((t ($box-header-value obj)))
                (fx=? test (fxand t mask)))))
        (else
-        (error '$box-header-type-eq? "Not implemented" obj type mask test)))))))
+        (error '$box-header-type-eq? "Not implemented" obj type mask test))))))
+
+(define ($procedure-ref proc idx)
+  (sys:$procedure-ref proc idx))
+
+(define ($procedure-length proc)
+  ($box-ref (sys:$procedure-info proc) 1)))

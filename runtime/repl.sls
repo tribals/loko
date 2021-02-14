@@ -25,6 +25,8 @@
   (import
     (rnrs)
     (rnrs eval)
+    (only (loko runtime conditions) continuation-condition?
+          condition-continuation)
     (only (loko runtime control) print-condition)
     (only (loko system $primitives) $void?)
     (only (loko system $host) stack-trace)
@@ -55,9 +57,9 @@ certain conditions.\n\n" p))
           (lambda (exn)
             ;; TODO: flush output ports?
             (let ((p (current-error-port)))
-              ;; TODO: Stack traces are pretty pointless as they are
-              ;; implemented
-              ;; (stack-trace p)
+              (when (continuation-condition? exn)
+                (let ((k (condition-continuation exn)))
+                  (stack-trace k p)))
               (print-condition exn p))
             (when (serious-condition? exn)
               (k 'restart)))

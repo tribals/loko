@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -100,7 +100,10 @@
     make-no-nans-violation
     no-nans-violation?
     ;; Internal
-    make-program-counter-condition)
+    make-program-counter-condition
+    make-continuation-condition
+    continuation-condition?
+    condition-continuation)
   (import
     (rnrs base)
     (rnrs lists)
@@ -302,4 +305,8 @@
 
 (define-condition-type &program-counter &condition
   make-program-counter-condition program-counter-condition?
-  (program-counter condition-program-counter)))
+  (program-counter condition-program-counter))
+
+(define-condition-type &continuation &condition
+  make-continuation-condition continuation-condition?
+  (k condition-continuation)))

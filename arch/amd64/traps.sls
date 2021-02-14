@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -27,7 +27,8 @@
     (loko match)
     (only (loko system unsafe) get-mem-u8)
     (only (loko runtime control) register-error-invoker)
-    (only (loko runtime conditions) make-program-counter-condition)
+    (only (loko runtime conditions) make-program-counter-condition
+          make-continuation-condition)
     (loko arch amd64 disassembler)
     (loko system $primitives))
 
@@ -285,8 +286,9 @@
       (else
        (generic (make-error)
                 "There was an error detected at the low level" category))))
-  ;; TODO: where should the flush really be?
-  ;; (stack-trace)                       ;TODO: bottle up the stack trace!
-  (raise (find-condition)))
+  (call/cc
+    (lambda (k)
+      (raise (condition (find-condition)
+                        (make-continuation-condition k))))))
 
 (register-error-invoker raise-trap))
