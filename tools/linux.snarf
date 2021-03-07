@@ -746,8 +746,8 @@ GRND_NONBLOCK
 GRND_RANDOM
 
 (c-include "linux/utsname.h")
-(struct new_utsname
-        sysname nodename release version machine domainname)
+(struct/sizeof new_utsname
+               sysname nodename release version machine domainname)
 
 (c-include "linux/in6.h")
 (struct sockaddr_in6 sin6_family sin6_port sin6_flowinfo

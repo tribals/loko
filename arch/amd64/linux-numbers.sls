@@ -765,11 +765,17 @@
     GRND_RANDOM
     sizeof-new_utsname
     offsetof-new_utsname-sysname
+    sizeof-new_utsname-sysname
     offsetof-new_utsname-nodename
+    sizeof-new_utsname-nodename
     offsetof-new_utsname-release
+    sizeof-new_utsname-release
     offsetof-new_utsname-version
+    sizeof-new_utsname-version
     offsetof-new_utsname-machine
+    sizeof-new_utsname-machine
     offsetof-new_utsname-domainname
+    sizeof-new_utsname-domainname
     sizeof-sockaddr_in6
     offsetof-sockaddr_in6-sin6_family
     offsetof-sockaddr_in6-sin6_port
@@ -1976,11 +1982,17 @@
 ;;; linux/utsname.h
 (define-inlined sizeof-new_utsname 390)
 (define-inlined offsetof-new_utsname-sysname 0)
+(define-inlined sizeof-new_utsname-sysname 65)
 (define-inlined offsetof-new_utsname-nodename 65)
+(define-inlined sizeof-new_utsname-nodename 65)
 (define-inlined offsetof-new_utsname-release 130)
+(define-inlined sizeof-new_utsname-release 65)
 (define-inlined offsetof-new_utsname-version 195)
+(define-inlined sizeof-new_utsname-version 65)
 (define-inlined offsetof-new_utsname-machine 260)
+(define-inlined sizeof-new_utsname-machine 65)
 (define-inlined offsetof-new_utsname-domainname 325)
+(define-inlined sizeof-new_utsname-domainname 65)
 
 ;;; linux/in6.h
 (define-inlined sizeof-sockaddr_in6 28)

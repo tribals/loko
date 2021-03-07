@@ -1,6 +1,6 @@
 #!/usr/bin/env scheme-script
 ;; -*- coding: utf-8; mode: scheme -*-
-;; Copyright © 2018, 2019, 2020 Göran Weinholt
+;; Copyright © 2018, 2019, 2020, 2021 Göran Weinholt
 ;; SPDX-License-Identifier: MIT
 
 ;;; C header snarfer for syscall ABIs
@@ -76,13 +76,15 @@
             (print "#ifdef " (cadr x)))
            ((endif)
             (print "#endif"))
-           ((struct struct*)
+           ((struct struct* struct/sizeof)
             (let ((struct (cadr x))
                   (members (cddr x)))
               (print "    printf(\"\\n    sizeof-" struct "\");")
               (for-each
                (lambda (member)
-                 (print "    printf(\"\\n    offsetof-" struct "-" member "\");"))
+                 (print "    printf(\"\\n    offsetof-" struct "-" member "\");")
+                 (when (eq? (car x) 'struct/sizeof)
+                   (print "    printf(\"\\n    sizeof-" struct "-" member "\");")))
                members)))
            ((sizeof)
             (let ((type (cadr x)))
@@ -115,7 +117,18 @@
   (for-each
    (lambda (member)
      (print "    printf(\"(define-inlined offsetof-" struct "-" member
-         " %lu)\\n\", offsetof(" prefix struct ", " member "));"))
+            " %lu)\\n\", offsetof(" prefix struct ", " member "));"))
+   members))
+
+(define (printf-struct/sizeof prefix struct members)
+  (print "    printf(\"(define-inlined sizeof-" struct
+         " %lu)\\n\", sizeof(" prefix struct "));")
+  (for-each
+   (lambda (member)
+     (print "    printf(\"(define-inlined offsetof-" struct "-" member
+            " %lu)\\n\", offsetof(" prefix struct ", " member "));")
+     (print "    printf(\"(define-inlined sizeof-" struct "-" member
+            " %lu)\\n\", sizeof(((" prefix struct "*) NULL)-> " member "));"))
    members))
 
 (define (printf-sizeof type)
@@ -182,6 +195,9 @@
                 (lp format (cdr x*)))
                ((struct*)               ;typedef'd struct
                 (printf-struct "" (cadr x) (cddr x))
+                (lp format (cdr x*)))
+               ((struct/sizeof)
+                (printf-struct/sizeof "struct " (cadr x) (cddr x))
                 (lp format (cdr x*)))
                ((sizeof)
                 (printf-sizeof (cadr x))
