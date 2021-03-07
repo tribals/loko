@@ -694,7 +694,10 @@
          ((and (key-press-event? ev)
                (enum-set=? (keyboard-event-mods ev) (modifier-set ctrl))
                (eqv? (keyboard-event-key ev) #\l))
-          (clrscr))
+          (clrscr)
+          (set! prompty 0)
+          (set! outputx 0)
+          (set! outputy 0))
 
          ((resize-event? ev)
           #f)
@@ -863,7 +866,9 @@
        (set! outputx (wherex))
        (set! outputy (wherey))
        (unless (eqv? 0 outputx)
-         (println))
+         (println)
+         (when (fx=? outputy (wherey))
+           (set! outputy (fx- outputy 1))))
        (set! prompty (wherey))
        (redraw-prompt)])))
 
