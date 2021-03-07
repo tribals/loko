@@ -64,6 +64,7 @@
     __NR_mkdirat
     __NR_mknodat
     __NR_mmap
+    __NR_mprotect
     __NR_munmap
     __NR_open
     __NR_openat
@@ -1223,6 +1224,7 @@
 (define-inlined __NR_mkdirat 258)
 (define-inlined __NR_mknodat 259)
 (define-inlined __NR_mmap 9)
+(define-inlined __NR_mprotect 10)
 (define-inlined __NR_munmap 11)
 (define-inlined __NR_open 2)
 (define-inlined __NR_openat 257)

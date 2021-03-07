@@ -34,10 +34,11 @@
     (loko system $host)
     (loko system fibers)
     (loko system logging)
+    (loko system random)
     (loko system unsafe)
     (loko match)
     (loko kernel binfmt-elf)
-    (only (loko) port-buffer-mode-set!)
+    (only (loko) port-buffer-mode-set! loko-version)
 
     (loko arch amd64 pc-ustate)
     (loko arch amd64 linux-numbers))
@@ -51,6 +52,15 @@
 (define (log/debug . x*) (log/x DEBUG x*))
 (define (log/warning . x*) (log/x WARNING x*))
 (define (log/critical . x*) (log/x CRITICAL x*))
+
+(define-record-type *nix-process
+  (sealed #t)
+  (fields pid
+          page-table
+          ustate
+          (mutable brk)
+          initial-brk
+          fds))
 
 (define (open-user-memory-input-port pt)
   (define vaddr 0)
@@ -115,6 +125,34 @@
   (let ((p (make-custom-binary-output-port "usermem" write! getpos setpos #f)))
     (port-buffer-mode-set! p (buffer-mode none))
     p))
+
+(define (linux-read pt ustate fdesc vaddr size)
+  (let ((size (fxmin #x7ffff000 size)))
+    (cond
+      ((not fdesc)
+       (- EBADF))
+      ((fx<? size 0)
+       (- EINVAL))
+      ((eqv? size 0)
+       0)
+      (else
+       (let ((umem (open-user-memory-output-port pt)))
+         (set-port-position! umem vaddr)
+         (let ((resp-ch (make-channel)))
+           (put-message fdesc (list resp-ch size))
+           (match (get-message resp-ch)
+             [bv
+              (log/warning "FOO: " (list 'bv bv 'size size))
+              (guard (exn
+                      ((serious-condition? exn)
+                       (log/warning "Hmm, EFAULT " exn)
+                       ;; XXX: data loss
+                       (- EFAULT)))
+                (cond ((eof-object? bv)
+                       0)
+                      (else
+                       (put-bytevector umem bv)
+                       (bytevector-length bv))))])))))))
 
 (define (linux-write pt ustate fdesc vaddr size)
   (let ((size (fxmin #x7ffff000 size)))
@@ -182,14 +220,67 @@
                 (put-bytevector umem bv)))
             0)))))
 
+(define (linux-brk pt ustate process brk)
+  (define (align-up x n)
+    (fxand (fx+ x (fx- n 1))
+           (fxnot (fx- n 1))))
+  (define (allocate-page)
+    (dma-allocate 4096 (fxnot 4095)))
+  (let ((old-brk (*nix-process-brk process)))
+    (log/warning "brk: " (number->string brk 16) " old: " (number->string old-brk 16))
+    (cond ((fx<? brk (*nix-process-initial-brk process))
+           old-brk)
+          ((fx=? brk old-brk)
+           ;; Do nothing.
+           old-brk)
+          ((fx<? brk old-brk)
+           ;; TODO: Release memory.
+           (log/warning "TODO: release memory")
+           ;; (*nix-process-brk-set! process brk)
+           old-brk)
+          ((fx>? (fx- brk (*nix-process-initial-brk process))
+                 (* 2 1024 1024))
+           old-brk)
+          (else
+           ;; Allocate memory.
+           (*nix-process-brk-set! process brk)
+           (do ((vaddr (align-up old-brk 4096) (fx+ vaddr 4096)))
+               ((fx>=? vaddr brk)
+                brk)
+             (let ((paddr (allocate-page)))
+               (page-table-map! pt vaddr paddr #b110 #t allocate-page)))))))
+
 (define (linux-arch_prctl pt ustate code addr)
   (cond ((eqv? code ARCH_SET_FS)
          (cond ((fx<? -1 addr (expt 2 47))
                 (let ((fsbase (get-mem-s61 (fx+ ustate USTATE:FSBASE))))
+                  (log/debug "FSBASE is now #x" (number->string addr 16))
                   (put-mem-s61 (fx+ ustate USTATE:FSBASE) addr)
                   fsbase))
                (else (- EFAULT))))
         (else (- ENOSYS))))
+
+(define (linux-uname pt ustate *buf)
+  (define (putstr port string len)
+    (let ((bv (string->utf8 (string-append string "\x0;"))))
+      (put-bytevector port bv 0 (fxmin len (bytevector-length bv)))
+      (let ((padlen (fx- len (bytevector-length bv))))
+        (when (fx>? padlen 0)
+          (put-bytevector port (make-bytevector padlen 0))))))
+  (let ((umem (open-user-memory-output-port pt)))
+    (guard (exn
+            ((serious-condition? exn)
+             (log/warning "uname is no good: " exn)
+             (- EFAULT)))
+      (set-port-position! umem *buf)
+      (putstr umem "Linux" sizeof-new_utsname-sysname)
+      (putstr umem "darkstar" sizeof-new_utsname-nodename)
+      (putstr umem "5.10.0" sizeof-new_utsname-release)
+      (putstr umem (string-append "Loko Scheme " (loko-version))
+              sizeof-new_utsname-version)
+      (putstr umem "x86_64" sizeof-new_utsname-machine)
+      (putstr umem "(none)" sizeof-new_utsname-domainname)
+      0)))
 
 (define (wrap-output-port output-port ch)
   (spawn-fiber (lambda ()
@@ -202,15 +293,47 @@
                            n))))
                  (let* ((pb (make-custom-binary-input-port "fd" read! #f #f #f))
                         (p (transcoded-port pb (native-transcoder))))
-                   ;; FIXME: No quite efficient, is it, and it doesn't
-                   ;; work as an implementation of pipes. But this is
-                   ;; used to get transcoding of UTF-8 when printing
-                   ;; to the console.
+                   ;; FIXME: Not quite efficient, is it, and it
+                   ;; doesn't work as an implementation of pipes. But
+                   ;; this is used to get transcoding of UTF-8 when
+                   ;; printing to the console.
                    (let lp ()
                      (put-char output-port (get-char p))
                      (lp))))))
 
+;; XXX: This is converting from a textual input port to a binary input
+;; port... slowly!
+(define (wrap-input-port input-port ch)
+  (spawn-fiber
+   (lambda ()
+     (let lp ((buf #f))
+       (if (not buf)
+           (let ((c (get-char input-port)))
+             (if (eof-object? c)
+                 (lp c)
+                 (lp (string->utf8 (string c)))))
+           (match (get-message ch)
+             [(resp-ch count)
+              (log/warning "req get " count " with buf" buf)
+              (cond ((or (eof-object? buf)
+                         (>= count (bytevector-length buf)))
+                     (put-message resp-ch buf)
+                     (lp #f))
+                    (else
+                     (let ((consumed (make-bytevector count))
+                           (kept (make-bytevector (- (bytevector-length buf) buf))))
+                       (bytevector-copy! buf 0 consumed 0 (bytevector-length consumed))
+                       (bytevector-copy! buf count kept 0 (bytevector-length kept))
+                       (put-message resp-ch buf)
+                       (lp kept))))]))))))
+
 (define (handle-linux-process pid pt ustate fds)
+  ;; FIXME: Find the program break automatically. On the first brk()
+  ;; call, scan below the stack. Or something. It's not well defined
+  ;; and even Linux gives weird results when Loko calls brk().
+  (define process
+    (let ((brk #x100000000))
+      (make-*nix-process pid pt ustate brk brk fds)))
   (define (loop)
     (match (perform-operation (wait-process-operation pid))
       ('syscall
@@ -218,14 +341,21 @@
              (rdi (get-mem-s61 (fx+ ustate USTATE:RDI)))
              (rsi (get-mem-s61 (fx+ ustate USTATE:RSI)))
              (rdx (get-mem-s61 (fx+ ustate USTATE:RDX))))
+         (define __NR_brk 12)
          (define __NR_writev 20)
          (define __NR_nanosleep 35)
          (log/debug (list 'syscall rax
                           'rdi (number->string rdi 16)
                           'rsi (number->string rsi 16)
                           'rdx (number->string rdx 16)))
-
          (cond
+           ((eqv? rax __NR_read)
+            (put-mem-s61 (fx+ ustate USTATE:RAX)
+                         (linux-read pt ustate (hashtable-ref fds rdi #f)
+                                     rsi rdx))
+            (process-resume pid)
+            (loop))
+
            ((eqv? rax __NR_write)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
                          (linux-write pt ustate (hashtable-ref fds rdi #f)
@@ -237,6 +367,22 @@
             (put-mem-s61 (fx+ ustate USTATE:RAX)
                          (linux-writev pt ustate (hashtable-ref fds rdi #f)
                                        rsi rdx))
+            (process-resume pid)
+            (loop))
+
+           ((eqv? rax __NR_brk)
+            (let ((v (linux-brk pt ustate process rdi)))
+              (log/warning "brk returns " (number->string v 16))
+              (put-mem-s61 (fx+ ustate USTATE:RAX)
+                           v))
+
+            ;; FIXME: always resume the process! it's too easy to forget!
+            (process-resume pid)
+            (loop))
+
+           ((eqv? rax __NR_mmap)
+            (log/warning "TODO: mmap")
+            (put-mem-s61 (fx+ ustate USTATE:RAX) (- ENOMEM))
             (process-resume pid)
             (loop))
 
@@ -253,6 +399,18 @@
            ((eqv? rax __NR_arch_prctl)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
                          (linux-arch_prctl pt ustate rdi rsi))
+            (process-resume pid)
+            (loop))
+
+           ((eqv? rax __NR_uname)
+            (put-mem-s61 (fx+ ustate USTATE:RAX)
+                         (linux-uname pt ustate rdi))
+            (process-resume pid)
+            (loop))
+
+           ((eqv? rax __NR_mprotect)
+            (log/warning "Pretending to implement mprotect")
+            (put-mem-s61 (fx+ ustate USTATE:RAX) 0)
             (process-resume pid)
             (loop))
 
@@ -295,13 +453,18 @@
       (,AT_UID . 0)
       (,AT_EUID . 0)
       (,AT_GID . 0)
-      (,AT_EGID . 0)))
+      (,AT_EGID . 0)
+      (,AT_RANDOM . ,(let ((bv (make-bytevector 16)))
+                       ;; GNU libc insists on this.
+                       (get-random-bytevector-n! bv 0 16)
+                       bv))))
   (let ((stdin (make-channel))
         (stdout (make-channel))
         (stderr (make-channel)))
-    ;; TODO: Handle stdin
+    (hashtable-set! fds 0 stdin)
     (hashtable-set! fds 1 stdout)
     (hashtable-set! fds 2 stderr)
+    (wrap-input-port (current-input-port) stdin)
     (wrap-output-port (current-output-port) stdout)
     (wrap-output-port (current-error-port) stderr))
   (let-values ([(pt ustate) (binfmt-elf-load path command-line environment auxv)])
