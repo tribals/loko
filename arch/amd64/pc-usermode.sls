@@ -252,6 +252,7 @@
 ;; FIXME: There is essentially another copy of this procedure in pc-init.
 
 ;; Create a virtual memory mapping from vaddr to paddr. Only uses 4K pages.
+;; The rwx argument matches the ELF segment flags.
 (define (page-table-map! ptrec vaddr paddr rwx to-be-freed? get-4K-zero-page)
   ;; XXX: can ELF have unreadable pages?
   (define higher-attributes

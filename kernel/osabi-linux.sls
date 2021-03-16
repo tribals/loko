@@ -41,7 +41,8 @@
     (only (loko) port-buffer-mode-set! loko-version)
 
     (loko arch amd64 pc-ustate)
-    (loko arch amd64 linux-numbers))
+    (loko arch amd64 linux-numbers)
+    (only (machine-code format elf) PF-R PF-W PF-X))
 
 (define (log/x severity x*)
   (send-log severity
@@ -60,7 +61,12 @@
           ustate
           (mutable brk)
           initial-brk
-          fds))
+          fds
+          ;; FIXME: this is obviously not a proper allocator
+          (mutable mmap-start)))
+
+(define (allocate-page)
+  (dma-allocate 4096 (fxnot 4095)))
 
 (define (open-user-memory-input-port pt)
   (define vaddr 0)
@@ -224,8 +230,6 @@
   (define (align-up x n)
     (fxand (fx+ x (fx- n 1))
            (fxnot (fx- n 1))))
-  (define (allocate-page)
-    (dma-allocate 4096 (fxnot 4095)))
   (let ((old-brk (*nix-process-brk process)))
     (log/warning "brk: " (number->string brk 16) " old: " (number->string old-brk 16))
     (cond ((fx<? brk (*nix-process-initial-brk process))
@@ -282,6 +286,38 @@
       (putstr umem "(none)" sizeof-new_utsname-domainname)
       0)))
 
+(define (linux-mmap pt ustate process addr length prot flags fd offset)
+  (log/debug "mmap " (list 'addr (number->string addr 16)
+                           'length length
+                           'prot (number->string prot 16)
+                           'flags (number->string flags 16)
+                           'fd fd
+                           'offset offset))
+  (cond
+    ((and (eqv? 0 addr)
+          (eqv? 0 (fxand flags MAP_FIXED))
+          (not (eqv? 0 (fxand flags MAP_PRIVATE)))
+          (fx<? length (* 2 1024 1024)))
+     ;; Allocate a dynamic address. Just fib it for now to get
+     ;; something kind of working.
+     (let ((addr (*nix-process-mmap-start process))
+           (flags (fxior (if (not (eqv? 0 (fxand prot PROT_READ))) PF-R 0)
+                         (if (not (eqv? 0 (fxand prot PROT_WRITE))) PF-W 0)
+                         (if (not (eqv? 0 (fxand prot PROT_EXEC))) PF-X 0))))
+       (do ((vaddr addr (fx+ vaddr 4096))
+            (end (fx+ addr length)))
+           ((fx>=? vaddr end)
+            (*nix-process-mmap-start-set! process vaddr)
+            (log/debug "mmap => " (number->string addr 16))
+            addr)
+         (let-values ([(&paddr^ _) (page-table-lookup pt vaddr #t)])
+           (unless &paddr^
+             (let ((paddr (allocate-page)))
+               (page-table-map! pt vaddr paddr flags #t allocate-page)))))))
+    (else
+     (log/warning "TODO: implement mmap properly")
+     (- ENOMEM))))
+
 (define (wrap-output-port output-port ch)
   (spawn-fiber (lambda ()
                  (define (read! bv start count)
@@ -332,8 +368,9 @@
   ;; call, scan below the stack. Or something. It's not well defined
   ;; and even Linux gives weird results when Loko calls brk().
   (define process
-    (let ((brk #x100000000))
-      (make-*nix-process pid pt ustate brk brk fds)))
+    (let ((brk #x100000000)
+          (mmap-start #x1000000000))
+      (make-*nix-process pid pt ustate brk brk fds mmap-start)))
   (define (loop)
     (match (perform-operation (wait-process-operation pid))
       ('syscall
@@ -381,10 +418,16 @@
             (loop))
 
            ((eqv? rax __NR_mmap)
-            (log/warning "TODO: mmap")
-            (put-mem-s61 (fx+ ustate USTATE:RAX) (- ENOMEM))
-            (process-resume pid)
-            (loop))
+            (let ((addr rdi)
+                  (length rsi)
+                  (prot rdx)
+                  (flags (get-mem-s61 (fx+ ustate USTATE:R10)))
+                  (fd (get-mem-s61 (fx+ ustate USTATE:R8)))
+                  (offset (get-mem-s61 (fx+ ustate USTATE:R9))))
+              (put-mem-s61 (fx+ ustate USTATE:RAX)
+                           (linux-mmap pt ustate process addr length prot flags fd offset))
+              (process-resume pid)
+              (loop)))
 
            ((eqv? rax __NR_nanosleep)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
@@ -455,7 +498,6 @@
       (,AT_GID . 0)
       (,AT_EGID . 0)
       (,AT_RANDOM . ,(let ((bv (make-bytevector 16)))
-                       ;; GNU libc insists on this.
                        (get-random-bytevector-n! bv 0 16)
                        bv))))
   (let ((stdin (make-channel))
