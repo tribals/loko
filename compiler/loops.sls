@@ -105,7 +105,7 @@
                (misused? (mv-call-consumer x) #f name formal*)))
           ((mv-let? x)
            (or (misused? (mv-let-expr x) #f name formal*)
-               (misused? (mv-let-body x) #f name formal*)))
+               (misused? (mv-let-body x) tail? name formal*)))
           ((mv-values? x)
            (exists (lambda (x) (misused? x #f name formal*))
                    (mv-values-expr* x)))
