@@ -24,15 +24,11 @@
     $process-start)
   (import
     (rnrs (6))
-    (only (loko) machine-type)
     (loko arch amd64 memory)
+    (only (loko) machine-type)
     (loko system unsafe)
     (loko system $primitives)
     (except (loko system $host) $process-start))
-
-;; This should be split: the mapping and the starting. After mapping
-;; and setting up the stack frame and pointer, just put it in the
-;; process queue. The fixed mappings might not be such a good idea.
 
 (define ($process-start area)
   ;; TODO: most of this should be replaced with a real virtual
@@ -41,8 +37,6 @@
   (define M (* 1024 K))
   (define G (* 1024 M))
   (define T (* 1024 G))
-  (define PAGE-SIZE (* 4 K))
-  (define CODE-TOP (* 4 G))
   (define MARK-AND-SWEEP-TOP (* 1 T))
   (define STACK-SIZE (* 128 M))
   ;; XXX: This is a short-sighted fix to allow self-compilation
@@ -75,7 +69,7 @@
     (let ((rflags (bitwise-ior (expt 2 18)  ;Alignment check
                                (expt 2 9))) ;Interrupt flag
           (r14 start-current-heap)
-          (r13 size-current-heap)
+          (r13 (fx- size-current-heap HEAP-MARGIN))
           (start ($linker-address 'scheme-start))
           (rip ($linker-address 'process-init)))
       (let* ((sp (fx+ (stack-area area) (fx- STACK-SIZE PROCESS-SAVE-SIZE)))
@@ -84,7 +78,7 @@
              ;; Must have RFLAGS to enable #AC and interrupts
              ;; (relevant if running directly on the hardware).
              (sp (fx- sp 8)) (_ (put-mem-s61 sp rflags))
-             ;; Memory management stuff for process vector
+             ;; Memory management stuff for the process vector
              (sp (fx- sp 8)) (_ (put-mem-s61 sp stack-size))
              (sp (fx- sp 8)) (_ (put-mem-s61 sp stack-top))
              (sp (fx- sp 8)) (_ (put-mem-s61 sp size-other-heap))

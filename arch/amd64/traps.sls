@@ -29,6 +29,9 @@
     (only (loko runtime control) register-error-invoker)
     (only (loko runtime conditions) make-program-counter-condition
           make-continuation-condition)
+    (only (loko runtime conditions) make-program-counter-condition)
+    (only (loko runtime scheduler) out-of-memory)
+    (only (loko arch amd64 memory) HEAP-MARGIN)
     (loko arch amd64 disassembler)
     (loko system $primitives))
 
@@ -145,7 +148,7 @@
     (_ #f)))
 
 ;; See invoke-error in (loko arch amd64 lib).
-(define (raise-trap category closure rip irritants)
+(define (raise-trap* category closure rip irritants)
   (define (info? x) (and ($box? x) (eq? ($box-type x) 'info)))
   (define (info-name x) ($box-ref x 2))
   (define (info-source x) ($box-ref x 3))
@@ -245,7 +248,7 @@
       (else
        ;; If there is no closure there's something's very wrong.
        (generic (make-error) "It has all gone terribly wrong" closure))))
-  (define (find-condition)
+  (define (find-condition category closure rip irritants)
     (case category
       ;; Software-triggered.
       ((formals)
@@ -283,12 +286,33 @@
              (generic (make-assertion-violation)
                       "The program performed an undefined mathematical operation"
                       inst))))
+      ((memory)
+       ;; Out of memory, but not completely.
+       (return
+        (condition (make-implementation-restriction-violation)
+                   (make-message-condition "Out of memory")
+                   (make-program-counter-condition rip))))
       (else
        (generic (make-error)
                 "There was an error detected at the low level" category))))
-  (call/cc
-    (lambda (k)
-      (raise (condition (find-condition)
-                        (make-continuation-condition k))))))
+  (cond ((eq? category 'memory)
+         ;; Out of memory errors don't capture the continuation and
+         ;; get no stack traces. Allocating a variable amount of
+         ;; memory when memory is tight is difficult.
+         (raise (find-condition category closure rip irritants)))
+        (else
+         (call/cc
+           (lambda (k)
+             (raise (condition (find-condition category closure rip irritants)
+                               (make-continuation-condition k))))))))
+
+(define (raise-trap category closure rip irritants)
+  (case category
+    ((memory)
+     (when (fx<? ($heap-remaining) (fxdiv HEAP-MARGIN 10))
+       (out-of-memory))
+     (raise-trap* category closure rip irritants))
+    (else
+     (raise-trap* category closure rip irritants))))
 
 (register-error-invoker raise-trap))

@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -26,7 +26,7 @@
     data)
   (import
     (only (loko arch amd64 memory)
-          stack-area heap-area PAGE-SIZE STACK-SIZE HEAP-SIZE)
+          STACK-0-START STACK-0-SIZE HEAP-0-START HEAP-0-SIZE PAGE-SIZE)
     (loko arch amd64 registers)
     (loko arch amd64 objects)
     (loko runtime context)
@@ -132,12 +132,12 @@
                                           (expt 2 12)))
     ;; Stack and heap for thread area #0.
     ,@(elf-64-assembler (make-elf-segment PT-LOAD (bitwise-ior PF-R PF-W)
-                                          0 (fx+ (stack-area 0) PAGE-SIZE)
-                                          (fx+ (stack-area 0) PAGE-SIZE)
-                                          0 (fx- STACK-SIZE PAGE-SIZE) (expt 2 12)))
+                                          0 (fx+ STACK-0-START PAGE-SIZE)
+                                          (fx+ STACK-0-START PAGE-SIZE)
+                                          0 (fx- STACK-0-SIZE PAGE-SIZE) (expt 2 12)))
     ,@(elf-64-assembler (make-elf-segment PT-LOAD (bitwise-ior PF-R PF-W)
-                                          0 (heap-area 0) (heap-area 0)
-                                          0 HEAP-SIZE (expt 2 12)))
+                                          0 HEAP-0-START HEAP-0-START
+                                          0 HEAP-0-SIZE (expt 2 12)))
     ;; The initial stack should not be executable. The lack of PF-X
     ;; here also makes Linux turn off READ_IMPLIES_EXEC, which affects
     ;; the segments above.

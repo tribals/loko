@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -24,6 +24,7 @@
     lib-gc:text lib-gc:data)
   (import
     (loko arch amd64 objects)
+    (only (loko arch amd64 memory) HEAP-MARGIN)
     (loko runtime context)
     (rnrs (6)))
 
@@ -41,6 +42,8 @@
 
 (define (lib-gc-stop-and-copy)
   (define gc-stack '#(gc stack))
+  (define gc-raise '#(gc raise))
+  (define gc-margin '#(gc margin))
   `((%align 8)
     (%label stop-and-copy relocate)
 
@@ -130,19 +133,38 @@
     (xor eax eax)
     (rep.stos (mem64+ rdi) rax)
 
-    ;; Tell the program how much is left and check that
-    ;; there's enough space in the new heap for the object
-    ;; that was being allocated. TODO: if there is enough
-    ;; memory free in this heap (maybe the request is crazy
-    ;; big), but the heap should not grow, then just restore
-    ;; %heap-rem and raise a condition.
+    ;; If the heap margin was temporarily lifted, i.e. it was possible
+    ;; to briefly allocate things in that memory, then %heap-rem
+    ;; should have the margin deducted.
+    (cmp (mem64+ r8 ,@(pvec PROCESS-VECTOR:HEAP-MARGIN-LIFTED?)) ,(immediate #t))
+    (jne ,gc-margin)
+    (mov (mem64+ r8 ,@(pvec PROCESS-VECTOR:HEAP-MARGIN-LIFTED?)) ,(immediate #f))
+    (sub ,%heap-rem ,HEAP-MARGIN)
+    (%label ,gc-margin)
+
+    ;; Tell the program how much is left and check that there's enough
+    ;; space in the new heap for the object that was being allocated.
     (sub ,%heap-rem ,%alloc)
-    (js heap-overflow)
+    (js ,gc-raise)
 
     (pop rbp)
     (pop rbx)
     (pop ,%closure)
-    (ret)))
+    (ret)
+
+    ;; The amount of free memory is less than HEAP-MARGIN.
+    (%label ,gc-raise)
+    (mov rdi ,%heap-rem)
+    (sal rdi ,(shift 'fixnum))
+    (mov ,%heap-rem (mem64+ r8 ,@(pvec PROCESS-VECTOR:START-CURRENT-HEAP)))
+    (add ,%heap-rem (mem64+ r8 ,@(pvec PROCESS-VECTOR:SIZE-CURRENT-HEAP)))
+    (sub ,%heap-rem ,%alloc)
+    (mov (mem64+ r8 ,@(pvec PROCESS-VECTOR:HEAP-MARGIN-LIFTED?)) ,(immediate #t))
+    ;; Invoke heap-overflow as if the program invoked it directly.
+    (pop rbp)
+    (pop rbx)
+    (pop ,%closure)
+    (jmp heap-overflow)))
 
 (define (lib-gc-relocate)
   (define relocate-copy '#(gc relocate copy))

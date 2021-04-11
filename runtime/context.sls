@@ -37,6 +37,7 @@
     CPU-VECTOR:LAST-INTERRUPT-CODE
     CPU-VECTOR:LAST-FAULTING-ADDRESS
     CPU-VECTOR:SCRATCH
+    PROCESS-VECTOR-OFFSET
     PROCESS-VECTOR:ERROR-INVOKER
     PROCESS-VECTOR:START-CURRENT-HEAP
     PROCESS-VECTOR:SIZE-CURRENT-HEAP
@@ -46,6 +47,7 @@
     PROCESS-VECTOR:SAVE-AREA
     PROCESS-VECTOR:STACK-SIZE
     PROCESS-VECTOR:GARBAGE-COLLECTION-COUNT
+    PROCESS-VECTOR:HEAP-MARGIN-LIFTED?
     PROCESS-SAVE-SIZE)
   (import
     (rnrs (6)))
@@ -77,6 +79,7 @@
 
 ;; Indexes into the process vector (offset from the address stored in
 ;; CPU-VECTOR:PROCESS-VECTOR).
+(define-const PROCESS-VECTOR-OFFSET 16) ;offset for top-level environment
 (define-const PROCESS-VECTOR:LENGTH -1)
 (define-const PROCESS-VECTOR:ERROR-INVOKER 0)
 (define-const PROCESS-VECTOR:START-CURRENT-HEAP 1)
@@ -86,10 +89,9 @@
 (define-const PROCESS-VECTOR:STACK-TOP 5)
 (define-const PROCESS-VECTOR:STACK-SIZE 6)
 (define-const PROCESS-VECTOR:GARBAGE-COLLECTION-COUNT 7)
+(define-const PROCESS-VECTOR:HEAP-MARGIN-LIFTED? 8)
 ;; The save area begins right after the stack.
 (define-const PROCESS-VECTOR:SAVE-AREA PROCESS-VECTOR:STACK-TOP)
-
-;; TODO: define the top-level offset... 16?
 
 ;; The amount of space reserved for saving the state of the process
 ;; when it is preempted. Stored above the top of the stack. On Linux

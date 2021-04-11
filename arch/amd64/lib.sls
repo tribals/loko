@@ -28,8 +28,10 @@
     per-cpu-stack-size
     data-start data data-end)
   (import
-    (only (loko arch amd64 memory) heap-area stack-area
-          STACK-SIZE HEAP-SIZE)
+    (only (loko arch amd64 memory)
+          STACK-0-START STACK-0-SIZE
+          HEAP-0-START HEAP-0-SIZE
+          HEAP-MARGIN)
     (only (loko arch amd64 registers) RFLAGS MXCSR MXCSR-RC)
     (loko arch amd64 lib-gc)
     (loko arch amd64 lib-printer)
@@ -293,9 +295,9 @@
           (jmp ,stop)
           (%label ,cont)))
 
-    (mov rsp ,(+ (stack-area 0) STACK-SIZE (- PROCESS-SAVE-SIZE)))
-    (mov ,%alloc ,(heap-area 0))
-    (mov ,%heap-rem ,(div HEAP-SIZE 2))
+    (mov rsp ,(+ STACK-0-START STACK-0-SIZE (- PROCESS-SAVE-SIZE)))
+    (mov ,%alloc ,HEAP-0-START)
+    (mov ,%heap-rem ,(- (div HEAP-0-SIZE 2) HEAP-MARGIN))
 
     ;; Initialize the per-cpu-vector. CPU-VECTOR:CPU-NUMBER is
     ;; already set.
@@ -308,15 +310,15 @@
 
     ;; Set memory management parameters.
     (mov rax (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)))
-    (mov rdx ,(heap-area 0))
+    (mov rdx ,HEAP-0-START)
     (mov (mem64+ rax ,@(pvec PROCESS-VECTOR:START-CURRENT-HEAP)) rdx)
-    (mov ecx ,(div HEAP-SIZE 2))
+    (mov ecx ,(div HEAP-0-SIZE 2))
     (mov (mem64+ rax ,@(pvec PROCESS-VECTOR:SIZE-CURRENT-HEAP)) rcx)
     (mov (mem64+ rax ,@(pvec PROCESS-VECTOR:SIZE-OTHER-HEAP)) rcx)
     (add rdx rcx)
     (mov (mem64+ rax ,@(pvec PROCESS-VECTOR:START-OTHER-HEAP)) rdx)
     (mov (mem64+ rax ,@(pvec PROCESS-VECTOR:STACK-TOP)) rsp)
-    (mov edx ,(- (- STACK-SIZE PROCESS-SAVE-SIZE) 4096))
+    (mov edx ,(- (- STACK-0-SIZE PROCESS-SAVE-SIZE) 4096))
     (mov (mem64+ rax ,@(pvec PROCESS-VECTOR:STACK-SIZE)) rdx)
 
     ;; Start with zeroed registers

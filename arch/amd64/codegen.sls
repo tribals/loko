@@ -172,7 +172,6 @@
   (define data '())
   (define bss-globals '())
   (define globals (make-eq-hashtable))
-  (define PROCESS-VECTOR-OFFSET 16)
   ;; This works for all supported targets. Linux doesn't support the
   ;; 7th argument. NetBSD's src/sys/arch/amd64/include/frame_regs.h
   ;; claims support for ten arguments, but src/sys/syscallargs.h
@@ -181,7 +180,7 @@
   (define syscall-args '(rax rdi rsi rdx r10 r8 r9 (mem64+ rsp -8)))
   (define (get-global name)
     (or (hashtable-ref globals name #f)
-        (let ((offset (* 8 (+ PROCESS-VECTOR-OFFSET 1 (hashtable-size globals)))))
+        (let ((offset (* 8 (+ (+ PROCESS-VECTOR-OFFSET 1) (hashtable-size globals)))))
           (hashtable-set! globals name offset)
           offset)))
   (define (init-globals!)
@@ -204,7 +203,7 @@
     ;; Make it so the global environment looks like a vector. The
     ;; stop-and-copy GC currently uses this to know where the
     ;; environment ends. TODO: should use EQU instead
-    `((mov rax ,(immediate (+ PROCESS-VECTOR-OFFSET 1 (hashtable-size globals))))
+    `((mov rax ,(immediate (+ (+ PROCESS-VECTOR-OFFSET 1) (hashtable-size globals))))
       (mov (mem64+ global-environment) rax)))
   ;; Tables for encode-object.
   (define (encode-const const)

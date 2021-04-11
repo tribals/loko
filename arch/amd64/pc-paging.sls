@@ -24,8 +24,7 @@
     text data)
   (import
     (loko arch amd64 registers)
-    (only (loko arch amd64 memory)
-          STACK-SIZE HEAP-SIZE)
+    (loko arch amd64 memory)
     (rename (rnrs) (bitwise-arithmetic-shift ash)))
 
 ;; The initial virtual memory map:
@@ -173,8 +172,10 @@
     (wrmsr)))                         ;load page attribute table
 
 (define (data)
-  (assert (= STACK-SIZE (* 2 1024 1024)))
-  (assert (= HEAP-SIZE (* 16 1024 1024)))
+  (assert (= STACK-0-SIZE                (* 2 1024 1024)))
+  (assert (= STACK-0-START     (* 1 1024 1024 1024 1024)))
+  (assert (= HEAP-0-SIZE                (* 16 1024 1024)))
+  (assert (= HEAP-0-START (+ STACK-0-START STACK-0-SIZE)))
   `( ;; Page map level 4 table (address bits 47-39). Each entry is
     ;; 512GB. Bits 63-48 are copied from bit 47.
     (%align 4096 0)

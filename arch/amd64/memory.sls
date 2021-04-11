@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -21,7 +21,10 @@
 
 (library (loko arch amd64 memory)
   (export
-    stack-area heap-area PAGE-SIZE STACK-SIZE HEAP-SIZE)
+    STACK-0-START STACK-0-SIZE
+    HEAP-0-START HEAP-0-SIZE
+    HEAP-MARGIN
+    PAGE-SIZE)
   (import
     (rnrs (6)))
 
@@ -31,24 +34,12 @@
 (define T (* 1024 G))
 (define PAGE-SIZE (* 4 K))
 (define CODE-TOP (* 4 G))
-(define MARK-AND-SWEEP-TOP (* 1 T))
-(define STACK-SIZE (* 2 M))
-(define HEAP-SIZE (* 16 M))
-(define VIRTUAL-ADDRESS-TOP (bitwise-arithmetic-shift-left 1 48))
+(define HEAP-MARGIN (* 128 K))
 
-;; (/ (- VIRTUAL-ADDRESS-TOP MARK-AND-SWEEP-TOP)
-;;    (+ HEAP-SIZE STACK-SIZE))
-
-(define (stack-area n)
-  (assert (and (integer? n) (not (negative? n))))
-  (let ((start (+ MARK-AND-SWEEP-TOP (* n (+ HEAP-SIZE STACK-SIZE)))))
-    (when (> (+ start HEAP-SIZE STACK-SIZE) VIRTUAL-ADDRESS-TOP)
-      (error 'stack-area "There is no stack area with this number" n))
-    start))
-
-(define (heap-area n)
-  (assert (and (integer? n) (not (negative? n))))
-  (let ((start (+ MARK-AND-SWEEP-TOP (* n (+ HEAP-SIZE STACK-SIZE)) STACK-SIZE)))
-    (when (> (+ start HEAP-SIZE STACK-SIZE) VIRTUAL-ADDRESS-TOP)
-      (error 'heap-area "There is no heap area with this number" n))
-    start)))
+;; Stack and heap for process 0. This is the process that gets started
+;; by the entry point of the executable image, i.e. the scheduler
+;; process on the first CPU/thread.
+(define STACK-0-START (* 1 T))
+(define STACK-0-SIZE  (* 2 M))
+(define HEAP-0-START  (+ STACK-0-START STACK-0-SIZE))
+(define HEAP-0-SIZE   (* 16 M)))
