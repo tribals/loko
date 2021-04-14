@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -199,49 +199,51 @@
 
 (define ($display-number n p)
   (define (display-fixnum10 n p)
-    (define (do-positive n p)
-      ;; This is the strategy used by the debugging printer. It
-      ;; avoids allocating a temporary object to hold the reversed
-      ;; string of characters. There's a version of this that
-      ;; calculates the length of the result with fxlength. It would
-      ;; stand to be improved.
-      (let lp ((n n)
-               (lz? #t)
-               (d '(1000000000000000000
-                    100000000000000000
-                    10000000000000000
-                    1000000000000000
-                    100000000000000
-                    10000000000000
-                    1000000000000
-                    100000000000
-                    10000000000
-                    1000000000
-                    100000000
-                    10000000
-                    1000000
-                    100000
-                    10000
-                    1000
-                    100
-                    10)))
-        (if (null? d)
-            (put-char p (integer->char (fx+ n (char->integer #\0))))
-            (let-values ([(q r) ($fxquo+rem n (car d))])
-              (cond ((and lz? (fxzero? q))
-                     (lp r lz? (cdr d)))
-                    (else
-                     (put-char p (integer->char (fx+ q (char->integer #\0))))
-                     (lp r #f (cdr d))))))))
-    (cond ((fxnegative? n)
-           (cond ((eqv? n (least-fixnum))
-                  (assert (= (fixnum-width) 61))
-                  (display "-1152921504606846976" p))
-                 (else
-                  (put-char p #\-)
-                  (do-positive (fx- n) p))))
+    (define powers-of-ten
+      '#(()
+         (10)
+         (100 10)
+         (1000 100 10)
+         (10000 1000 100 10)
+         (100000 10000 1000 100 10)
+         (1000000 100000 10000 1000 100 10)
+         (10000000 1000000 100000 10000 1000 100 10)
+         (100000000 10000000 1000000 100000 10000 1000 100 10)
+         (1000000000 100000000 10000000 1000000 100000 10000 1000 100 10)
+         (10000000000 1000000000 100000000 10000000 1000000 100000 10000 1000 100 10)
+         (100000000000 10000000000 1000000000 100000000 10000000 1000000 100000 10000 1000 100 10)
+         (1000000000000 100000000000 10000000000 1000000000 100000000 10000000 1000000 100000
+                        10000 1000 100 10)
+         (10000000000000 1000000000000 100000000000 10000000000 1000000000 100000000 10000000
+                         1000000 100000 10000 1000 100 10)
+         (100000000000000 10000000000000 1000000000000 100000000000 10000000000 1000000000
+                          100000000 10000000 1000000 100000 10000 1000 100 10)
+         (1000000000000000 100000000000000 10000000000000 1000000000000 100000000000 10000000000
+                           1000000000 100000000 10000000 1000000 100000 10000 1000 100 10)
+         (10000000000000000 1000000000000000 100000000000000 10000000000000 1000000000000
+                            100000000000 10000000000 1000000000 100000000 10000000 1000000
+                            100000 10000 1000 100 10)
+         (100000000000000000 10000000000000000 1000000000000000 100000000000000 10000000000000
+                             1000000000000 100000000000 10000000000 1000000000 100000000 10000000
+                             1000000 100000 10000 1000 100 10)
+         (1000000000000000000 100000000000000000 10000000000000000 1000000000000000 100000000000000
+                              10000000000000 1000000000000 100000000000 10000000000 1000000000
+                              100000000 10000000 1000000 100000 10000 1000 100 10)))
+    (cond ((eqv? n (least-fixnum))
+           (assert (= (fixnum-width) 61))
+           (display "-1152921504606846976" p))
           (else
-           (do-positive n p))))
+           (let ((n (cond ((fxnegative? n)
+                           (put-char p #\-)
+                           (fx- n))
+                          (else n))))
+             (let lp ((n n)
+                      (d (vector-ref powers-of-ten (fxilog10 n))))
+               (if (null? d)
+                   (put-char p (integer->char (fx+ n (char->integer #\0))))
+                   (let-values ([(q r) ($fxquo+rem n (car d))])
+                     (put-char p (integer->char (fx+ q (char->integer #\0))))
+                     (lp r (cdr d)))))))))
   (define (display-scientific x* port)
     (let ((k (car x*)) (d* (cdr x*)))
       (put-char port (integer->char (fx+ (car d*) (char->integer #\0))))
@@ -845,58 +847,56 @@
               (else
                ret)))))))
 
+(define (fxilog10 n)                ;almost!
+  ;; Defined for positive fixnums. See Hacker's Delight p.219.
+  ;; table1 is reversed for the benefit of fxlength. Tables are also
+  ;; extended for greater word length. The first entry should
+  ;; normally be zero, but is modified to aid radix conversion.
+  (let ((y (bytevector-u8-ref #vu8(#;powers-of-ten-here-be
+                                   1  0  0  0  1  1  1  2  2  2
+                                   3  3  3  3  4  4  4  5  5  5
+                                   6  6  6  6  7  7  7  8  8  8
+                                   9  9  9  9  10 10 10 11 11 11
+                                   12 12 12 12 13 13 13 14 14 14
+                                   15 15 15 15 16 16 16 17 17 17
+                                   18 18 18 18 19 19 19)
+                              (fxlength n))))
+    (if (fx<? n (vector-ref '#(1
+                               10
+                               100
+                               1000
+                               10000
+                               100000
+                               1000000
+                               10000000
+                               100000000
+                               1000000000
+                               10000000000
+                               100000000000
+                               1000000000000
+                               10000000000000
+                               100000000000000
+                               1000000000000000
+                               10000000000000000
+                               100000000000000000
+                               1000000000000000000)
+                            y))
+        (fx- y 1)
+        y)))
+
 ;; Super-duper way to convert a fixnum to a decimal string.
 (define (fx->decimal n)
-  (define (fxilog10 n)                ;almost!
-    ;; Defined for positive fixnums. See Hacker's Delight p.219.
-    ;; table1 is reversed for the benefit of fxlength. Tables are also
-    ;; extended for greater word length. The first entry should
-    ;; normally be zero, but is modified to aid radix conversion.
-    (let ((y (bytevector-u8-ref #vu8(#;powers-of-ten-here-be
-                                     1  0  0  0  1  1  1  2  2  2
-                                     3  3  3  3  4  4  4  5  5  5
-                                     6  6  6  6  7  7  7  8  8  8
-                                     9  9  9  9  10 10 10 11 11 11
-                                     12 12 12 12 13 13 13 14 14 14
-                                     15 15 15 15 16 16 16 17 17 17
-                                     18 18 18 18 19 19 19)
-                                (fxlength n))))
-      (if (fx<? n (vector-ref '#(1
-                                 10
-                                 100
-                                 1000
-                                 10000
-                                 100000
-                                 1000000
-                                 10000000
-                                 100000000
-                                 1000000000
-                                 10000000000
-                                 100000000000
-                                 1000000000000
-                                 10000000000000
-                                 100000000000000
-                                 1000000000000000
-                                 10000000000000000
-                                 100000000000000000
-                                 1000000000000000000)
-                              y))
-          (fx- y 1)
-          y)))
   (define (positive n signlen)
-    (let (#;(signlen (fx- (fxarithmetic-shift-right n (fx- (fixnum-width) 1))))
-          (digits (fx+ (fxilog10 n) 1)))
+    (let ((digits (fx+ (fxilog10 n) 1)))
       (let ((ret (make-string (fx+ signlen digits))))
         (string-set! ret 0 #\-)
-        ;; TODO: this can be faster.
         (let lp ((n n)
                  (i (fx+ signlen digits)))
-          ;; (display (list 'n n 'i i)) (newline)
-          (let-values (((n digit) (fxdiv-and-mod n 10)))
+          (let-values ([(n digit) (fxdiv-and-mod n 10)])
             (string-set! ret (fx- i 1)
                          (integer->char
                           (fx+ digit (char->integer #\0))))
-            (unless (fxzero? n)
+            (unless (eqv? n 0)
               (lp n (fx- i 1)))))
         ret)))
   (if (fxnegative? n)
