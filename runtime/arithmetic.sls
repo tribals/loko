@@ -912,35 +912,32 @@
       (positive n 0)))
 
 (define (fx->binary-base n base)
-  ;; TODO: this code seems kinda dumb.
-  (define alphabet "0123456789ABCDEF")
-  (define fxasr fxarithmetic-shift-right)
-  (let ((shift (fx- (fxlength base) 1))
-        (mask (fx- base 1)))
-    (define (positive n signlen)
-      ;; TODO: do not divide, do not cons a closure
-      (let ((digits (fxdiv (fx+ (fxlength n) (fx- shift 1))
-                           shift)))
-        (let ((ret (make-string (fx+ signlen digits))))
+  (define (fx->binary-base* n mask shift digits)
+    (if (eqv? n (least-fixnum))
+        (let ((ret (make-string (fx+ digits 2) #\0)))
+          (string-set! ret 0 #\-)
+          (string-set! ret 1 #\1)
+          ret)
+        (let* ((signlen (fx- (fxarithmetic-shift-right n (fx- (fixnum-width) 1))))
+               (n (if (fxnegative? n) (fx- n) n))
+               (ret (make-string (fx+ signlen digits))))
           (string-set! ret 0 #\-)
           (let lp ((n n)
-                   (i (fx+ signlen digits)))
+                   (i (fx- (fx+ signlen digits) 1)))
             (let ((n (fxarithmetic-shift-right n shift))
                   (digit (fxand n mask)))
-              (string-set! ret (fx- i 1) (string-ref alphabet digit))
-              (unless (fxzero? n)
-                (lp n (fx- i 1)))))
-          ret)))
-    (cond ((fxnegative? n)
-           (cond ((eqv? n (least-fixnum))
-                  (let ((d (bitwise-arithmetic-shift-right (- (least-fixnum)) shift)))
-                    (string-append (positive d 1) "0")))
-                 (else
-                  (positive (fx- n) 1))))
-          ((fxzero? n)
-           (make-string 1 #\0))
-          (else
-           (positive n 0)))))
+              (string-set! ret i (string-ref "0123456789ABCDEF" digit))
+              (if (eqv? n 0)
+                  ret
+                  (lp n (fx- i 1))))))))
+  (cond
+    ((eqv? n 0)
+     (make-string 1 #\0))
+    (else
+     (case base
+       ((16) (fx->binary-base* n #xf 4 (fxdiv (fx+ (fxlength n) 3) 4)))
+       ((8)  (fx->binary-base* n #o7 3 (fxdiv (fx+ (fxlength n) 2) 3)))
+       (else (fx->binary-base* n #b1 1 (fxlength n)))))))
 
 (define (number? obj)
   ;; Collect all number types here. Anything that this returns true
@@ -2849,7 +2846,7 @@
     (let lp ((n n) (pad 0) (powers (powers-of-ten n)))
       ;; (display (list 'split 'n pad powers)) (newline)
       (cond ((fixnum? n)
-             (let ((str (if (eq? base 10)
+             (let ((str (if (eqv? base 10)
                             (fx->decimal n)
                             (fx->binary-base n base))))
                (do ((i (string-length str) (fx+ i 1)))
