@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -420,9 +420,24 @@
                     (integer? idx) (>= idx 0) (eqv? 0 (mod idx alignment))
                     (F native-name bv idx^ v)))]
             [_ #f])]))
+      ((fxior)
+       (let-values ([(constop* op*) (partition const? operand*)])
+         (let* ((const* (map const-value constop*))
+                (const (if (for-all target-fixnum? const*)
+                           (fold-left bitwise-ior (fxior) const*)
+                           0)))
+           (match op*
+             [() (make-const const #f)]
+             [(x) (if (eqv? const 0)
+                      #f
+                      (F 'fxior x (make-const const #f)))]
+             [_ (let lp ((op* (if (eqv? const 0) op* (cons (make-const const #f) op*))))
+                  (match op*
+                    [(a b) (F 'fxior a b)]
+                    [(a b c) (F 'fxior (F 'fxior a b) c)]
+                    [(a b . x*) (F 'fxior (F 'fxior a b) (lp x*))]))]))))
       ;; TODO: bytevector-[su]int-{ref,set!} can sometimes be
       ;; rewritten to better procedures.
-      ;; TODO: fxior, remove 0 arguments
       (else #f))))
 
 (define (cp0-call e operand* source ctxt env ec sc)
