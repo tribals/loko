@@ -832,17 +832,23 @@
           ;; elif: d>0 && n<0: n = n - d + 1
           (cond ((negative? d)
                  ;; if n<0: n = n + d + 1
-                 (let ((t (reg)))
-                   ;; n+=(n>>w)&(d+1)
-                   (emit `(lea ,t (mem+ ,n-reg ,(+ d 1)))
-                         `(test ,n-reg ,n-reg)
-                         `(cmovs ,n-reg ,t))))
+                 ;; n+=(n>>w)&(d+1)
+                 (let ((skip (vector 'div-skip))
+                       (c-reg (reg)))
+                   (emit `(test ,n-reg ,n-reg)
+                         `(jns ,skip))
+                   (emit `(mov ,c-reg ,(+ d 1))
+                         `(add ,n-reg ,c-reg))
+                   (emit `(%label ,skip))))
                 (else
                  ;; if n<0: n = n - d + 1
-                 (let ((t (reg)))
-                   (emit `(lea ,t (mem+ ,n-reg ,(- d) 1))
-                         `(test ,n-reg ,n-reg)
-                         `(cmovs ,n-reg ,t)))))
+                 (let ((skip (vector 'div-skip))
+                       (c-reg (reg)))
+                   (emit `(test ,n-reg ,n-reg)
+                         `(jns ,skip))
+                   (emit `(mov ,c-reg ,(+ (- d) 1))
+                         `(add ,n-reg ,c-reg))
+                   (emit `(%label ,skip)))))
           ;; TODO: would it make sense to swap around the args to IMUL?
           (emit `(mov ,M-reg ,M))
           (emit `(mov rax ,n-reg))
@@ -861,10 +867,15 @@
                   `(add rdx ,t)))
           ;; The remainder ends up in r.
           (let ((t (reg)))
-            ;; TODO: BLAH. d can't always be an immediate!
             ;; TODO: adjust rdx before? maybe copy unadjusted n into r, too?
-            (emit `(imul ,t rdx ,d)
-                  `(sub ,r ,t)))
+            (cond ((<= (- (expt 2 31)) d (- (expt 2 31) 1))
+                   (emit `(imul ,t rdx ,d)))
+                  (else
+                   (let ((d-reg (reg)))
+                     (emit `(mov ,t rdx)
+                           `(mov ,d-reg ,d)
+                           `(imul ,t ,d-reg)))))
+            (emit `(sub ,r ,t)))
           (emit `(sal rdx ,(shift 'fixnum))
                 `(sal ,r ,(shift 'fixnum)))
           (values 'rdx r)))))
