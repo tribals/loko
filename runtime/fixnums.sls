@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -100,19 +100,19 @@
 
 (define fxmax
   (case-lambda
-    ((a) (assert (fixnum? a)) a)
     ((a b) (if (fx>? a b) a b))
     ((a b c)
      (fxmax a (fxmax b c)))
+    ((a) (assert (fixnum? a)) a)
     ((a b c . x)
      (fold-left sys:fxmax (fxmax a b c) x))))
 
 (define fxmin
   (case-lambda
-    ((a) (assert (fixnum? a)) a)
     ((a b) (if (fx<? a b) a b))
     ((a b c)
      (fxmin a (fxmin b c)))
+    ((a) (assert (fixnum? a)) a)
     ((a b c . x)
      (fold-left sys:fxmin (fxmin a b c) x))))
 
@@ -124,8 +124,8 @@
 
 (define fx-
   (case-lambda
-    ((a) (sys:fx- a))
-    ((a b) (sys:fx- a b))))
+    ((a b) (sys:fx- a b))
+    ((a) (sys:fx- a))))
 
 ;; Euclidean division.
 (define (fxdiv-and-mod n d)
@@ -320,12 +320,12 @@
 
 (define (fxrotate-bit-field n start end count)
   (let ((width (sys:fx- end start)))
-    (fxcopy-bit-field n start end
-                      (sys:fxior
-                       (sys:fxarithmetic-shift-left
-                        (sys:fxbit-field n start (fx- end count)) count)
-                       (sys:fxarithmetic-shift-right
-                        (sys:fxbit-field n start end) (fx- width count))))))
+    (sys:fxcopy-bit-field n start end
+                          (sys:fxior
+                           (sys:fxarithmetic-shift-left
+                            (sys:fxbit-field n start (fx- end count)) count)
+                           (sys:fxarithmetic-shift-right
+                            (sys:fxbit-field n start end) (fx- width count))))))
 
 (define (fxreverse-bit-field v start end)
   (define fxasl sys:fxarithmetic-shift-left)
@@ -385,14 +385,14 @@
   (assert (fixnum? v))
   (cond ((fx=? (fixnum-width) 61)
          (fxior (fxasr
-                 (fxreverse-bit-field61 (fxbit-field v start end))
+                 (fxreverse-bit-field61 (sys:fxbit-field v start end))
                  (fx- 60 end))
-                (fxcopy-bit-field v start end 0)))
+                (sys:fxcopy-bit-field v start end 0)))
         ((fx=? (fixnum-width) 30)
          (fxior (fxasr
-                 (fxreverse-bit-field30 (fxbit-field v start end))
+                 (fxreverse-bit-field30 (sys:fxbit-field v start end))
                  (fx- 29 end))
-                (fxcopy-bit-field v start end 0)))
+                (sys:fxcopy-bit-field v start end 0)))
         (else
          (do ((i start (fx+ i 1))
               (ret 0 (if (fxbit-set? v i)
@@ -400,4 +400,4 @@
                          ret)))
              ((fx=? i end)
               (fxior (fxasl ret start)
-                     (fxcopy-bit-field v start end 0))))))))
+                     (sys:fxcopy-bit-field v start end 0))))))))
