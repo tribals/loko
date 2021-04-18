@@ -22,7 +22,7 @@
         "2937e034f9174644941096c0b14d7c00c377a1fdc71a8b824296b7400b19625e")))
   ((name "machine-code")
     (location
-      (url "https://archive.akkuscm.org/archive/pkg/m/machine-code_2.1.0_repack.tar.xz"))
+      (url "https://archive.akkuscm.org/archive/pkg/m/machine-code_2.2.0_repack.tar.xz"))
     (content
       (sha256
-        "8e67f8abb67501a1b7c434e8c60b153e6095c6e19b64955ed8d83c38234453a6"))))
+        "4012c1ecac3b3f1166810ab398f94db4909f31c396c33ce645a0c3e5a2a73ee5"))))

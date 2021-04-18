@@ -975,17 +975,7 @@
       r1))
 
   (define (cg-void ctxt)
-    ;; XXX: the assembler needs some sort of $ label if the version
-    ;; below is going to be better.
-    (unless (eq? ctxt 'effect)
-      (if #t
-          (emit `(lea rax (mem+ rip))
-                `(shl rax ,(shift 'void))
-                `(or rax ,(tag 'void)))
-          (let ((l (vector 'void-here)))
-            (emit `(%label ,l)
-                  `(mov rax (+ (bitwise-arithmetic-shift-left ,l ,(shift 'void))
-                               ,(tag 'void)))))))
+    (emit `(mov rax (+ (<< $ ,(shift 'void)) ,(tag 'void))))
     'rax)
 
   (define (cg-source src)
