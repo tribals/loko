@@ -1283,10 +1283,10 @@
          ;; 224D47: 33C9                           (xor ecx ecx)
          ;; 224D49: 483BC1                         (cmp rax rcx)
          ([('xor (? register32+? r32) r32)
-           ('cmp reg (? (lambda (x)
-                          (and (register64? x)
-                               (= (register-index x)
-                                  (register-index r32))))))
+           ('cmp (? register32+? reg) (? (lambda (x)
+                                           (and (register64? x)
+                                                (= (register-index x)
+                                                   (register-index r32))))))
            . _]
           (and (dead? reg (line-deads bl))
                (list #b11
