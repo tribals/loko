@@ -581,7 +581,7 @@
                 ;; Full uses is handled by a %comment
                 (bitwise-ior (register-set 'rax 'rsp)
                              (operand (cadr inst))))]))
-    ((mov movq movd)
+    ((mov)
      (let ((dst (cadr inst)) (src (caddr inst)))
        (cond
          ((partial-write? dst)
@@ -600,6 +600,13 @@
                         (else 'move))
                   (address/w dst)
                   (bitwise-ior (operand src) (address/c dst)))))))
+    ((movq movd)
+     (let ((dst (cadr inst)) (src (caddr inst)))
+       (values (cond ((memory? dst) 'store)
+                     ((memory? src) 'load)
+                     (else 'arithmetic))
+               (address/w dst)
+               (bitwise-ior (operand src) (address/c dst)))))
     ((movzx movsx movsxd)
      (let ((dst (cadr inst)) (src (caddr inst)))
        (values (if (memory? dst) 'store (if (memory? src) 'load 'arithmetic))
