@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -414,10 +414,13 @@
            (vector-map strip-gensyms x))
           (else x)))
 
-  (define (print . x)
-    (when debug
-      (for-each display x)
-      (newline)))
+  (define-syntax print
+    (lambda (x)
+      (syntax-case x ()
+        [(_ x* ...)
+         #'(when debug
+             (display x*) ...
+             (newline))])))
 
   (define *register-names* (host-convention 'register-names))
   (define *scratch* (host-convention 'scratch))
@@ -936,29 +939,22 @@
   (define (remove-unreachable-code! bblk*)
     ;; (requires setup-flow!)
     (define changes #f)
-    #;
+    (when debug
+      (print ";; Remove unreachable code"))
     (gap-filter! (lambda (cblk)
                    (cond ((and (not (bblk-label cblk))
                                (bblk-has-no-effect? cblk))
                           (set! changes #t)
-                          (print ";;; OPT: unreachable code")
+                          (when debug
+                            (print ";;; OPT: empty basic block"))
                           #f)
-                         ((or (bblk-label cblk)
+                         ((or (bblk-immortal? cblk)
                               (not (null? (bblk-pred* cblk))))
                           #t)
                          (else
                           (set! changes #t)
-                          (print ";;; OPT: unreachable code")
-                          #f)))
-                 bblk*)
-    (when debug
-      (print ";; Remove unreachable code"))
-    (gap-filter! (lambda (cblk)
-                   (cond ((or (bblk-immortal? cblk)
-                              (not (null? (bblk-pred* cblk)))))
-                         (else
-                          (set! changes #t)
-                          (print ";;; OPT: unreachable code")
+                          (when debug
+                            (print ";;; OPT: unreachable code"))
                           #f)))
                  bblk*)
     (when changes
@@ -2521,34 +2517,41 @@
     ;; returned. Guesses must be made.
     (let ((loop (bblk-loop cblk)))
       (cond ((null? (cdr succ*))
+             (print "No choice, using " (bblk-number (car succ*)))
              (car succ*))
-            ;; ;; If one of the blocks has already been emitted, then the
-            ;; ;; other block should be used.
-            ;; ((bblk-done? (cadr succ*)) (car succ*))
-            ;; ((bblk-done? (car succ*)) (cadr succ*))
+            ;; If one of the blocks has already been emitted, then the
+            ;; other block should be used.
+            ((bblk-done? (cadr succ*)) (car succ*))
+            ((bblk-done? (car succ*)) (cadr succ*))
             ;; Blocks that call the GC should not be fallthrough.
             ((block-unlikely? (car succ*))
-             ;; (print "This is an unlikely block:")
-             ;; (print-block (car succ*))
+             (print "Block " (bblk-number (car succ*)) " is unlikely")
              (cadr succ*))
+            ((block-unlikely? (cadr succ*))
+             (print "Block " (bblk-number (cadr succ*)) " is unlikely")
+             (car succ*))
             ((block-likely? (car succ*))
+             (print "Block " (bblk-number (car succ*)) " is likely")
              (car succ*))
             ;; Falling through to your loop header is not very nice
             ((and loop (eq? (cadr succ*) (loop-header loop)))
+             (print "Not the loop header")
              (car succ*))
             ;; XXX: maybe always pick the one with the deepest loop nesting level?
-            ((>= (bblk-loopnest cblk) (bblk-loopnest (cadr succ*)))
+            ((fx>=? (bblk-loopnest cblk) (bblk-loopnest (cadr succ*)))
              ;; There was a branch to a block that's in the same loop
              ;; nesting level, pick that one as the new fallthrough.
+             (print "Using the deeper loop")
              (cadr succ*))
-            #;
-            ((> (gap-bottom (bblk-line* (car succ*)))
-                (gap-bottom (bblk-line* (cadr succ*))))
+            ((fx>? (gap-bottom (bblk-line* (car succ*)))
+                   (gap-bottom (bblk-line* (cadr succ*))))
              ;; The block with the fewer instructions might be a
-             ;; nice fallthrough?
+             ;; nice fallthrough.
+             (print "Using the shorter block")
              (cadr succ*))
             (else
              ;; Pick whatever was the fallthrough before.
+             (print "Using the default")
              (car succ*)))))
 
   (define (setup-branch! bblk* cblk fallthrough target alternative*)
@@ -2596,6 +2599,12 @@
              (assert (null? alternative*))
              (set-line-inst! last (normal-branch (line-inst last)
                                                  (label->target (bblk-label target)))))
+
+            ((not fallthrough)
+             (unless (memq (branch-target last) '(bad-mv-let))
+               (error 'setup-branch! "Branch with no fallthrough"
+                      (bblk-number cblk))))
+
             ;; There is a branch at the end of the block. Now the
             ;; job is to rewrite it if the target of the old branch
             ;; was to the new fallthrough.
@@ -2609,7 +2618,7 @@
                  ;; TODO: it would be nice if this wasn't necessary,
                  ;; if this could just abort the optimization
                  ;; attempt...
-                 (error 'setup-branch "Could not reverse a new branch" (line-inst last)))
+                 (error 'setup-branch! "Could not reverse a new branch" (line-inst last)))
                (set-line-inst! last reversed)
                (setup-line! last)))
             (else #f))))
@@ -2624,46 +2633,50 @@
                (map bblk-number (bblk-succ* cblk)))
         (print ";; wait*: " (map bblk-number wait*)
                " ret*: " (map bblk-number ret*)))
-      (let ((succ* (bblk-succ* cblk))
-            (ret* (cons cblk ret*)))
-        (set-bblk-done! cblk)
-        (cond
-          ((null? succ*)
-           ;; This block has no successors, so one of the blocks
-           ;; in the wait list must be visited now.
-           (pop-a-block wait* ret*))
-          (else
-           (let* ((fallthrough (best-successor cblk succ*))
-                  (branch* (remq fallthrough succ*))
-                  (wait* (append (remp bblk-done? branch*)
-                                 (remq fallthrough wait*))))
-             (when debug
-               (print ";;  best: " (bblk-number fallthrough) "  branches to: "
-                      (map bblk-number branch*)))
-             (cond
-               ((and (bblk-done? fallthrough)
-                     (null? branch*))
-                ;; The preferred fallthrough is already in ret*, but
-                ;; there aren't any branches.
-                (setup-branch! bblk* cblk #f fallthrough branch*)
-                (pop-a-block wait* ret*))
-               ((bblk-done? fallthrough)
-                ;; The preferred fallthrough is already in ret* and
-                ;; can't be placed there again (unless it's copied).
-                ;; Make a new fallthrough. TODO: host convention
-                (let* ((jump (new-line `(jmp ,(label->target (bblk-label fallthrough)))
-                                       0 0 0))
-                       (jblk (new-bblk (list (vector 'reorder-jump))
-                                       (list->gap (list jump)))))
-                  (setup-line! jump)
-                  (setup-branch! bblk* cblk fallthrough jblk branch*)
-                  (pop-a-block wait* (cons jblk ret*))))
-               (else
-                (setup-branch! bblk* cblk fallthrough fallthrough branch*)
-                (walk-successors fallthrough wait* ret*))))))))
+      (unless (bblk-done? cblk)
+        (let ((succ* (bblk-succ* cblk))
+              (ret* (cons cblk ret*)))
+          (set-bblk-done! cblk)
+          (cond
+            ((null? succ*)
+             ;; This block has no successors, so one of the blocks
+             ;; in the wait list must be visited now.
+             (pop-a-block wait* ret*))
+            (else
+             (let* ((fallthrough (best-successor cblk succ*))
+                    (branch* (remq fallthrough succ*))
+                    (wait* (append (remp bblk-done? branch*)
+                                   (remq fallthrough wait*))))
+               (when debug
+                 (print ";;  best fallthrough of " (bblk-number cblk) " is "
+                        (bblk-number fallthrough) ", other branches: "
+                        (map bblk-number branch*)))
+               (cond
+                 ((and (bblk-done? fallthrough)
+                       (null? branch*))
+                  ;; The preferred fallthrough is already in ret*, but
+                  ;; there aren't any branches.
+                  (setup-branch! bblk* cblk #f fallthrough branch*)
+                  (pop-a-block wait* ret*))
+                 ((bblk-done? fallthrough)
+                  ;; The preferred fallthrough is already in ret* and
+                  ;; can't be placed there again (unless it's copied).
+                  ;; Make a new fallthrough. TODO: host convention
+                  (let* ((jump (new-line `(jmp ,(label->target (bblk-label fallthrough)))
+                                         0 0 0))
+                         (jblk (new-bblk (list (vector 'reorder-jump))
+                                         (list->gap (list jump)))))
+                    (setup-line! jump)
+                    (setup-branch! bblk* cblk fallthrough jblk branch*)
+                    (pop-a-block wait* (cons jblk ret*))))
+                 (else
+                  (setup-branch! bblk* cblk fallthrough fallthrough branch*)
+                  (walk-successors fallthrough wait* ret*)))))))))
     (define (pop-a-block wait* ret*)
       (if (pair? wait*)
-          (walk-successors (car wait*) (cdr wait*) ret*)
+          (if (bblk-done? (car wait*))
+              (pop-a-block (cdr wait*) ret*)
+              (walk-successors (car wait*) (cdr wait*) ret*))
           (finish-up ret*)))
     (define (finish-up ret*)
       ;; Last add all blocks that are IMMORTAL but not DONE
