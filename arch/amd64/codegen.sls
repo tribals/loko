@@ -393,6 +393,12 @@
              (const? (infer-expr x))
              (fixnum? (const-value (infer-expr x))))))
 
+  (define (constant-s31? op)
+    (and (constant? op)
+         (let ((c (constant-value op)))
+           (and (fixnum? c)
+                (<= (- (expt 2 31)) c (- (expt 2 31) 1))))))
+
   (define (cg-branch-instrumentation)
     ;; AFL instrumentation.
     (when use-branch-instrumentation
@@ -975,8 +981,9 @@
       r1))
 
   (define (cg-void ctxt)
-    (emit `(mov rax (+ (<< $ ,(shift 'void)) ,(tag 'void))))
-    'rax)
+    (let ((r (reg)))
+      (emit `(mov ,r (+ (<< $ ,(shift 'void)) ,(tag 'void))))
+      r))
 
   (define (cg-source src)
     (when (const? src)
@@ -994,9 +1001,6 @@
                ((error assertion-violation assertion-error
                        undefined-variable
                        raise raise-continuable)
-                ;; Tell the basic block reordering that branches to
-                ;; these blocks are probably not going to be taken.
-                ;; TODO: (apply assertion-violation ...)
                 (emit '(%comment unlikely))))
              (cg (make-funcall (make-funcall (make-primref '$global-ref)
                                              (list (make-const location #f))
@@ -1004,7 +1008,22 @@
                                operand* #f #f)
                  ctxt env tail?)))
           (else
-           (error who "TODO: more primitives..." name))))
+           (error who "Missing primitive" name))))
+
+  (define (cg-primcall-proc* name loc* ctxt env tail?)
+    (cond ((primlocs name) =>
+           (lambda (location)
+             (case name
+               ((error assertion-violation assertion-error
+                       undefined-variable
+                       raise raise-continuable)
+                (emit '(%comment unlikely))))
+             (cg-funcall* #f (make-funcall (make-primref '$global-ref)
+                                           (list (make-const location #f))
+                                           #f #f)
+                          loc* ctxt env tail?)))
+          (else
+           (error who "Missing primitive" name))))
 
   (define (cg-explicit-check-pair? reg)
     (when explicit-checks
@@ -1028,6 +1047,25 @@
   (define (inferred-as? op type)
     (and (infer? op)
          (eq? type (car (infer-facts op)))))
+
+  (define cg-check-fixnum*
+    (case-lambda
+      ((reg1 op failure)
+       (unless (inferred-as? op 'fixnum)
+         (emit `(test ,reg1 ,(mask 'fixnum))
+               `(jnz ,failure))))
+      ((reg1 op1 reg2 op2 failure)
+       (cond
+         ((inferred-as? op1 'fixnum)
+          (cg-check-fixnum* reg2 op2 failure))
+         ((inferred-as? op2 'fixnum)
+          (cg-check-fixnum* reg1 op1 failure))
+         (else
+          (let ((tmp (reg)))
+            (emit `(mov ,tmp ,reg1))
+            (emit `(or ,tmp ,reg2)
+                  `(test ,tmp ,(mask 'fixnum))
+                  `(jnz ,failure))))))))
 
   (define cg-check-fixnum?
     (case-lambda
@@ -1304,24 +1342,26 @@
                     (emit `(jno ,proceed)))
                   tmp1)))))
       ((fx-)
-       (cond ((null? (cdr operand*))
-              (let ((r (reg)))
-                (emit `(mov ,r ,(cg (car operand*) 'value env #f)))
-                (cg-check-fixnum? r (car operand*))
-                (with-restart-handler (overflow proceed)
-                  (emit `(neg ,r))
-                  (emit `(jno ,proceed)))
-                r))
-             (else
-              (let ((op1 (reg)) (op2 (reg)))
-                (emit `(mov ,op1 ,(cg (car operand*) 'value env #f)))
-                (emit `(mov ,op2 ,(cg (cadr operand*) 'value env #f)))
-                (cg-check-fixnum? op1 (car operand*)
-                                  op2 (cadr operand*))
-                (with-restart-handler (overflow proceed)
-                  (emit `(sub ,op1 ,op2))
-                  (emit `(jno ,proceed)))
-                op1))))
+       (match operand*
+         [(op)
+          (let ((r (reg)))
+            (emit `(mov ,r ,(cg op 'value env #f)))
+            (cg-check-fixnum? r op)
+            (with-restart-handler (overflow proceed)
+              (emit `(neg ,r))
+              (emit `(jno ,proceed)))
+            r)]
+         [(op1 op2)
+          (let ((op1 (reg)) (op2 (reg)))
+            (emit `(mov ,op1 ,(cg (car operand*) 'value env #f)))
+            (emit `(mov ,op2 ,(cg (cadr operand*) 'value env #f)))
+            (cg-check-fixnum? op1 (car operand*)
+                              op2 (cadr operand*))
+            (with-restart-handler (overflow proceed)
+              (emit `(sub ,op1 ,op2))
+              (emit `(jno ,proceed)))
+            op1)]
+         [_ (cg-primcall-proc name operand* ctxt env tail?)]))
       ((fxnot)
        (assert (eqv? (length operand*) 1))
        (let ((r (reg)))
@@ -1386,10 +1426,7 @@
          (cond
            ((and (constant? op1) (not (constant? op2)))
             (f op2 op1))
-           ((and (constant? op2)
-                 (let ((c (constant-value op2)))
-                   (and (fixnum? c)
-                        (<= (- (expt 2 31)) c (- (expt 2 31) 1)))))
+           ((constant-s31? op2)
             (let ((ret (reg)) (tmp (reg)))
               (emit `(mov ,tmp ,(cg op1 'value env #f)))
               (cg-check-fixnum? tmp op1)
@@ -2073,10 +2110,6 @@
          (emit `(mov ,tmp ,%heap-rem)
                `(sal ,tmp ,(shift 'fixnum)))
          tmp))
-      ;; (($current-closure)
-      ;;  ;; Obviously there can't be a closure for this, because it
-      ;;  ;; would return bogus information.
-      ;;  %closure)
       (($stack-pointer)               ;not unsafe, but obnoxious
        ;; For stack traces.
        (let ((tmp (reg)))
@@ -2084,7 +2117,12 @@
                `(sal ,tmp ,(shift 'fixnum)))
          tmp))
 
-      ;; ((apply) (cg-apply operand* ctxt env tail?))
+      ((apply)
+       (match operand*
+         [(op . opnd*)
+          (cg-apply op opnd* ctxt env tail?)]
+         [_
+          (cg-primcall-proc name operand* ctxt env tail?)]))
 
       ;; (loko system unsafe)
       ((syscall) (cg-syscall #f operand* ctxt env))
@@ -2351,6 +2389,66 @@
             op0)]
          [_ (cg-primcall-proc name operand* ctxt env tail?)]))
 
+      ;; Generic arithmetic specialized for fixnums
+      ((+ - *)
+       (match operand*
+         [(a b)
+          (let ((fallback (vector 'fallback name))
+                (proceed (vector 'proceed name)))
+            (let* ((op0 (reg)) (op1 (reg)) (ret (reg)))
+              (emit `(mov ,op0 ,(cg a 'value env #f)))
+              (emit `(mov ,op1 ,(cg b 'value env #f)))
+              (cg-check-fixnum* op0 a op1 b fallback)
+              (emit `(mov ,ret ,op0))
+              (case name
+                ((+) (emit `(add ,ret ,op1)))
+                ((-) (emit `(sub ,ret ,op1)))
+                ((*)
+                 (let lp ((a a) (b b) (op0 op0) (op1 op1))
+                   (cond
+                     ((and (constant? a) (not (constant? b)))
+                      (lp b a op1 op0))
+                     ((constant-s31? b)
+                      (emit `(imul ,ret ,op0 ,(constant-value b))))
+                     (else
+                      (emit `(mov ,ret ,op0) ;do not clobber op0
+                            `(sar ,ret ,(shift 'fixnum))
+                            `(imul ,ret ,op1)))))))
+              (emit `(jo ,fallback))
+              (emit `(jmp ,proceed))
+              (emit `(%label ,fallback))
+              (emit `(%comment unlikely))
+              (emit `(mov ,ret ,(cg-primcall-proc* name (list op0 op1) ctxt env tail?)))
+              (emit `(%label ,proceed))
+              ret))]
+         [_ (cg-primcall-proc name operand* ctxt env tail?)]))
+
+      ((= < > <= >=)
+       (match operand*
+         [(a b)
+          (let ((fallback (vector 'fallback '=))
+                (proceed (vector 'proceed '=)))
+            (let* ((op0 (reg)) (op1 (reg)) (ret (reg)))
+              (emit `(mov ,op0 ,(cg a 'value env #f)))
+              (emit `(mov ,op1 ,(cg b 'value env #f)))
+              (cg-check-fixnum* op0 a op1 b fallback)
+              (emit `(cmp ,op0 ,op1))
+              ;; TODO: In test context, do the branch directly.
+              (emit `(mov ,ret ,(cg-test 'value (case name
+                                                  ((=) 'rflags.z)
+                                                  ((<) 'rflags.l)
+                                                  ((>) 'rflags.g)
+                                                  ((>=) 'rflags.ge)
+                                                  ((<=) 'rflags.le)))))
+              (emit `(jmp ,proceed))
+              (emit `(%label ,fallback))
+              (emit `(%comment unlikely))
+              (let ((ret^ (cg-primcall-proc* name (list op0 op1) ctxt env tail?)))
+                (emit `(mov ,ret ,ret^))
+                (emit `(%label ,proceed))
+                ret)))]
+         [_ (cg-primcall-proc name operand* ctxt env tail?)]))
+
       (else
        (cg-primcall-proc name operand* ctxt env tail?))))
 
@@ -2547,8 +2645,62 @@
                 (emit `(jmp (mem64+ ,%closure ,(fx- (tag 'procedure)))))
                 (cg-void ctxt)))))))))
 
+  ;; Call a function using arguments already in pseudo registers.
+  (define (cg-funcall* label operator loc* ctxt env tail?)
+    (define operand-length (length loc*))
+    (cond
+      ((not tail?)                  ;not a tail call
+       (emit `(mov ,%closure ,(cg operator 'value env #f)))
+       ;; Move the arguments into place (making room for the
+       ;; return address written by call).
+       (do ((reg* %arg-reg* (cdr reg*))
+            (loc* loc* (cdr loc*)))
+           ((or (null? reg*) (null? loc*))
+            (do ((i -16 (fx- i 8))
+                 (loc* loc* (cdr loc*)))
+                ((null? loc*))
+              (emit `(mov (mem64+ rsp ,i) ,(car loc*)))))
+         (emit `(mov ,(car reg*) ,(car loc*))))
+       ;; Pass the number of arguments.
+       (emit `(mov ,%arg-count ,(immediate (fx- operand-length))))
+       (emit `(%comment call normal ,operand-length))
+       (if label
+           (with-new-frame ()
+             (emit `(call ,label)))
+           (with-new-frame ()
+             (emit `(call (mem64+ ,%closure ,(fx- (tag 'procedure)))))))
+       (emit `(mov ,%closure ,(lookup %closure env)))
+       'rax)
+      (else                         ;tail call
+       ;; TODO: evaluating the operator might create a closure.
+       ;; that shouldn't be necessary if this is a self-call. just
+       ;; reload %closure?
+       (emit `(mov ,%closure ,(cg operator 'value env #f)))
+       (cg-restore-callee-save env)
+       ;; The arguments have been stored in pseudo registers
+       ;; (which might be spilled, but not into the reserved part
+       ;; of the frame). The part of the frame storing the
+       ;; incoming arguments is no longer needed.
+       (do ((reg* %arg-reg* (cdr reg*))
+            (loc* loc* (cdr loc*)))
+           ((or (null? reg*) (null? loc*))
+            (do ((i -8 (fx- i 8))
+                 (loc* loc* (cdr loc*)))
+                ((null? loc*))
+              (emit `(mov (mem64+ rsp ,i LOCALS) ,(car loc*)))))
+         (emit `(mov ,(car reg*) ,(car loc*))))
+       (emit `(mov ,%arg-count ,(immediate (fx- operand-length))))
+       ;; Get space for outgoing arguments.
+       (emit `(%comment reserve-frame-space
+                        ,(fxmax 0 (fx- operand-length (length %arg-reg*)))))
+       (cg-deallocate-frame)
+       (emit `(%comment call tail ,operand-length))
+       (if label
+           (emit `(jmp ,label))
+           (emit `(jmp (mem64+ ,%closure ,(fx- (tag 'procedure))))))
+       (cg-void ctxt))))
+
   (define (cg-funcall label operator operand* ctxt env tail?)
-    (define operand-length (length operand*))
     (let lp ((operand* operand*) (loc* '()))
       (cond
         ;; Store operands in pseudo registers (loc*).
@@ -2556,57 +2708,8 @@
          (let ((loc (reg)))
            (emit `(mov ,loc ,(cg (car operand*) 'value env #f)))
            (lp (cdr operand*) (cons loc loc*))))
-        ;; Done with the operands.
-        ((not tail?)                  ;not a tail call
-         (emit `(mov ,%closure ,(cg operator 'value env #f)))
-         ;; Move the arguments into place (making room for the
-         ;; return address written by call).
-         (do ((reg* %arg-reg* (cdr reg*))
-              (loc* (reverse loc*) (cdr loc*)))
-             ((or (null? reg*) (null? loc*))
-              (do ((i -16 (fx- i 8))
-                   (loc* loc* (cdr loc*)))
-                  ((null? loc*))
-                (emit `(mov (mem64+ rsp ,i) ,(car loc*)))))
-           (emit `(mov ,(car reg*) ,(car loc*))))
-         ;; Pass the number of arguments.
-         (emit `(mov ,%arg-count ,(immediate (fx- operand-length))))
-         (emit `(%comment call normal ,operand-length))
-         (if label
-             (with-new-frame ()
-               (emit `(call ,label)))
-             (with-new-frame ()
-               (emit `(call (mem64+ ,%closure ,(fx- (tag 'procedure)))))))
-         (emit `(mov ,%closure ,(lookup %closure env)))
-         'rax)
-        (else                         ;tail call
-         ;; TODO: evaluating the operator might create a closure.
-         ;; that shouldn't be necessary if this is a self-call. just
-         ;; reload %closure?
-         (emit `(mov ,%closure ,(cg operator 'value env #f)))
-         (cg-restore-callee-save env)
-         ;; The arguments have been stored in pseudo registers
-         ;; (which might be spilled, but not into the reserved part
-         ;; of the frame). The part of the frame storing the
-         ;; incoming arguments is no longer needed.
-         (do ((reg* %arg-reg* (cdr reg*))
-              (loc* (reverse loc*) (cdr loc*)))
-             ((or (null? reg*) (null? loc*))
-              (do ((i -8 (fx- i 8))
-                   (loc* loc* (cdr loc*)))
-                  ((null? loc*))
-                (emit `(mov (mem64+ rsp ,i LOCALS) ,(car loc*)))))
-           (emit `(mov ,(car reg*) ,(car loc*))))
-         (emit `(mov ,%arg-count ,(immediate (fx- operand-length))))
-         ;; Get space for outgoing arguments.
-         (emit `(%comment reserve-frame-space
-                          ,(fxmax 0 (fx- operand-length (length %arg-reg*)))))
-         (cg-deallocate-frame)
-         (emit `(%comment call tail ,operand-length))
-         (if label
-             (emit `(jmp ,label))
-             (emit `(jmp (mem64+ ,%closure ,(fx- (tag 'procedure))))))
-         (cg-void ctxt)))))
+        (else
+         (cg-funcall* label operator (reverse loc*) ctxt env tail?)))))
 
   (define (cg-mv-call x ctxt env tail?)
     (define num-arg-regs (length %arg-reg*))
@@ -2965,9 +3068,6 @@
                 (exit (label 'if-exit)))
            (let ((Jcc (or (rflags->Jcc result)
                           (begin
-                            ;; TODO: this would be more robust if it
-                            ;; didn't assume that result can't be an
-                            ;; rflags that just wasn't in the table
                             (emit `(cmp ,result ,(immediate #f)))
                             'je))))
              (emit `(,Jcc ,alternative)))
@@ -2986,15 +3086,8 @@
               (operand* (funcall-operand* x)))
          (cond
            ((primref? operator)
-            (let ((name (primref-name operator)))
-              (cond
-                ((and (eq? name 'apply) (pair? operand*) #;(pair? (cdr operand*)))
-                 ;; TODO: known-label calls
-                 (cg-apply (car operand*) (cdr operand*) ctxt env tail?))
-                (else
-                 (cg-primcall (primref-name operator) operand* ctxt env tail?)))))
+            (cg-primcall (primref-name operator) operand* ctxt env tail?))
            (else
-            ;; TODO: get the label of the correct case-lambda body
             (cg-funcall (funcall-label x) operator operand* ctxt env tail?)))))
 
       ((primref? x)
@@ -3023,7 +3116,6 @@
        (emit `(jmp ,(goto-label x)))
        (cg-void ctxt))
       ((tagbody? x)
-       ;; TODO: what is the return value of a tagbody anyway?
        (cg-source (tagbody-source x))
        (emit `(%label ,(tagbody-label x)))
        (cg (tagbody-body x) 'value env tail?))
