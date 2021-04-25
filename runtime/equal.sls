@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -50,8 +50,8 @@
         ;; Exact numbers
         ((fixnum? x) (and (fixnum? y) (fx=? x y)))
         ((int? x) (and (int? y) (= x y)))
+        ((ratnum? x) (and (ratnum? y) (= x y)))
         ;; Sometimes exact numbers
-        ((ratnum? x) (and (ratnum? y) (eq? (exact? x) (exact? y)) (= x y)))
         ((compnum? x) (and (compnum? y) (eq? (exact? x) (exact? y)) (= x y)))
         ;; Inexact numbers
         ((flonum? x)
