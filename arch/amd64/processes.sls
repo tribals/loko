@@ -28,7 +28,8 @@
     (only (loko) machine-type)
     (loko system unsafe)
     (loko system $primitives)
-    (except (loko system $host) $process-start))
+    (except (loko system $host) $process-start)
+    (srfi :98 os-environment-variables))
 
 (define ($process-start area)
   ;; TODO: most of this should be replaced with a real virtual
@@ -39,10 +40,14 @@
   (define T (* 1024 G))
   (define MARK-AND-SWEEP-TOP (* 1 T))
   (define STACK-SIZE (* 128 M))
-  ;; XXX: This is a short-sighted fix to allow self-compilation
-  (define HEAP-SIZE (if (not (eq? (vector-ref (machine-type) 1) 'pc))
-                        (* 1024 M)
-                        (* 256 M)))
+  (define HEAP-SIZE
+    (cond ((get-environment-variable "LOKO_HEAP") =>
+           (lambda (megs)
+             (* M (string->number megs))))
+          ((eq? (vector-ref (machine-type) 1) 'pc)
+           (* 256 M))
+          (else
+           (* 1024 M))))
   (define VIRTUAL-ADDRESS-TOP (expt 2 (- 48 1)))
   (define (stack-area n)
     (assert (and (fixnum? n) (not (fxnegative? n))))
@@ -57,6 +62,7 @@
         (error 'heap-area "There is no heap area with this number" n))
       start))
   (define PROCESS-SAVE-SIZE 4096)
+  (assert (fx>=? area 1))
   (let ((start-current-heap (heap-area area))
         (size-current-heap (fxdiv HEAP-SIZE 2))
         (start-other-heap (fx+ (heap-area area) (fxdiv HEAP-SIZE 2)))

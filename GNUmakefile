@@ -12,6 +12,8 @@ DIST_TREEISH = HEAD
 DEFAULT_TARGET = pc+linux
 GDB_AUTOLOAD_PATH = /usr/share/gdb/auto-load
 
+export LOKO_HEAP = 1024
+
 #DEFAULT_TARGET = netbsd
 #GDB_AUTOLOAD_PATH = /usr/pkg/share/gdb/auto-load
 
@@ -58,7 +60,7 @@ rebootstrap: compile-loko
 	if [ -f loko-prebuilt ]; then mv -f loko-prebuilt loko-prebuilt.old; fi
 	mv -f loko-prebuilt.out loko-prebuilt
 rebootstrap-eval: config.sls loko compile-loko.sps
-	LOKO_SOURCE=.akku/lib .akku/env ./loko --program compile-loko.sps
+	LOKO_HEAP=4096 LOKO_SOURCE=.akku/lib .akku/env ./loko --program compile-loko.sps
 	chmod +x loko-prebuilt.out
 	if [ -f loko-prebuilt ]; then mv -f loko-prebuilt loko-prebuilt.old; fi
 	mv -f loko-prebuilt.out loko-prebuilt
