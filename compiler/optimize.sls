@@ -1174,36 +1174,49 @@
     (define (last x)
       (if (null? (cdr x)) (car x) (last (cdr x))))
     (define (follow start branch)
-      ;; Follow an acyclic branch chain until to reaches a
-      ;; non-branch or a return.
+      ;; Follow an acyclic branch chain until it reaches a non-branch
+      ;; or a return.
       (let lp ((cblk start)
                (branch branch)
                (chain (cons start '()))
                (inst #f))
         (cond
-          ((and branch (pair? (bblk-succ* cblk))
-                (or (branch? branch) (jump? branch)))
-           ;; (print-line branch)
-           ;; (print " #;cblk: " (bblk-number cblk)
-           ;;        " #;chain: " (map bblk-number chain) " #;inst: " inst)
+          ((null? (bblk-succ* cblk))
+           (print "no successors")
+           inst)
+          ((not (or (branch? branch) (jump? branch)))
+           (print "not a branch/jump")
+           inst)
+          (else
+           (when debug
+             (print " #;cblk: " (bblk-number cblk)
+                    " #;branch: " (line-inst branch)
+                    " #;chain: " (map bblk-number chain)
+                    " #;inst: " inst))
            (let* ((tblk (last (bblk-succ* cblk)))
-                  (jump/ret (first-instruction tblk)))
+                  (target-line (first-instruction tblk)))
              (cond ((or (memq tblk chain)
                         (not (eq? (label->target (bblk-label tblk))
                                   (branch-target branch))))
-                    ;; Found a cycle or some other strange
-                    ;; block.
+                    ;; Found a cycle or some other strange block.
+                    (print ";; cycle")
                     inst)
-                   ((and jump/ret (or (jump? jump/ret)
-                                      (and (return? jump/ret) (jump? branch))))
-                    ;; Follow a branch/jump/return
-                    (lp tblk jump/ret (cons tblk chain)
-                        (if (jump? jump/ret)
-                            (normal-branch (line-inst branch)
-                                           (branch-target jump/ret))
-                            (make-return))))
-                   #;
-                   ((and (not jump/ret)
+
+                   ((and target-line (or (jump? target-line)
+                                         (and (return? target-line) (jump? branch))))
+                    ;; Follow a jump/return
+                    (let ((inst^ (if (jump? target-line)
+                                     (normal-branch (line-inst branch)
+                                                    (branch-target target-line))
+                                     (make-return))))
+                      (when debug
+                        (print ";; follow " (bblk-number tblk) ", " (line-inst branch) " => " inst^)
+                        (print-line target-line))
+                      (if (not inst^)
+                          (begin (print ";; giving up") inst)
+                          (lp tblk target-line (cons tblk chain) inst^))))
+
+                   ((and (not target-line)
                          (pair? (bblk-succ* tblk)))
                     ;; Follow an empty block's fallthrough. Pretend
                     ;; that it contains a jump to its fallthrough
@@ -1215,13 +1228,12 @@
                          =>
                          (lambda (new-branch)
                            (print ";; Trying branch chaining to fallthrough block "
-                                  (bblk-number fblk))
-                           (let ((fake (new-line new-branch 0 0 0)))
-                             (setup-line! fake)
-                             (lp tblk fake (cons tblk chain) inst))))
+                                    (bblk-number fblk) " => " new-branch)
+                           (lp tblk branch (cons tblk chain) new-branch)))
                         (else inst))))
-                   (else inst))))
-          (else inst))))
+                   (else
+                    (print ";; done")
+                    inst)))))))
     ;; (requires setup-flow!)
     (when debug
       (renumber-blocks! bblk*))
@@ -1231,10 +1243,11 @@
          (when branch
            (let ((inst (follow cblk branch)))
              (when inst
-               (print ";;; OPT: possible to remove a branch chain in block "
-                      (bblk-number cblk))
-               ;; (print-line branch)
-               ;; (print-line chain)
+               (when debug
+                 (print ";;; OPT: possible to remove a branch chain in block "
+                        (bblk-number cblk) " => " inst)
+                 (print-line branch))
+
                ;; (print-block cblk)
                ;; (print-block tblk)
                ;; Replace the branch target
