@@ -2402,6 +2402,47 @@
                   ret)))]
          [_ (cg-primcall-proc name operand* ctxt env tail?)]))
 
+      ((bitwise-xor bitwise-ior bitwise-and)
+       (match operand*
+         [(a b)
+          (let ((fallback (label 'fallback))
+                (proceed (label 'proceed)))
+            (let* ((op0 (reg)) (op1 (reg)) (ret (reg)))
+              (emit `(mov ,op0 ,(cg a 'value env #f)))
+              (emit `(mov ,op1 ,(cg b 'value env #f)))
+              (cg-check-fixnum* op0 a op1 b fallback)
+              (emit `(mov ,ret ,op0))
+              (case name
+                ((bitwise-xor) (emit `(xor ,ret ,op1)))
+                ((bitwise-ior) (emit `(or ,ret ,op1)))
+                ((bitwise-and) (emit `(and ,ret ,op1))))
+              (emit `(jmp ,proceed))
+              (emit `(%label ,fallback))
+              (emit `(%comment unlikely))
+              (emit `(mov ,ret ,(cg-primcall-proc* name (list op0 op1) ctxt env tail?)))
+              (emit `(%label ,proceed))
+              ret))]
+         [_ (cg-primcall-proc name operand* ctxt env tail?)]))
+
+      ((bitwise-not)
+       (match operand*
+         [(a)
+          (let ((fallback (label 'fallback))
+                (proceed (label 'proceed)))
+            (let* ((op0 (reg)) (ret (reg)))
+              (emit `(mov ,op0 ,(cg a 'value env #f)))
+              (cg-check-fixnum* op0 a fallback)
+              (emit `(mov ,ret ,op0))
+              (emit `(not ,ret)
+                    `(and ,ret ,(fxnot (mask 'fixnum))))
+              (emit `(jmp ,proceed))
+              (emit `(%label ,fallback))
+              (emit `(%comment unlikely))
+              (emit `(mov ,ret ,(cg-primcall-proc* name (list op0) ctxt env tail?)))
+              (emit `(%label ,proceed))
+              ret))]
+         [_ (cg-primcall-proc name operand* ctxt env tail?)]))
+
       ((= < > <= >=)
        (match operand*
          [(a b)
