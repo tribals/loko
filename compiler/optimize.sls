@@ -833,6 +833,12 @@
         (when debug
           (print-blocks bblk*))
 
+        ;; An early pass to remove unreachable code saves some time
+        ;; later.
+        (let loop ()
+          (when (remove-unreachable-code! bblk*)
+            (loop)))
+
         (find-loops! bblk*)
         (global-register-allocation! bblk*)
         (assign-stack-locations! bblk*)
@@ -898,7 +904,6 @@
 
         (when #f ;; OPTIMIZE?
           ;; Insert padding to align branch target labels
-          ;; TODO: this shouldn't align the restart label of error handlers
           (renumber-blocks! bblk*)
           (find-loops! bblk*)
           (align-branch-targets! bblk*))
@@ -958,7 +963,8 @@
                           #f)))
                  bblk*)
     (when changes
-      (setup-flow! bblk*)))
+      (setup-flow! bblk*))
+    changes)
 
 ;;; Loop analysis
 
