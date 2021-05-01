@@ -294,7 +294,6 @@
            #'(with-restart-handler (type restart raise proceed)
                body ...))))))
 
-  ;; FIXME: tabulate
   (define (rflags->SETcc rflags.x)
     (case rflags.x
       ((rflags.z) 'sete)
@@ -334,27 +333,6 @@
       ((rflags.nge) 'jge)
       ((rflags.nle) 'jle)
       ((rflags.nbe) 'jbe)
-      (else #f)))
-
-  (define (not-rflags rflags.x)
-    (case rflags.x
-      ((rflags.z) 'rflags.nz)
-      ((rflags.s) 'rflags.ns)
-      ((rflags.l) 'rflags.nl)
-      ((rflags.g) 'rflags.ng)
-      ((rflags.o) 'rflags.no)
-      ((rflags.ge) 'rflags.nge)
-      ((rflags.le) 'rflags.nle)
-      ((rflags.be) 'rflags.nbe)
-
-      ((rflags.nz) 'rflags.z)
-      ((rflags.ns) 'rflags.s)
-      ((rflags.nl) 'rflags.l)
-      ((rflags.ng) 'rflags.g)
-      ((rflags.no) 'rflags.o)
-      ((rflags.nge) 'rflags.ge)
-      ((rflags.nle) 'rflags.le)
-      ((rflags.nbe) 'rflags.be)
       (else #f)))
 
   ;; Emit code
@@ -805,23 +783,20 @@
   (define (cg-test ctxt rflags.x)
     ;; Used after rflags has been updated. When not called from
     ;; inside an if expression it constructs a boolean.
-    (case ctxt
-      ((test) rflags.x)
-      (else
+    (match ctxt
+      [('test consequence alternative)
+       (let ((Jcc (rflags->Jcc rflags.x))) ;XXX: inverse
+         (emit `(,Jcc ,alternative))
+         (emit `(jmp ,consequence))
+         '*branched*)]
+      [_
+       ;; Turn the flags test into a boolean object
        (let ((setcc (or (rflags->SETcc rflags.x)
                         (error 'cg-test "Unknown flag" rflags.x))))
          ;; Can only use ah, bh, ch or dh.
          (emit `(mov rax ,(immediate #f)))
          (emit `(,setcc ah)))
-       'rax)))
-
-  ;; TODO
-  ;; (define (result-nonnegative-fixnum? x)
-  ;;   (and (funcall? x)
-  ;;        (primref? (funcall-operator x))
-  ;;        (memq (primref-name (funcall-operator x))
-  ;;              '(length bytevector-length string-length
-  ;;                       ))))
+       'rax]))
 
   (define (cg-fxdiv-and-mod operand* ctxt env tail?)
     ;; TODO: can the magic constants do the Eucliedan adjustment
@@ -1210,14 +1185,27 @@
       (($box-type) (cg-length operand* (tag 'box) env))
 
       ((not)
-       (assert (null? (cdr operand*))) ;FIXME!
-       (let* ((result (cg (car operand*) 'test env #f))
-              (flag (or (not-rflags result)
-                        (let ((t (reg)))
-                          (emit `(mov ,t ,result))
-                          (emit `(cmp ,t ,(immediate #f)))
-                          'rflags.z))))
-         (cg-test ctxt flag)))
+       (match operand*
+         [(op)
+          (match ctxt
+            [('test consequence alternative)
+             (let ((result (cg op `(test ,alternative ,consequence) env #f)))
+               (cond ((eq? result '*branched*)
+                      result)
+                     (else
+                      (let ((t (reg)))
+                        (emit `(mov ,t ,result))
+                        (emit `(cmp ,t ,(immediate #f)))
+                        (cg-test ctxt 'rflags.z)))))]
+            [_
+             (let* ((result (cg op 'value env #f))
+                    (flag (let ((t (reg)))
+                            (emit `(mov ,t ,result))
+                            (emit `(cmp ,t ,(immediate #f)))
+                            'rflags.z)))
+               (cg-test ctxt flag))])]
+         [_
+          (cg-primcall-proc name operand* ctxt env tail?)]))
       ((eq?)
        (assert (eqv? (length operand*) 2))
        (let ((operand* (if (constant? (car operand*))
@@ -2382,60 +2370,72 @@
       ((+ - *)
        (match operand*
          [(a b)
-          (let ((fallback (vector 'fallback name))
-                (proceed (vector 'proceed name)))
-            (let* ((op0 (reg)) (op1 (reg)) (ret (reg)))
-              (emit `(mov ,op0 ,(cg a 'value env #f)))
-              (emit `(mov ,op1 ,(cg b 'value env #f)))
-              (cg-check-fixnum* op0 a op1 b fallback)
-              (emit `(mov ,ret ,op0))
-              (case name
-                ((+) (emit `(add ,ret ,op1)))
-                ((-) (emit `(sub ,ret ,op1)))
-                ((*)
-                 (let lp ((a a) (b b) (op0 op0) (op1 op1))
-                   (cond
-                     ((and (constant? a) (not (constant? b)))
-                      (lp b a op1 op0))
-                     ((constant-s31? b)
-                      (emit `(imul ,ret ,op0 ,(constant-value b))))
-                     (else
-                      (emit `(mov ,ret ,op0) ;do not clobber op0
-                            `(sar ,ret ,(shift 'fixnum))
-                            `(imul ,ret ,op1)))))))
-              (emit `(jo ,fallback))
-              (emit `(jmp ,proceed))
-              (emit `(%label ,fallback))
-              (emit `(%comment unlikely))
-              (emit `(mov ,ret ,(cg-primcall-proc* name (list op0 op1) ctxt env tail?)))
-              (emit `(%label ,proceed))
-              ret))]
+          (if (or (inferred-as? a 'flonum) (inferred-as? b 'flonum))
+              (cg-primcall-proc name operand* ctxt env tail?)
+              (let ((fallback (label 'fallback))
+                    (proceed (label 'proceed)))
+                (let* ((op0 (reg)) (op1 (reg)) (ret (reg)))
+                  (emit `(mov ,op0 ,(cg a 'value env #f)))
+                  (emit `(mov ,op1 ,(cg b 'value env #f)))
+                  (cg-check-fixnum* op0 a op1 b fallback)
+                  (emit `(mov ,ret ,op0))
+                  (case name
+                    ((+) (emit `(add ,ret ,op1)))
+                    ((-) (emit `(sub ,ret ,op1)))
+                    ((*)
+                     (let lp ((a a) (b b) (op0 op0) (op1 op1))
+                       (cond
+                         ((and (constant? a) (not (constant? b)))
+                          (lp b a op1 op0))
+                         ((constant-s31? b)
+                          (emit `(imul ,ret ,op0 ,(constant-value b))))
+                         (else
+                          (emit `(mov ,ret ,op0) ;do not clobber op0
+                                `(sar ,ret ,(shift 'fixnum))
+                                `(imul ,ret ,op1)))))))
+                  (emit `(jo ,fallback))
+                  (emit `(jmp ,proceed))
+                  (emit `(%label ,fallback))
+                  (emit `(%comment unlikely))
+                  (emit `(mov ,ret ,(cg-primcall-proc* name (list op0 op1) ctxt env tail?)))
+                  (emit `(%label ,proceed))
+                  ret)))]
          [_ (cg-primcall-proc name operand* ctxt env tail?)]))
 
       ((= < > <= >=)
        (match operand*
          [(a b)
-          (let ((fallback (vector 'fallback '=))
-                (proceed (vector 'proceed '=)))
-            (let* ((op0 (reg)) (op1 (reg)) (ret (reg)))
-              (emit `(mov ,op0 ,(cg a 'value env #f)))
-              (emit `(mov ,op1 ,(cg b 'value env #f)))
-              (cg-check-fixnum* op0 a op1 b fallback)
-              (emit `(cmp ,op0 ,op1))
-              ;; TODO: In test context, do the branch directly.
-              (emit `(mov ,ret ,(cg-test 'value (case name
-                                                  ((=) 'rflags.z)
-                                                  ((<) 'rflags.l)
-                                                  ((>) 'rflags.g)
-                                                  ((>=) 'rflags.ge)
-                                                  ((<=) 'rflags.le)))))
-              (emit `(jmp ,proceed))
-              (emit `(%label ,fallback))
-              (emit `(%comment unlikely))
-              (let ((ret^ (cg-primcall-proc* name (list op0 op1) ctxt env tail?)))
-                (emit `(mov ,ret ,ret^))
-                (emit `(%label ,proceed))
-                ret)))]
+          (if (or (inferred-as? a 'flonum) (inferred-as? b 'flonum))
+              (cg-primcall-proc name operand* ctxt env tail?)
+              (let ((fallback (label 'fallback))
+                    (proceed (label 'proceed)))
+                (let* ((op0 (reg)) (op1 (reg)) (ret (reg)))
+                  (emit `(mov ,op0 ,(cg a 'value env #f)))
+                  (emit `(mov ,op1 ,(cg b 'value env #f)))
+                  (cg-check-fixnum* op0 a op1 b fallback)
+                  (emit `(cmp ,op0 ,op1))
+                  (let ((rfix (cg-test ctxt (case name
+                                              ((=) 'rflags.z)
+                                              ((<) 'rflags.l)
+                                              ((>) 'rflags.g)
+                                              ((>=) 'rflags.ge)
+                                              ((<=) 'rflags.le)))))
+                    (unless (eq? rfix '*branched*)
+                      (emit `(mov ,ret ,rfix)))
+                    (emit `(jmp ,proceed))
+                    (emit `(%label ,fallback))
+                    (emit `(%comment unlikely))
+                    (let ((rgen (cg-primcall-proc* name (list op0 op1) ctxt env tail?)))
+                      (match ctxt
+                        [('test . _)
+                         (emit `(cmp ,rgen ,(immediate #f)))
+                         (cg-test ctxt 'rflags.nz)
+                         (emit `(%label ,proceed))
+                         '*branched*]
+                        [_
+                         (emit `(mov ,ret ,rgen))
+                         (emit `(%label ,proceed))
+                         ret]))))))]
          [_ (cg-primcall-proc name operand* ctxt env tail?)]))
 
       (else
@@ -3041,34 +3041,85 @@
       ((infer? x)
        (cg (infer-expr x) ctxt env tail?))
       ((const? x)
-       (cond ((encode-const x) =>
-              (lambda (v)
-                (let ((t (reg)))
-                  (emit `(mov ,t ,v))
-                  t)))
-             (else
-              (error who "Internal error: constant not encoded" (const-value x)))))
+       (match ctxt
+         [('test consequence alternative)
+          (if (const-value x)
+              (emit `(jmp ,consequence))
+              (emit `(jmp ,alternative)))
+          '*branched*]
+         [_
+          (cond ((encode-const x) =>
+                 (lambda (v)
+                   (let ((t (reg)))
+                     (emit `(mov ,t ,v))
+                     t)))
+                (else
+                 (error who "Internal error: constant not encoded" (const-value x))))]))
       ((seq? x)
        (cg (seq-e0 x) 'effect env #f)
        (cg (seq-e1 x) ctxt env tail?))
       ((test? x)
-       (let ((result (cg (test-expr x) 'test env #f)))
-         (let* ((alternative (label 'if-alt))
-                (exit (label 'if-exit)))
-           (let ((Jcc (or (rflags->Jcc result)
-                          (begin
-                            (emit `(cmp ,result ,(immediate #f)))
-                            'je))))
-             (emit `(,Jcc ,alternative)))
-           (let ((t (reg)))
-             (cg-branch-instrumentation)
-             (emit `(mov ,t ,(cg (test-then x) 'value env tail?))
-                   `(jmp ,exit))
-             (emit `(%label ,alternative))
-             (cg-branch-instrumentation)
-             (emit `(mov ,t ,(cg (test-else x) 'value env tail?)))
-             (emit `(%label ,exit))
-             t))))
+       (let* ((consequence (label 'if-conseq))
+              (alternative (label 'if-alt))
+              (exit (label 'if-exit)))
+         (let ((result (cg (test-expr x) `(test ,consequence ,alternative) env #f)))
+           (unless (eq? result '*branched*)
+             (emit `(cmp ,result ,(immediate #f)))
+             (emit `(je ,alternative)))
+           (emit `(%label ,consequence))
+           (cg-branch-instrumentation)
+           (let* ((consequence0 (label 'chain-conseq0))
+                  (alternative0 (label 'chain-altern0))
+                  (ctxt0 (match ctxt
+                           [('test . _) (list 'test consequence0 alternative0)]
+                           [_ 'value])))
+             (let* ((t (reg))
+                    (r0 (cg (test-then x) ctxt0 env tail?)))
+               (unless (eq? r0 '*branched*)
+                 (emit `(mov ,t ,r0)))
+               (emit `(jmp ,exit))
+               (emit `(%label ,alternative))
+               (cg-branch-instrumentation)
+               (let* ((consequence1 (label 'chain-conseq1))
+                      (alternative1 (label 'chain-altern1))
+                      (ctxt1 (match ctxt0
+                               [('test . _) (list 'test consequence1 alternative1)]
+                               [_ 'value])))
+                 (let ((r1 (cg (test-else x) ctxt1 env tail?)))
+                   (unless (eq? r1 '*branched*)
+                     (emit `(mov ,t ,r1)))
+                   (emit `(jmp ,exit))
+                   (match ctxt
+                     [('test consequence^ alternative^)
+                      (letrec ((f (lambda (r lbl const exit)
+                                    ;; If the other expr of the test did
+                                    ;; not branch then a value needs to
+                                    ;; be created for this branch also.
+                                    (cond ((eq? r '*branched*)
+                                           (emit `(%comment chain ,r0 ,(record->sexpr (test-then x))
+                                                            ,r1 ,(record->sexpr (test-else x))))
+                                           (emit `(jmp ,lbl)))
+                                          (else
+                                           (emit `(%comment materialize ,r0 ,(record->sexpr (test-then x))
+                                                            ,r1 ,(record->sexpr (test-else x))))
+                                           (emit `(mov ,t ,const)
+                                                 `(jmp ,exit)))))))
+                        (emit `(%label ,consequence0))
+                        (f r1 consequence^ (immediate #t) exit)
+                        (emit `(%label ,alternative0))
+                        (f r1 alternative^ (immediate #f) exit)
+                        (emit `(%label ,consequence1))
+                        (f r0 consequence^ (immediate #t) exit)
+                        (emit `(%label ,alternative1))
+                        (f r0 alternative^ (immediate #f) exit)
+                        (emit `(%label ,exit))
+                        (cond ((and (eq? r0 '*branched*) (eq? r1 '*branched*))
+                               '*branched*)
+                              (else
+                               t)))]
+                     [_
+                      (emit `(%label ,exit))
+                      t]))))))))
 
       ((funcall? x)
        (let* ((operator (funcall-operator x))
