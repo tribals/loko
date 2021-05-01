@@ -133,7 +133,6 @@
           ((match? (gap-ref gap i)) #t)
           (else (lp (gap-next gap i))))))
 
-
 (define (new-bblk label line*)
   (define (bvector-none) 0)
   (make-bblk label 0
@@ -902,7 +901,7 @@
         (live/dead-variables! bblk*)
         (liveness-annotations! bblk*)
 
-        (when #f ;; OPTIMIZE?
+        (when OPTIMIZE?
           ;; Insert padding to align branch target labels
           (renumber-blocks! bblk*)
           (find-loops! bblk*)
@@ -2448,11 +2447,9 @@
     (gap-for-each
      (lambda (cblk)
        (let ((pred* (bblk-pred* cblk)))
-         (cond ((= (bblk-number cblk) 0)
+         (cond ((eqv? (bblk-number cblk) 0)
                 ;; The first block must be aligned so that the
-                ;; general entry point address is fixnum. This
-                ;; should already have been taken care of elsewhere,
-                ;; but...
+                ;; general entry point address is fixnum.
                 (set-bblk-align! cblk 8))
                ((or (null? pred*)
                     (and (pair? pred*) (null? (cdr pred*))
@@ -2463,11 +2460,8 @@
                 (set-bblk-align! cblk 0))
                ((bblk-loop cblk) =>
                 (lambda (loop)
-                  ;; TODO: something like 16 or 32 is recommended if
-                  ;; the target is in a loop. Investigate good
-                  ;; heuristics. Maybe use bblk-loopnest, too.
                   (set-bblk-align! cblk (if (eq? cblk (loop-header loop))
-                                            8 0))))
+                                            16 0))))
                (else
                 (set-bblk-align! cblk 0)))))
      bblk*))
