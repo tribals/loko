@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -539,7 +539,7 @@
     ((call)
      (match inst
        [('call 'consargs)
-        (values 'call
+        (values 'fastcall
                 (bitwise-ior rFLAGS
                              (register-set 'r10 'r11 'r12))
                 (bitwise-ior (register-set 'rax 'r10 'rsp)

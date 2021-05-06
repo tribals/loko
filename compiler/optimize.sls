@@ -22,7 +22,6 @@
 ;; This is planned:
 
 ;; [x] global register allocation
-;; [ ]   and fix coalescing
 ;; [x] remove branch chains
 ;; [x] reverse branches
 ;; [x] remove unreachable code
@@ -578,7 +577,9 @@
     (eq? (line-info line) 'trap))
 
   (define (control-transfer? line)
-    (memq (line-info line) '(branch jump #;call return #;trap)))
+    (memq (line-info line) '(branch jump #;call #;fastcall return #;trap)))
+
+  (define (call? line) (eq? (line-info line) 'call))
 
   (define (arithmetic? line) (eq? (line-info line) 'arithmetic))
 
@@ -1723,12 +1724,24 @@
 
 ;;; Global register allocation
 
-  ;; This is an attempt at a Chaitin register allocator.
+  ;; This is an attempt at a Chaitin-Briggs register allocator.
+
+  ;; Briggs, P. (1992). Register allocation via graph coloring
+  ;; (Doctoral dissertation).
+
+  ;; Briggs, P., Cooper, K. D., & Torczon, L. (1994). Improvements to
+  ;; graph coloring register allocation. ACM Transactions on
+  ;; Programming Languages and Systems (TOPLAS), 16(3), 428-455.
+
+  (define (leaf-procedure? bblk*)
+    (not (gap-exists (lambda (bblk)
+                       (gap-exists call? (bblk-line* bblk)))
+                     bblk*)))
 
   (define (global-register-allocation! bblk*)
     (define debug #f)
     (define highest-color 15)         ;FIXME: host convention
-    (define k (- highest-color (bitwise-bit-count *unavailable*) -1))
+    (define k (- (+ highest-color 1) (bitwise-bit-count *unavailable*)))
     (define compatible-classes? (host-convention 'register-compatible-classes?))
     ;; The interference graphs have a triangular bit matrix, a
     ;; vector of degrees and a set of neighbors.
@@ -1771,15 +1784,16 @@
                 (not (fxzero? (fxand bits bit))))))))
     (define (degree g x)
       (vector-ref (graph-deg g) x))
+    (define (print-edges g reg)
+      (let ((edges (vector-ref (graph-nei g) reg)))
+        (print (register-index->name reg) " -- "
+               (map register-index->name edges))))
     (define (print-graph g)
       (when debug
         (print ";; Interference graph:")
-        (do ((nei (graph-nei g))
-             (i 0 (fx+ i 1)))
-            ((fx=? i (vector-length nei)))
-          (let ((edges (vector-ref nei i)))
-            (print (register-index->name i) " -- "
-                   (map register-index->name edges))))))
+        (do ((i 0 (+ i 1)))
+            ((= i (vector-length (graph-nei g))))
+          (print-edges g i))))
     (define (build-graph! G cblk)
       #;
       (when debug
@@ -1790,19 +1804,15 @@
         (let lp ((i (gap-bottom line*))
                  (live (bblk-outs cblk)))
           (unless (gap-over-top? line* i)
-            (let ((line (gap-ref line* i)))
+            (let* ((line (gap-ref line* i))
+                   (live (if (copy? line)
+                             (var-set-minus live (line-uses line))
+                             live)))
               ;; Update graph
               #;
               (when debug
                 (display "G: ")
                 (print-line line))
-              (when (copy? line)
-                ;; XXX: is this the way it's supposed to be?
-                ;; TODO: don't use set!...
-                (set! live (var-set-minus live (line-uses line))))
-              ;; TODO: varstate-for-each is probably not very fast.
-              ;; Normally this would loop over the operands of the
-              ;; instruction.
               (varstate-for-each
                (lambda (reg1)
                  (varstate-for-each
@@ -1818,12 +1828,15 @@
               (lp (gap-prev line* i)
                   (var-union (var-set-minus live (line-sets line))
                              (line-uses line))))))))
+    (define pseudos (make-eqv-hashtable))
     (define (coalesce! bblk* graph)
-      ;; This is really global copy propagation. TODO: does this
-      ;; subsume local copy propagation?
       (define changes? #f)
       (define assignments (make-vector (vector-length (graph-nei graph))
                                        #f))
+      (define (path-compress reg-idx)
+        (let lp ((reg-idx reg-idx))
+          (cond ((vector-ref assignments reg-idx) => lp)
+                (else reg-idx))))
       (define (coalesce-line! line)
         ;; This looks at copy instructions (MOV reg,reg). If the
         ;; source and destination do not interfere with each other
@@ -1832,111 +1845,127 @@
         (when (copy? line)
           (let ((sets (line-sets line))
                 (uses (line-uses line)))
-            ;; XXX: this is sad
             (when (and (= 1 (bitwise-bit-count sets))
                        (= 1 (bitwise-bit-count uses)))
               ;; XXX: normally this code would know which operand is
               ;; the source and which is the destination
-              (let ((src (bitwise-first-bit-set uses))
-                    (dst (bitwise-first-bit-set sets)))
-                (cond ((var=? sets uses)
-                       (print ";;; OPT: redundant move")
-                       (set! changes? #t) ;XXX: needed?
-                       (set-line-inst! line `(%comment redundant
-                                                       ,(line-inst line)))
-                       (setup-line! line))
-                      ((not (interfere? graph src dst))
-                       ;; TODO: faster! p115 / 104 / 25
-                       (let ((father (min src dst))
-                             (son (max src dst)))
-                         ;; TODO: coalesce pseudo registers and then
-                         ;; also do live range splitting?
-                         (when (or (>= father (vector-length *register-names*))
-                                   (bitwise-bit-set? *scratch* father))
-                           ;; Any mention of son should now be replaced by father.
-                           (print ";;; OPT: coalesce")
-                           (print-line line)
-                           ;; (set! changes? #t)
-                           ;; (set-line-inst! line `(%comment coalesced
-                           ;;                                 ,(line-inst line)))
-                           ;; (setup-line! line)
-                           ;; (vector-set! assignments son father)
-                           ;; (let ((nei (graph-nei graph)))
-                           ;;   (for-each (lambda (x) (add-edge! graph father x))
-                           ;;             (vector-ref nei son)))
-                           )))))))))
+              (let ((src (path-compress (bitwise-first-bit-set uses)))
+                    (dst (path-compress (bitwise-first-bit-set sets))))
+                (cond
+                  ((var=? sets uses)
+                   (print ";;; OPT: redundant move (coalesce)")
+                   (when debug (print-line line))
+                   (set-line-inst! line `(%comment redundant
+                                                   ,(line-inst line)))
+                   (setup-line! line))
+
+                  ((not (interfere? graph src dst))
+                   (let ((father (fxmin src dst))
+                         (son (fxmax src dst)))
+                     (when (and (fx>=? son (vector-length *register-names*))
+                                (not (bitwise-bit-set? father *unavailable*)))
+                       ;; Any mention of son should now be replaced by father.
+                       (when debug
+                         (print ";;; OPT: coalesce " (register-index->name father) " with "
+                                (register-index->name son))
+                         (print-line line))
+                       ;; Save the pseudos involved so that
+                       ;; rewrite-line! can find them. Hacky.
+                       (let f ((x (cdr (line-inst line))))
+                         (cond ((pseudo-register? x)
+                                (hashtable-set! pseudos (pseudo-register-index x) x))
+                               ((pair? x)
+                                (f (car x))
+                                (f (cdr x)))))
+                       (set! changes? #t)
+                       (set-line-inst! line `(%comment coalesced ,(line-inst line)))
+                       (setup-line! line)
+                       (vector-set! assignments son father)
+                       (for-each (lambda (son-edge-reg)
+                                   (add-edge! graph son-edge-reg father))
+                                 (vector-ref (graph-nei graph) son))
+                       ;; TODO: This is the slow way of doing it. The
+                       ;; Briggs dissertation suggests a merge-find
+                       ;; set.
+                       (rewrite-blocks! bblk* assignments))))))))))
       (define (coalesce-block! cblk)
         (gap-for-each coalesce-line! (bblk-line* cblk)))
-      ;; TODO: coalesce in loops first.
-      (gap-for-each coalesce-block! bblk*)
-      (when changes?
-        (print ";; There was some coalescing. Rewriting lines: " assignments)
-        ;; TODO: This is the slow way of doing it. The Briggs
-        ;; dissertation suggests a merge-find set.
-        (rewrite-blocks! bblk* assignments)
-        (print ";;;;;;;;;;;;;;;;:")
-        (gap-for-each print-block bblk*)
-        (print ";;;;;;;;;;;;;;;;."))
+
+      ;; XXX: Currently only done for leaf procedures because
+      ;; due to registers not being saved across calls, non-leaf
+      ;; procedures are made worse than before.
+      ;; FIXME: Run coalesce in the deepest loop first.
+      (when (leaf-procedure? bblk*)
+        (gap-for-each coalesce-block! bblk*)
+        (when changes?
+          (print ";; Assignments after coalescing:")
+          (print assignments)
+          (when debug
+            (print ";;;;;;;;;;;;;;;;:")
+            (gap-for-each print-block bblk*)
+            (print ";;;;;;;;;;;;;;;;.")))
+        (hashtable-clear! pseudos))
       changes?)
     (define (rewrite-line! line colors)
+      (define changes #f)
       (unless (directive? line)
         (let* ((inst (line-inst line))
                (new-inst
                 (cons (car inst)
                       (let lp ((op (cdr inst)))
-                        (cond ((null? op) '())
-                              ((pseudo-register? op)
-                               (let* ((idx (pseudo-register-index op))
-                                      (color (vector-ref colors idx)))
-                                 (cond ((not color)
-                                        ;; For the benefit of coalesce
+                        (cond ((pseudo-register? op)
+                               (let ((color (vector-ref colors (pseudo-register-index op))))
+                                 (cond ((not color) ;for coalesce
                                         op)
                                        ((fx<? color (vector-length *register-names*))
                                         (unless (fx<=? color highest-color)
                                           (error 'rewrite-lines "Funny register assigned"
                                                  line color))
+                                        (set! changes #t)
                                         (vector-ref *register-names* color))
+                                       ((hashtable-ref pseudos color #f) =>
+                                        (lambda (pseudo) ;for coalesce
+                                          (set! changes #t)
+                                          pseudo))
                                        (else
                                         ;; Also for the benefit of coalesce
-                                        ;; TODO: need to have access to the pseudo registers
-                                        ;; maybe make a global hashtable of them
-                                        (error 'rewrite-lines "Assigned a pseudo register..."
-                                               color)))))
+                                        (error 'rewrite-lines
+                                               "Unexpectedly assigned a pseudo register"
+                                               color (hashtable-keys pseudos))))))
                               ((pair? op)
                                (cons (lp (car op))
                                      (lp (cdr op))))
                               (else op))))))
-          (set-line-inst! line new-inst)
-          (setup-line! line))))
+          (when changes
+            (when debug
+              (print (if (eqv? 0 (hashtable-size pseudos)) ";; Rewrite:" ";; Coalesce:"))
+              (print-line line))
+            (set-line-inst! line new-inst)
+            (setup-line! line)
+            (when debug
+              (print-line line))))))
     (define (rewrite-blocks! bblk* colors)
       (gap-for-each (lambda (cblk)
                       (gap-for-each (lambda (line)
                                       (rewrite-line! line colors))
                                     (bblk-line* cblk)))
                     bblk*))
-    (define (partition-graph g k)
-      ;; Returns the pseudo registers with degree < k and those with
-      ;; degree >= k.
-      ;; TODO: is it any faster to do this during the building
-      ;; of the interference graph?
+    (define (partition-graph g k spill-costs)
+      ;; low: live ranges with degree < k
+      ;; high: live ranges with degree >= k and finite spill cost
       (let* ((deg (graph-deg g))
-             (u (vector-length deg)))
-        (let ((low (make-set u))
-              (high (make-set u))
-              (inf (make-set u)))
-          (do ((i (vector-length *register-names*) (fx+ i 1)))
-              ((fx=? i u)
-               (values low high inf))
-            (cond ((< (vector-ref deg i) k)
-                   (set-add! low i))
-                  ((eq? 'inf (vector-ref spill-costs i))
-                   (when debug
-                     (print "Infinite spill cost: "
-                            (register-index->name i)))
-                   (set-add! inf i))
-                  (else
-                   (set-add! high i)))))))
-    (define (allocate! G regs)
+             (low (make-set (vector-length deg)))
+             (high (make-set (vector-length deg))))
+        (do ((i (vector-length *register-names*) (fx+ i 1)))
+            ((fx=? i (vector-length deg))
+             (values low high))
+          (cond ((fx<? (vector-ref deg i) k)
+                 ;; Less than k edges means we can easily assign
+                 ;; this a color.
+                 (set-add! low i))
+                ((not (eq? 'inf (vector-ref spill-costs i)))
+                 (set-add! high i))))))
+    (define (allocate! G regs spill-costs)
       ;; "Simplify". This colors the interference graph with an
       ;; approximation ratio of two. Remove nodes of degree < k and
       ;; put them on the stack. If there are only(?) nodes of degree
@@ -1952,8 +1981,7 @@
           ret))
       (define stack->list set->list)
       (define stack-empty? set-empty?)
-
-      (let-values (((low high inf) (partition-graph G k)))
+      (let-values ([(low high) (partition-graph G k spill-costs)])
         (define (simplify hopeful?)
           (when debug
             (print "stack: " (map register-index->name (stack->list stack))
@@ -1964,9 +1992,7 @@
                  (let ((m (set-choose-one low))
                        (nei (graph-nei G))
                        (deg (graph-deg G)))
-                   ;; Remove m from G, updating low and high. Pseudo
-                   ;; registers can pass from high to low if their
-                   ;; degree is now below k.
+                   ;; Remove m from G, updating low and high.
                    (set-delete! low m)
                    (if hopeful?
                        (push! stack-optimism m)
@@ -1976,26 +2002,19 @@
                             (let* ((j (car n*))
                                    (degree (fx- (vector-ref deg j) 1)))
                               (vector-set! deg j degree)
-                              ;; Pseudo registers pass from
-                              ;; high to low if the new degree
-                              ;; is less than k.
+                              ;; Pseudo registers pass from high to
+                              ;; low if the new degree is less than k.
                               (when (and (set-member? high j)
-                                         (fx=? degree (- k 1)))
+                                         (fx=? degree (fx- k 1)))
                                 (when debug
-                                  (print "degree of " (register-index->name j) " now below k")
-                                  #;(print (map register-index->name (vector-ref nei j))))
+                                  (print "degree of " (register-index->name j)
+                                         " is now " degree "≤" k))
                                 (set-add! low j)
                                 (set-delete! high j))
                               (lp* (cdr n*))))
                            (else
                             (simplify hopeful?))))))
                 ((not (set-empty? high))
-                 (unless hopeful?
-                   (when debug
-                     (print "Now pushing those of infinite cost..."))
-                   (set-for-each (lambda (r)
-                                   (push! stack r))
-                                 inf))
                  ;; One of the registers in high will probably need
                  ;; to be spilled. Optimistically move a register
                  ;; from high to low.
@@ -2036,13 +2055,11 @@
               (when debug
                 (print "Select: " (map register-index->name (stack->list stack))))
               (cond ((not (stack-empty? stack))
-                     (let* ((m (pop! stack))
-                            (cost (vector-ref spill-costs m)))
-                       (cond ((and (not (eq? cost 'inf))
-                                   (<= cost 0))
+                     (let ((m (pop! stack)))
+                       (cond ((let ((cost (vector-ref spill-costs m)))
+                                (and (not (eq? cost 'inf)) (negative? cost)))
                               (when debug
-                                (print "\nWill always spill "
-                                       (register-index->name m)))
+                                (print "\nWill always spill " (register-index->name m)))
                               (lp (cons m spill*)))
                              (else
                               (when debug
@@ -2069,7 +2086,7 @@
                                   (cond ((fx=? c highest-color)
                                          (cond ((= must-use all)
                                                 (when debug
-                                                  (print "\n;; No color for " m))
+                                                  (print "\n;; No color for " (register-index->name m)))
                                                 (lp (cons m spill*)))
                                                (else
                                                 (lp* 0 all))))
@@ -2096,6 +2113,12 @@
                     (else
                      (when debug
                        (print "Register allocation resulted in these colors:\n" colors))
+                     ;; Verify that no register was forgotten
+                     (do ((i (vector-length *register-names*) (fx+ i 1)))
+                         ((fx=? i (vector-length colors)))
+                       (when (= highest-color (vector-ref colors i))
+                         (error 'global-register-allocation!
+                                "Wrong colors allocated" colors)))
                      (rewrite-blocks! bblk* colors)
                      'no-spills)))))
         (simplify #f)))
@@ -2120,8 +2143,6 @@
                        (print-line line)
                        (print "live: " (varstate->list live)
                               " live*: " (varstate->list live*)))
-                     ;; FIXME: if an instruction has two spilled
-                     ;; registers, then this gets very messed up
                      (let* ((to-store (var-inter (line-sets line) spill-set))
                             (to-load (var-set-minus (var-inter (line-uses line)
                                                                spill-set)
@@ -2160,71 +2181,78 @@
         (print "\n;; Spilling registers: " (varstate->list spill-set)))
       (gap-for-each spill-block! bblk*))
 
-    ;; This vector is filled in by compute-spill-costs. The cost is
-    ;; a real number or 'inf if the register must not be spilled.
-    (define spill-costs)
+    ;; Returns a vector of spill costs. The cost is a real number or
+    ;; 'inf if the register must not be spilled. Based on § 8.7 in
+    ;; Briggs' thesis.
     (define (compute-spill-costs bblk* regs)
+      ;; "Live ranges that are live and have been used since the last
+      ;; death."
       (define need-load (make-set regs))
+      ;; "Live ranges that are live across a death …"
       (define must-spill (make-set regs))
-      (define live (make-set regs))
-      (define loads (make-vector regs 0))
-      (define stores (make-vector regs 0))
-      (define copies (make-vector regs 0))
+      (define live (make-set regs))     ;current live range
+      (define loads (make-vector regs 0)) ;spill cost
+      (define stores (make-vector regs 0)) ;spill cost
+      (define copies (make-vector regs 0)) ;spill cost
+      ;; "At a definition … is not a member of mustSpill, then the
+      ;; definition must be close to all uses …."
       (define infinite-costs (make-vector regs #f))
       (define (costs-block! cblk)
+        (define line* (bblk-line* cblk))
+        (define depth (+ (expt 10 (bblk-loopnest cblk)) 1))
         (set-clear! need-load)
         (set-clear! live)
-        (varstate-for-each
-         (lambda (reg) (set-add! live reg))
-         (bblk-outs cblk))
+        (varstate-for-each (lambda (reg) (set-add! live reg))
+                           (bblk-outs cblk))
         (set-copy! must-spill live)
-        ;; Loop backwards
-        (let ((line* (bblk-line* cblk))
-              (depth (+ (expt 10 (bblk-loopnest cblk)) 1)))
-          (let lp ((i (gap-bottom line*)))
-            (when (not (gap-over-top? line* i))
-              (let ((line (gap-ref line* i)))
-                ;; TODO: look for copies (if a register in a copy is
-                ;; spilled then the copy can be removed)
-
-                ;; Sets
-                (varstate-for-each
-                 (lambda (r)
-                   (when (set-member? need-load r)
-                     (set-delete! need-load r)
-                     (when (not (set-member? must-spill r))
-                       (vector-set! infinite-costs r #t)))
-                   (vector-set! stores r (+ depth (vector-ref stores r)))
-                   (set-delete! live r))
-                 (line-sets line))
-                ;; Deaths
-                (varstate-for-each
-                 (lambda (r)
-                   (unless (set-member? live r)
-                     (for-each (lambda (m)
-                                 (vector-set! loads r (+ depth (vector-ref loads r)))
-                                 (set-add! must-spill m))
-                               (set->list need-load))
-                     (set-clear! need-load)))
-                 (line-uses line))
-                ;; Uses
-                (varstate-for-each
-                 (lambda (r)
-                   (set-add! live r)
-                   (set-add! need-load r))
-                 (line-uses line))
-                (lp (gap-prev line* i)))))
-          ;; TODO: set-for-each
-          (for-each (lambda (r)
-                      (vector-set! loads r (+ depth (vector-ref loads r))))
-                    (set->list need-load))))
+        ;; Loop backwards over the lines
+        (do ((i (gap-bottom line*) (gap-prev line* i)))
+            ((gap-over-top? line* i))
+          ;; TODO: look for copies (if a register in a copy is
+          ;; spilled then the copy can be removed)
+          (let ((line (gap-ref line* i)))
+            ;; Sets
+            (varstate-for-each
+             (lambda (r)
+               (when (set-member? need-load r)
+                 (set-delete! need-load r)
+                 ;; FIXME: Disabled, broken, nothing acts on this.
+                 #;
+                 (when (not (set-member? must-spill r))
+                   ;; The definition is close to all uses of the live
+                   ;; range.
+                   (vector-set! infinite-costs r #t)))
+               (vector-set! stores r (+ depth (vector-ref stores r)))
+               (set-delete! live r))
+             (line-sets line))
+            ;; Deaths
+            (varstate-for-each
+             (lambda (r)
+               (when (not (set-member? live r))
+                 (for-each (lambda (m)
+                             (vector-set! loads r (+ depth (vector-ref loads r)))
+                             (set-add! must-spill m))
+                           (set->list need-load))
+                 (set-clear! need-load)))
+             (line-uses line))
+            ;; Uses
+            (varstate-for-each
+             (lambda (r)
+               (set-add! live r)
+               (set-add! need-load r))
+             (line-uses line))))
+        ;; Weigh by the loop nesting depth.
+        (set-for-each (lambda (r)
+                        (vector-set! loads r (+ depth (vector-ref loads r))))
+                      need-load))
       ;; Compute the costs and then fill in spill-costs
       (gap-for-each costs-block! bblk*)
-      (set! spill-costs (make-vector regs 'bug))
       (when debug
-        (print ";; Computed costs:"))
-      (do ((i (vector-length *register-names*) (fx+ i 1)))
-          ((fx=? i regs))
+        (print " ;; Computed costs:"))
+      (do ((spill-costs (make-vector regs 'bug))
+           (i (vector-length *register-names*) (fx+ i 1)))
+          ((fx=? i regs)
+           spill-costs)
         (let ((cost (if (vector-ref infinite-costs i)
                         'inf
                         (- (+ (vector-ref loads i)
@@ -2259,51 +2287,29 @@
       (+ (vector-length *register-names*)
          max-regs))
 
-    (define (main)
+    (define (register-alloc-main)
       (when debug
         (print ";;; Global register allocation."))
-      (let lp-renumber ()
+
+      (let ((regs (renumber-pseudo-registers! bblk*)))
         (when debug
-          (print "TODO: proper renumbering"))
-        (let ((regs (renumber-pseudo-registers! bblk*)))
-          (when debug
-            (print ";; There are " regs " registers"))
+          (print ";; There are " regs " registers"))
+        (let lp ((pass 0))
           (live-variables! bblk*)
           (live/dead-variables! bblk*)
-
-          ;; (print ";;; input to global register allocation:")
-          ;; (gap-for-each print-block bblk*)
-          ;; (print ";;;")
-
-          (let lp-build ()
-            (when debug
-              (print ";; Building interference graph..."))
-            (let ((G (make-graph regs)))
-
-              ;; TODO: see page 104..
-              #;
-              (varstate-for-each
-               ;; XXX: this can be done faster...
-               (lambda (reg1)
-                 (varstate-for-each
-                  (lambda (reg2)
-                    (when (compatible-classes? reg1 reg2)
-                      (add-edge! G reg1 reg2)))
-                  *all-regs*))
-               *all-regs*)
-              (gap-for-each (lambda (cblk) (build-graph! G cblk)) bblk*)
-              (print-graph G)
-              (if #f ;;(coalesce! bblk* G)
-                  (begin
-                    ;; Hmm...
-                    (live-variables! bblk*)
-                    (live/dead-variables! bblk*)
-                    (lp-build))
-                  (begin
-                    (compute-spill-costs bblk* regs)
-                    (if (eq? (allocate! G regs) 'spills)
-                        (lp-renumber)))))))))
-    (main))
+          (when debug
+            (print ";; Building interference graph for pass " pass))
+          (let ((G (make-graph regs)))
+            (gap-for-each (lambda (cblk) (build-graph! G cblk)) bblk*)
+            (print-graph G)
+            (cond ((and (eqv? pass 0) (coalesce! bblk* G))
+                   (print ";; Coalesced some registers")
+                   (lp (+ pass 1)))
+                  (else
+                   (let ((spill-costs (compute-spill-costs bblk* regs)))
+                     (if (eq? (allocate! G regs spill-costs) 'spills)
+                         (lp (+ pass 1))))))))))
+    (register-alloc-main))
 
 ;;; Assign locations to local variables, fix entry and exit.
 
