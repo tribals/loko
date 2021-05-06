@@ -923,7 +923,7 @@
     (let lp ((i 0))
       (if (fx=? n i)
           buf
-          (let ((c (get-char port)))
+          (let ((c (sys:get-char port)))
             (cond
               ((eof-object? c)
                (if (eqv? i 0)
@@ -948,7 +948,7 @@
     (let lp ((i start) (read 0))
       (if (fx=? i end)
           read
-          (let ((c (get-char port)))
+          (let ((c (sys:get-char port)))
             (cond ((eof-object? c)
                    (if (eqv? read 0)
                        (eof-object)
@@ -964,9 +964,9 @@
       (call-with-string-output-port
         (lambda (o)
           (let lp ()
-            (let ((c (get-char p)))
+            (let ((c (sys:get-char p)))
               (unless (eof-object? c)
-                (put-char o c)
+                (sys:put-char o c)
                 (lp))))))))
 
 (define (get-line p)
@@ -976,10 +976,10 @@
       (call-with-string-output-port
         (lambda (o)
           (let lp ()
-            (let ((c (get-char p)))
+            (let ((c (sys:get-char p)))
               (unless (or (eof-object? c)
                           (eqv? c #\linefeed))
-                (put-char o c)
+                (sys:put-char o c)
                 (lp))))))))
 
 ;;; Output ports
@@ -1151,12 +1151,12 @@
 (define (put-u8 p u8)
   (unless (binary-output-port? p)
     (assertion-violation 'put-u8 "Expected a binary output port" p u8))
-  (let ((wpos (port-buffer-wpos p)))
-    (cond ((fx=? wpos (port-buffer-wend p))
+  (let ((wpos ($port-buffer-wpos p)))
+    (cond ((fx=? wpos ($port-buffer-wend p))
            (port-output-overflow-u8 p u8 'put-u8))
           (else
-           (bytevector-u8-set! (port-buffer p) wpos u8)
-           (port-buffer-wpos-set! p (fx+ wpos 1))))))
+           (bytevector-u8-set! ($port-buffer p) wpos u8)
+           ($port-buffer-wpos-set! p (fx+ wpos 1))))))
 
 (define put-bytevector
   (case-lambda
@@ -1222,13 +1222,13 @@
     (assertion-violation 'put-char "Expected a character" p c))
   (unless (textual-output-port? p)
     (assertion-violation 'put-char "Expected a textual output port" p c))
-  (let ((wpos (port-buffer-wpos p)))
-    (cond ((or (fx=? wpos (port-buffer-wend p))
-               (eq? c (port-nl p)))
+  (let ((wpos ($port-buffer-wpos p)))
+    (cond ((or (fx=? wpos ($port-buffer-wend p))
+               (eq? c ($port-nl p)))
            (port-output-overflow-char p c 'put-char))
           (else
-           (string-set! (port-buffer p) wpos c)
-           (port-buffer-wpos-set! p (fx+ wpos 1))))))
+           (string-set! ($port-buffer p) wpos c)
+           ($port-buffer-wpos-set! p (fx+ wpos 1))))))
 
 (define put-string
   (case-lambda
