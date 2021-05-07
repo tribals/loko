@@ -147,15 +147,6 @@
       (make-const (not (const-value expr)) #f)
       (make-funcall (make-primref 'not) (list expr) #f src)))
 
-(define (last x)
-  (if (null? (cdr x)) (car x) (last (cdr x))))
-
-(define (butlast x)
-  (if (null? (cdr x)) '() (cons (car x) (butlast (cdr x)))))
-
-(define (take x i)
-  (if (fxzero? i) '() (cons (car x) (take (cdr x) (fx- i 1)))))
-
 (define (last-operand-null? operand*)
   (and (pair? operand*)
        (let ((x (last operand*)))

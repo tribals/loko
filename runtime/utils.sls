@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -25,6 +25,9 @@
   (export
     map-in-order
     string-split
+    last
+    butlast
+    take
     strip-akku-prefix
     bytevector-hash
     string-hash*)
@@ -67,6 +70,23 @@
                  (lp (fx+ end 1) (fx+ end 1))))
           (else
            (lp start (fx+ end 1))))))
+
+(define (last x)
+  (let last ((x x))
+    (if (null? (cdr x))
+        (car x)
+        (last (cdr x)))))
+
+(define (butlast x)
+  (if (null? (cdr x))
+      '()
+      (cons (car x) (butlast (cdr x)))))
+
+(define (take x i)
+  (if (fxzero? i)
+      '()
+      (cons (car x)
+            (take (cdr x) (fx- i 1)))))
 
 (define (strip-akku-prefix x)
   (define prefix ".akku/lib/")

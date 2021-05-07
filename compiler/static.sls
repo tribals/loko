@@ -86,6 +86,7 @@
                 "psyntax/library-manager"
                 "psyntax/builders"
                 "psyntax/expander"  ;assert starts working: assertion-error
+                "loko/compiler/utils"
                 "loko/compiler/recordize"
                 "loko/compiler/let"
                 "loko/compiler/letrec"

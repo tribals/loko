@@ -1177,8 +1177,6 @@
 ;;; Remove branch chains
 
   (define (remove-branch-chains! bblk*)
-    (define (last x)
-      (if (null? (cdr x)) (car x) (last (cdr x))))
     (define (follow start branch)
       ;; Follow an acyclic branch chain until it reaches a non-branch
       ;; or a return.
