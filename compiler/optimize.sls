@@ -1861,7 +1861,7 @@
                    (let ((father (fxmin src dst))
                          (son (fxmax src dst)))
                      (when (and (fx>=? son (vector-length *register-names*))
-                                (not (bitwise-bit-set? father *unavailable*)))
+                                (not (bitwise-bit-set? *unavailable* father)))
                        ;; Any mention of son should now be replaced by father.
                        (when debug
                          (print ";;; OPT: coalesce " (register-index->name father) " with "
