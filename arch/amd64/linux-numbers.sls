@@ -783,6 +783,7 @@
     offsetof-sockaddr_in6-sin6_flowinfo
     offsetof-sockaddr_in6-sin6_addr
     offsetof-sockaddr_in6-sin6_scope_id
+    IPV6_V6ONLY
     sizeof-sockaddr_un
     offsetof-sockaddr_un-sun_family
     offsetof-sockaddr_un-sun_path
@@ -2003,6 +2004,7 @@
 (define-inlined offsetof-sockaddr_in6-sin6_flowinfo 4)
 (define-inlined offsetof-sockaddr_in6-sin6_addr 8)
 (define-inlined offsetof-sockaddr_in6-sin6_scope_id 24)
+(define-inlined IPV6_V6ONLY 26)
 
 ;;; linux/un.h
 (define-inlined sizeof-sockaddr_un 110)
