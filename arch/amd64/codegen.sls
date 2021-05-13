@@ -867,11 +867,11 @@
                        undefined-variable
                        raise raise-continuable)
                 (emit '(%comment unlikely))))
-             (cg (make-funcall (make-funcall (make-primref '$global-ref)
-                                             (list (make-const location #f))
-                                             #f #f)
-                               operand* #f #f)
-                 ctxt env tail?)))
+             (cg-funcall #f
+                         (make-funcall (make-primref '$global-ref)
+                                       (list (make-const location #f))
+                                       #f #f)
+                         operand* ctxt env tail?)))
           (else
            (error who "Missing primitive" name))))
 
