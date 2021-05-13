@@ -411,22 +411,26 @@
                     (integer? idx) (>= idx 0) (eqv? 0 (mod idx alignment))
                     (F native-name bv idx^ v)))]
             [_ #f])]))
-      ((fxior)
+      ((fxior bitwise-ior)
        (let-values ([(constop* op*) (partition const? operand*)])
-         (let* ((const* (map const-value constop*))
-                (const (if (for-all target-fixnum? const*)
-                           (fold-left bitwise-ior (fxior) const*)
-                           0)))
-           (match op*
-             [() (make-const const #f)]
-             [(x) (if (eqv? const 0)
-                      #f
-                      (F 'fxior x (make-const const #f)))]
-             [_ (let lp ((op* (if (eqv? const 0) op* (cons (make-const const #f) op*))))
-                  (match op*
-                    [(a b) (F 'fxior a b)]
-                    [(a b c) (F 'fxior (F 'fxior a b) c)]
-                    [(a b . x*) (F 'fxior (F 'fxior a b) (lp x*))]))]))))
+         (let ((name (primref-name e)))
+           (let* ((const* (map const-value constop*))
+                  (const (if (or (for-all target-fixnum? const*)
+                                 (and (eq? name 'bitwise-ior)
+                                      (for-all (lambda (x) (and (integer? x) (exact? x)))
+                                               const*)))
+                             (fold-left bitwise-ior (bitwise-ior) const*)
+                             0)))
+             (match op*
+               [() (make-const const #f)]
+               [(x) (if (eqv? const 0)
+                        #f
+                        (F (primref-name e) x (make-const const #f)))]
+               [_ (let lp ((op* (if (eqv? const 0) op* (cons (make-const const #f) op*))))
+                    (match op*
+                      [(a b) (F name a b)]
+                      [(a b c) (F name (F name a b) c)]
+                      [(a b . x*) (F name (F name a b) (lp x*))]))])))))
       ;; TODO: bytevector-[su]int-{ref,set!} can sometimes be
       ;; rewritten to better procedures.
       (else #f))))
@@ -523,6 +527,7 @@
               bitwise-arithmetic-shift
               bitwise-arithmetic-shift-left bitwise-arithmetic-shift-right
               bitwise-ior bitwise-and expt
+              bitwise-bit-set? bitwise-bit-field bitwise-not
               not char->integer integer->char fxzero? equal? eq? zero?
               memq memv member assq assv assoc
               fx+ fx* fx- fx<? fx<=? fx>? fx>=? fx=? fixnum? char>?
@@ -541,6 +546,7 @@
   (memq p '(+ - * / cons list void char->integer integer->char
               bitwise-arithmetic-shift
               bitwise-arithmetic-shift-left bitwise-arithmetic-shift-right
+              bitwise-bit-set? bitwise-bit-field bitwise-not
               expt fx+ fx* fx-
               fxarithmetic-shift-right
               fxarithmetic-shift-left fxand fxior fxnot fxxor
