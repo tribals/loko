@@ -528,7 +528,7 @@
               bitwise-arithmetic-shift-left bitwise-arithmetic-shift-right
               bitwise-ior bitwise-and expt
               bitwise-bit-set? bitwise-bit-field bitwise-not
-              not char->integer integer->char fxzero? equal? eq? zero?
+              not char->integer integer->char fxzero? equal? eq? eqv? zero?
               memq memv member assq assv assoc
               fx+ fx* fx- fx<? fx<=? fx>? fx>=? fx=? fixnum? char>?
               null? fxarithmetic-shift-right fxand fxior fxnot fxxor
