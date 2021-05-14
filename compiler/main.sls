@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -35,14 +35,15 @@
     (loko compiler loops)
     (loko compiler infer)
     (loko compiler closure)
+    (loko compiler global)
     (loko compiler optimize)
     (only (psyntax compat) pretty-print)
     (rnrs))
 
-(define (assemble-text-file filename code primlocs verbose)
+(define (assemble-text-file filename codes primlocs locs-ht locs-rev verbose)
   (define (print . x)
     (when verbose (for-each display x) (newline)))
-  (define (generate-assembler code)
+  (define (generate-assembler codes)
     ;; Returns text and data.
     (print "Generating code...")
     #;
@@ -51,8 +52,8 @@
                 (unless (equal? (labels-top-level-name x) '(loko runtime unicode))
                   (pretty-print (record->sexpr x)))
                 (newline))
-              code)
-    (let-values ([(text data) (code-generator (config-target-cpu) code primlocs
+              codes)
+    (let-values ([(text data) (code-generator (config-target-cpu) codes primlocs
                                               'make-init-code)])
       (print "Optimizing code...")
       (cond ((instruction-analyzer (config-target-cpu))
@@ -61,35 +62,38 @@
             (else
              ;; No instruction analyzer? No optimizations for you.
              (values text data)))))
-  (let*-values ([(text data) (generate-assembler code)]
-                [(text data) (generate-tables (config-target-cpu) (config-target-kernel)
-                                              text data)])
-    (print "Assembling code...")
-    ;; (for-each (lambda (x) (write x) (newline)) text) (newline)
-    (call-with-port (open-file-output-port filename (file-options no-fail))
-      (lambda (p)
-        (let ((asm (assembler-library (config-target-cpu)
-                                      (config-target-kernel)
-                                      text data)))
-          ;; (for-each (lambda (x) (write x) (newline)) asm)
-          (let-values ([(binary symbols)
-                        (assemble (config-target-cpu) asm)])
-            (display filename)
-            (newline)
-            (put-bytevector p binary)
-            #;
-            (let-values (((syms addrs) (hashtable-entries symbols)))
-              (display "Symbol table:\n")
-              (vector-for-each
-               (lambda (label addr)
-                 (print (number->string addr 16) " - " label))
-               syms addrs)
-              (newline))))))
-    (when verbose
-      (display "Done.\n"))))
+  (let* ((codes (pass-prune-globals codes locs-ht locs-rev))
+         (codes (pass-direct-calls codes locs-ht)))
+    (let*-values ([(text data) (generate-assembler codes)]
+                  [(text data) (generate-tables (config-target-cpu) (config-target-kernel)
+                                                text data)])
+      (print "Assembling code...")
+      ;; (for-each (lambda (x) (write x) (newline)) text) (newline)
+      (call-with-port (open-file-output-port filename (file-options no-fail))
+        (lambda (p)
+          (let ((asm (assembler-library (config-target-cpu)
+                                        (config-target-kernel)
+                                        text data)))
+            ;; (for-each (lambda (x) (write x) (newline)) asm)
+            (let-values ([(binary symbols)
+                          (assemble (config-target-cpu) asm)])
+              (display filename)
+              (newline)
+              (put-bytevector p binary)
+              #;
+              (let-values (((syms addrs) (hashtable-entries symbols)))
+                (display "Symbol table:\n")
+                (vector-for-each
+                 (lambda (label addr)
+                   (print (number->string addr 16) " - " label))
+                 syms addrs)
+                (newline))))))
+      (when verbose
+        (display "Done.\n")))))
 
-;; The input to compiler-passes comes from psyntax. The output goes
-;; to a code generator.
+;; The input to compiler-passes comes from psyntax. The output
+;; eventually goes to a code generator (and normally gets there via
+;; assemble-text-file).
 (define (compiler-passes name code)
   (define (progress step)
     ;; (display (list step) (current-error-port))

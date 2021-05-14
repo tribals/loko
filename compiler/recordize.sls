@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -33,6 +33,7 @@
     const? make-const const-value const-ref set-const-ref!
     seq? make-seq seq-e0 seq-e1
     proc? make-proc proc-label proc-end-label proc-cases proc-free proc-name proc-source
+    set-proc-label!
     proccase? make-proccase proccase-info proccase-body
     caseinfo? make-caseinfo caseinfo-label caseinfo-formals caseinfo-proper?
     test? make-test test-expr test-then test-else
@@ -44,7 +45,7 @@
     set-variable-residual-mutated?! set-variable-residual-referenced?!
     variable-singly-referenced? variable-residual-singly-referenced?
     set-variable-singly-referenced?! set-variable-residual-singly-referenced?!
-    variable-export-name
+    variable-export-name set-variable-export-name!
     ref? make-ref ref-name
     mutate? make-mutate mutate-name mutate-expr
     labels? make-labels labels-top-level-name labels-proc* labels-body
@@ -315,7 +316,8 @@
                             (hashtable-set! names base (cons (cons x name) nums))
                             name)))))
                 (else x)))
-        (strip x))))
+        ;;(strip x)
+        x)))
   (define (unbegin x)
     (match x
       [('begin a b)

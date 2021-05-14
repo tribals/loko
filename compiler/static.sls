@@ -98,6 +98,7 @@
                 "loko/compiler/loops"
                 "loko/compiler/infer"
                 "loko/compiler/closure"
+                "loko/compiler/global"
                 "loko/compiler/optimize"
                 "loko/compiler/expander"
                 "loko/runtime/repl"
@@ -241,18 +242,30 @@
                   (expand-files library-files sps-fn (memq 'use-primlocs options)
                                 (memq 'freestanding options)
                                 verbose)])
-      (let* ((primlocs (lambda (x)
-                         (cond ((assq x locs) => cdr)
-                               ((memq x '(eval environment syntax->datum))
-                                (error 'compile-loko "Eval needs -feval"))
-                               (else
-                                (error 'compile-loko "No location for primitive" x)))))
-             (codes
-              (map-in-order (lambda (name core)
-                              (when verbose
-                                (display name) (newline))
-                              (let ((code (compiler-passes name core)))
-                                ;; (pretty-print (compiler-code->sexpr code))
-                                code))
-                            name* core*)))
-        (assemble-text-file out-fn codes primlocs verbose))))))
+      (let ((locs-ht (make-eq-hashtable))
+            (locs-rev (make-eq-hashtable))
+            (use-primlocs (memq 'use-primlocs options)))
+        (for-each (lambda (primloc)
+                    (hashtable-set! locs-ht (car primloc) (cdr primloc))
+                    ;; If primlocs is not included in the program then
+                    ;; there is no way to get access to it at runtime,
+                    ;; so bindings that only appear there don't need
+                    ;; to be included in the program.
+                    (when use-primlocs
+                      (hashtable-set! locs-rev (cdr primloc) (car primloc))))
+                  locs)
+        (let* ((primlocs (lambda (x)
+                           (cond ((hashtable-ref locs-ht x #f))
+                                 ((memq x '(eval environment syntax->datum))
+                                  (error 'compile-loko "Eval needs -feval"))
+                                 (else
+                                  (error 'compile-loko "No location for primitive" x)))))
+               (codes
+                (map-in-order (lambda (name core)
+                                (when verbose
+                                  (display name) (newline))
+                                (let ((code (compiler-passes name core)))
+                                  ;; (pretty-print (compiler-code->sexpr code))
+                                  code))
+                              name* core*)))
+          (assemble-text-file out-fn codes primlocs locs-ht locs-rev verbose)))))))
