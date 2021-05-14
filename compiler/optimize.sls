@@ -1285,7 +1285,11 @@
                           (jump (first-instruction jblk)))
                      (when (and jump (jump? jump) (not (bblk-label jblk))
                                 (eq? (label->target (bblk-label tblk))
-                                     (branch-target branch)))
+                                     (branch-target branch))
+                                ;; Try to not introduce branches to
+                                ;; error handlers, but instead keep
+                                ;; them as jumps.
+                                (not (null? (bblk-succ* jblk))))
                        (let ((sblk (find-branch-target bblk* jump))
                              (inst (reverse-branch (line-inst branch)
                                                    (branch-target jump))))
@@ -1293,6 +1297,7 @@
                            (print ";;; OPT: branch reversal possible.")
                            ;; (print-line branch)
                            ;; (print-line jump)
+                           ;; (print inst)
                            ;; (print-block cblk)
                            ;; (print-block jblk)
                            ;; (print-block tblk)
@@ -2427,9 +2432,8 @@
                                                  (label->target (bblk-label target)))))
 
             ((not fallthrough)
-             (unless (memq (branch-target last) '(bad-mv-let))
-               (error 'setup-branch! "Branch with no fallthrough"
-                      (bblk-number cblk))))
+             (assertion-violation 'setup-branch! "Branch with no fallthrough"
+                                  (bblk-number cblk) last))
 
             ;; There is a branch at the end of the block. Now the
             ;; job is to rewrite it if the target of the old branch
@@ -2444,7 +2448,8 @@
                  ;; TODO: it would be nice if this wasn't necessary,
                  ;; if this could just abort the optimization
                  ;; attempt...
-                 (error 'setup-branch! "Could not reverse a new branch" (line-inst last)))
+                 (assertion-violation 'setup-branch! "Could not reverse a new branch"
+                                      (line-inst last)))
                (set-line-inst! last reversed)
                (setup-line! last)))
             (else #f))))
