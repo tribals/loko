@@ -63,6 +63,38 @@
         (set! e (environment '(rnrs))))
       e)))
 
+(define (lookup-primitive p)
+  (case p
+    (($fx-/false)
+     (lambda (a b)
+       (let ((x (fx- a b)))
+         (and (target-fixnum? x) x))))
+    (($fx+/false)
+     (lambda (a b)
+       (let ((x (fx+ a b)))
+         (and (target-fixnum? x) x))))
+    (($fx*/false)
+     (lambda (a b)
+       (let ((x (fx* a b)))
+         (and (target-fixnum? x) x))))
+    (($fxasl/false)
+     (lambda (a b)
+       (let ((x (fxarithmetic-shift-left a b)))
+         (and (target-fixnum? x) x))))
+    (($fxasr/false)
+     (lambda (a b)
+       (let ((x (fxarithmetic-shift-right a b)))
+         (and (target-fixnum? x) x))))
+    (($box?)
+     (lambda (x)
+       (cond ((target-fixnum? x) #f)
+             ((char? x) #f)
+             (else
+              (assertion-violation 'lookup-primitive
+                                   "Being cautious" x)))))
+    (else
+     (eval p (target-environment)))))
+
 (define cp0-size-limit (make-parameter 16))
 
 (define cp0-effort-limit (make-parameter 50))
@@ -531,6 +563,8 @@
               not char->integer integer->char fxzero? equal? eq? eqv? zero?
               memq memv member assq assv assoc
               fx+ fx* fx- fx<? fx<=? fx>? fx>=? fx=? fixnum? char>?
+              fxnegative? fxpositive?
+              fl+ fl* fl- fl/ flonum?
               null? fxarithmetic-shift-right fxand fxior fxnot fxxor
               fxarithmetic-shift-left fixnum-width
               fxbit-set? fxbit-count fxeven? fxodd?
@@ -540,7 +574,9 @@
               car cdr cadr vector-ref string-ref list-ref
               fxlength fxdiv fxmod div mod ceiling floor log
               length string-length
-              boolean?)))
+              boolean?
+              $box?
+              $fx-/false $fx+/false $fx*/false $fxasl/false $fxasr/false)))
 
 (define (result-true? p)
   (memq p '(+ - * / cons list void char->integer integer->char
@@ -563,12 +599,14 @@
                 boolean? eof-object? $immsym? condition?
                 < <= > >= =
                 fx<? fx<=? fx>? fx>=? fx=? fxeven? fxodd? even? odd?
+                fxnegative? fxpositive?
                 flonum? fl=? fl<? fl<=? fl>? fl>=?
                 flinteger? flzero? flpositive? flnegative?
                 flodd? fleven? flfinite? flinfinite? flnan?
                 char<? char<=? char>? char>=? char=?
                 integer? zero? positive? negative? real? rational?
                 boolean=?
+                $box?
                 $box-header?
                 $box-header-refs?
                 $box-header-type-eq?)))
@@ -595,7 +633,7 @@
                                     ;; (newline)
                                     ;; (print exn)
                                     #f))
-                             (let* ((proc (eval p (target-environment)))
+                             (let* ((proc (lookup-primitive p))
                                     (arg* (map const-value res*))
                                     (c (case (app-convention ctxt)
                                          ((call) (apply proc arg*))

@@ -2166,7 +2166,7 @@
     ((eqv? z 0) 0)
     ((and (flonum? z) (fl<=? -1.0 z 1.0))
      (flasin z))
-    ((eqv? z -1) (- pi/2))
+    ((eqv? z -1) (sys:- pi/2))
     ((eqv? z 1) pi/2)
     ((and (real? z) (< -1 z 1))
      (atan (/ z (sqrt (- 1 (expt z 2))))))
@@ -2521,8 +2521,8 @@
 
 (define (bitwise-bit-field n start end)
   (assert (fx<=? 0 start end))
-  (let ((mask (bitwise-not (bitwise-arithmetic-shift-left -1 end))))
-    (bitwise-arithmetic-shift-right (bitwise-and n mask) start)))
+  (let ((mask (sys:bitwise-not (sys:bitwise-arithmetic-shift-left -1 end))))
+    (sys:bitwise-arithmetic-shift-right (sys:bitwise-and n mask) start)))
 
 (define (bitwise-copy-bit-field to start end from)
   (assert (fx<=? 0 start end))
