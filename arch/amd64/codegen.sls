@@ -112,7 +112,7 @@
   (define (reset-pseudo-register-counter!)
     (set! *pcounter* -1))
   (define *lcounter* -1)
-  (define (label name)
+  (define (mklabel name)
     (set! *lcounter* (fx+ *lcounter* 1))
     (vector name *lcounter*))
   ;; Various explicit type checks (not complete!)
@@ -751,7 +751,7 @@
                 `(sal ,r ,(shift 'fixnum)))
           (values 'rdx r)))))
 
-  (define (cg-fxcmp-predicate name operand* ctxt env tail?)
+  (define (cg-fxcmp-predicate label name operand* ctxt env tail?)
     ;; Generates code for fx=?, fx<?, etc.
     (cond ((and (pair? operand*) (pair? (cdr operand*)) (null? (cddr operand*)))
            (let ((condition
@@ -806,11 +806,11 @@
              #;((fx<?)
                 )
              ((fx>=?)
-              (cg-fxcmp-predicate fx<=? (reverse operand*) ctxt env tail?))
+              (cg-fxcmp-predicate label fx<=? (reverse operand*) ctxt env tail?))
              #;((fx>?)
-                (cg-fxcmp-predicate fx<? (reverse operand*) ctxt env tail?))))
+                (cg-fxcmp-predicate label fx<? (reverse operand*) ctxt env tail?))))
           (else
-           (cg-primcall-proc name operand* ctxt env tail?))))
+           (cg-primcall-proc label name operand* ctxt env tail?))))
 
   (define (cg-type-predicate operand* type-mask type-tag ctxt env)
     ;; TODO: partial access of pseudoregisters
@@ -856,7 +856,7 @@
         (when source
           (emit `(%comment source ,source))))))
 
-  (define (cg-primcall-proc name operand* ctxt env tail?)
+  (define (cg-primcall-proc label name operand* ctxt env tail?)
     ;; TODO: do this in a separate pass! also see the primref
     ;; code! this fallthrough case is what should happen if the
     ;; primitive can't be open-coded, too (e.g. bad arity).
@@ -867,7 +867,7 @@
                        undefined-variable
                        raise raise-continuable)
                 (emit '(%comment unlikely))))
-             (cg-funcall #f
+             (cg-funcall label
                          (make-funcall (make-primref '$global-ref)
                                        (list (make-const location #f))
                                        #f #f)
@@ -875,7 +875,7 @@
           (else
            (error who "Missing primitive" name))))
 
-  (define (cg-primcall-proc* name loc* ctxt env tail?)
+  (define (cg-primcall-proc* label name loc* ctxt env tail?)
     (cond ((primlocs name) =>
            (lambda (location)
              (case name
@@ -883,9 +883,10 @@
                        undefined-variable
                        raise raise-continuable)
                 (emit '(%comment unlikely))))
-             (cg-funcall* #f (make-funcall (make-primref '$global-ref)
-                                           (list (make-const location #f))
-                                           #f #f)
+             (cg-funcall* label
+                          (make-funcall (make-primref '$global-ref)
+                                        (list (make-const location #f))
+                                        #f #f)
                           loc* ctxt env tail?)))
           (else
            (error who "Missing primitive" name))))
@@ -1012,14 +1013,14 @@
   (define-syntax lambda-case-dispatch
     (lambda (x)
       (syntax-case x (else)
-        ((_ (name formal* ...)
+        ((_ (label name formal* ...)
             ((symlist* ...) . body*) ...
             (else else-expr))
          (with-syntax ([(t* ...) (generate-temporaries #'((symlist* ...) ...))])
-           #'(letrec ([t* (lambda (name formal* ...) . body*)] ...)
-               (lambda (name formal* ...)
+           #'(letrec ([t* (lambda (label name formal* ...) . body*)] ...)
+               (lambda (label name formal* ...)
                  (case name
-                   ((symlist* ...) (t* name formal* ...))
+                   ((symlist* ...) (t* label name formal* ...))
                    ...
                    (else else-expr)))))))))
 
@@ -1027,26 +1028,26 @@
   (define-syntax lambda-case-dispatch
     (lambda (x)
       (syntax-case x (else)
-        ((_ (name formal* ...)
+        ((_ (label name formal* ...)
             ((symlist* ...) . body*) ...
             (else else-expr))
          (with-syntax ([(t* ...) (generate-temporaries #'((symlist* ...) ...))])
-           #'(letrec ([t* (lambda (name formal* ...) . body*)] ...)
+           #'(letrec ([t* (lambda (label name formal* ...) . body*)] ...)
                (let ((lookup (make-eq-hashtable)))
                  (for-each
                   (lambda (sym)
                     (hashtable-set! lookup sym t*))
                   '(symlist* ...))
                  ...
-                 (lambda (name formal* ...)
+                 (lambda (label name formal* ...)
                    (cond
                      ((hashtable-ref lookup name #f) =>
-                      (lambda (proc) (proc name formal* ...)))
+                      (lambda (proc) (proc label name formal* ...)))
                      (else else-expr))))))))))
 
   ;; FIXME: these _really_ should check the arity.
   (define cg-primcall
-    (lambda-case-dispatch (name operand* ctxt env tail?)
+    (lambda-case-dispatch (label name operand* ctxt env tail?)
       ((null?) (cg-const-predicate operand* '() ctxt env))
       ((eof-object?) (cg-const-predicate operand* (eof-object) ctxt env))
       ((boolean?) (cg-type-predicate operand* (mask 'boolean) (tag 'boolean) ctxt env))
@@ -1095,7 +1096,7 @@
                             'rflags.z)))
                (cg-test ctxt flag))])]
          [_
-          (cg-primcall-proc name operand* ctxt env tail?)]))
+          (cg-primcall-proc label name operand* ctxt env tail?)]))
       ((eq?)
        (assert (eqv? (length operand*) 2))
        (let ((operand* (if (constant? (car operand*))
@@ -1207,7 +1208,7 @@
                            (emit `(jno ,proceed)))
                          tmp1)
                         (else
-                         (cg-primcall-proc name operand* ctxt env tail?))))
+                         (cg-primcall-proc label name operand* ctxt env tail?))))
                  ((and (constant? op1) (not (constant? op2)))
                   (f op2 op1))
                  (else
@@ -1239,7 +1240,7 @@
               (emit `(sub ,op1 ,op2))
               (emit `(jno ,proceed)))
             op1)]
-         [_ (cg-primcall-proc name operand* ctxt env tail?)]))
+         [_ (cg-primcall-proc label name operand* ctxt env tail?)]))
       ((fxnot)
        (assert (eqv? (length operand*) 1))
        (let ((r (reg)))
@@ -1249,7 +1250,7 @@
                `(and ,r ,(fxnot (mask 'fixnum))))
          r))
       ((fx=? fx<? fx>? fx>=? fx<=?)
-       (cg-fxcmp-predicate name operand* ctxt env tail?))
+       (cg-fxcmp-predicate label name operand* ctxt env tail?))
       ((fxand)
        (if (eqv? (length operand*) 2)
            (let f ((op1 (car operand*))
@@ -1262,7 +1263,7 @@
                              (emit `(and ,tmp ,(cg op2 'value env #f)))
                              tmp))
                           (else
-                           (cg-primcall-proc name operand* ctxt env tail?))))
+                           (cg-primcall-proc label name operand* ctxt env tail?))))
                    ((and (constant? op1) (not (constant? op2)))
                     (f op2 op1))
                    (else
@@ -1273,7 +1274,7 @@
                                         tmp2 op1)
                       (emit `(and ,tmp1 ,tmp2))
                       tmp1))))
-           (cg-primcall-proc name operand* ctxt env tail?)))
+           (cg-primcall-proc label name operand* ctxt env tail?)))
       ((fxxor fxior)
        (cond ((eqv? (length operand*) 2)
               (let ((ret (reg)) (op2 (reg)))
@@ -1285,7 +1286,7 @@
                   ((fxxor) (emit `(xor ,ret ,op2)))
                   ((fxior) (emit `(or ,ret ,op2))))
                 ret))
-             (else (cg-primcall-proc name operand* ctxt env tail?))))
+             (else (cg-primcall-proc label name operand* ctxt env tail?))))
       ((fx*)
        (assert (fx=? (length operand*) 2))
        (let f ((op1 (car operand*))
@@ -1366,7 +1367,7 @@
           (let-values (((d m) (cg-fxdiv-and-mod operand* ctxt env tail?)))
             d))
          (else
-          (cg-primcall-proc name operand* ctxt env tail?))))
+          (cg-primcall-proc label name operand* ctxt env tail?))))
       ((fxmod)
        ;; TODO: (eqv? (bitwise-bit-count d) 1), and d for
        ;; (least-fixnum), -1, and 1 are easy.
@@ -1380,7 +1381,7 @@
           (let-values (((d m) (cg-fxdiv-and-mod operand* ctxt env tail?)))
             m))
          (else
-          (cg-primcall-proc name operand* ctxt env tail?))))
+          (cg-primcall-proc label name operand* ctxt env tail?))))
       ((fxdiv-and-mod)
        (cond
          ((and (= (length operand*) 2)
@@ -1394,7 +1395,7 @@
                   `(mov ,(cadr %ret-reg*) ,m))
             (cg-mv-return 2 ctxt env tail?)))
          (else
-          (cg-primcall-proc name operand* ctxt env tail?))))
+          (cg-primcall-proc label name operand* ctxt env tail?))))
 
       ((fxarithmetic-shift-right)
        (cond
@@ -1411,7 +1412,7 @@
                     `(and ,r ,(fxnot (mask 'fixnum)))))
             r))
          (else
-          (cg-primcall-proc name operand* ctxt env tail?))))
+          (cg-primcall-proc label name operand* ctxt env tail?))))
       ((fxarithmetic-shift-left)
        (cond
          ((and (fx=? (length operand*) 2)
@@ -1427,7 +1428,7 @@
               (emit `(jno ,proceed)))
             r))
          (else
-          (cg-primcall-proc name operand* ctxt env tail?))))
+          (cg-primcall-proc label name operand* ctxt env tail?))))
       (($fxasr/false)                 ;UNSAFE
        (let ((ret (reg)) (areg (reg)) (freg (reg)))
          (emit `(mov ,ret ,(cg (car operand*) 'value env #f)))
@@ -1604,7 +1605,7 @@
                   `(movq (mem64+ ,bv-reg 8 8 ,idx-reg ,(- (tag 'bytevector))) xmm0))
             (cg-void ctxt))]
          [else
-          (cg-primcall-proc name operand* ctxt env tail?)]))
+          (cg-primcall-proc label name operand* ctxt env tail?)]))
 
       ((bytevector-s8-ref bytevector-u8-ref
                           bytevector-s16-ref bytevector-u16-ref
@@ -1628,7 +1629,7 @@
            bv idx)
           (cg-bv-known-ref name bv idx (endianness little) ctxt env))
          (_
-          (cg-primcall-proc name operand* ctxt env tail?))))
+          (cg-primcall-proc label name operand* ctxt env tail?))))
 
       ((bytevector-ieee-double-native-ref)
        (match operand*
@@ -1645,7 +1646,7 @@
                   `(or rax ,(tag 'flonum)))
             'rax)]
          [else
-          (cg-primcall-proc name operand* ctxt env tail?)]))
+          (cg-primcall-proc label name operand* ctxt env tail?)]))
 
       ((bytevector-address)
        (let ((bv-reg (reg)) (ret (reg)))
@@ -1989,7 +1990,7 @@
          [(op . opnd*)
           (cg-apply op opnd* ctxt env tail?)]
          [_
-          (cg-primcall-proc name operand* ctxt env tail?)]))
+          (cg-primcall-proc label name operand* ctxt env tail?)]))
 
       ;; (loko system unsafe)
       ((syscall) (cg-syscall #f operand* ctxt env))
@@ -2125,7 +2126,7 @@
                   `(shl ,ret ,(shift 'flonum))
                   `(or ,ret ,(tag 'flonum)))
             ret)]
-         [_ (cg-primcall-proc name operand* ctxt env tail?)]))
+         [_ (cg-primcall-proc label name operand* ctxt env tail?)]))
       ((fl=? fl>?)
        (match operand*
          [(fl0 fl1)
@@ -2149,7 +2150,7 @@
                'rax)
               ((fl>?)
                (cg-test ctxt 'rflags.nbe))))]
-         [_ (cg-primcall-proc name operand* ctxt env tail?)]))
+         [_ (cg-primcall-proc label name operand* ctxt env tail?)]))
       ((fl+ fl- fl* fl/ flmin flmax)
        (match operand*
          [(fl0 fl1)
@@ -2172,7 +2173,7 @@
                   `(shl ,ret ,(shift 'flonum))
                   `(or ,ret ,(tag 'flonum)))
             ret)]
-         [_ (cg-primcall-proc name operand* ctxt env tail?)]))
+         [_ (cg-primcall-proc label name operand* ctxt env tail?)]))
       ((flsqrt flfloor flceiling fltruncate flround)
        (match operand*
          [(fl0)
@@ -2243,7 +2244,7 @@
                   `(shl ,ret ,(shift 'flonum))
                   `(or ,ret ,(tag 'flonum)))
             ret)]
-         [_ (cg-primcall-proc name operand* ctxt env tail?)]))
+         [_ (cg-primcall-proc label name operand* ctxt env tail?)]))
       ((flabs)
        (match operand*
          [(fl0)
@@ -2254,16 +2255,16 @@
             (emit `(shl ,op0 1)
                   `(shr ,op0 1))
             op0)]
-         [_ (cg-primcall-proc name operand* ctxt env tail?)]))
+         [_ (cg-primcall-proc label name operand* ctxt env tail?)]))
 
       ;; Generic arithmetic specialized for fixnums
       ((+ - *)
        (match operand*
          [(a b)
           (if (or (inferred-as? a 'flonum) (inferred-as? b 'flonum))
-              (cg-primcall-proc name operand* ctxt env tail?)
-              (let ((fallback (label 'fallback))
-                    (proceed (label 'proceed)))
+              (cg-primcall-proc label name operand* ctxt env tail?)
+              (let ((fallback (mklabel 'fallback))
+                    (proceed (mklabel 'proceed)))
                 (let* ((op0 (reg)) (op1 (reg)) (ret (reg)))
                   (emit `(mov ,op0 ,(cg a 'value env #f)))
                   (emit `(mov ,op1 ,(cg b 'value env #f)))
@@ -2287,16 +2288,16 @@
                   (emit `(jmp ,proceed))
                   (emit `(%label ,fallback))
                   (emit `(%comment unlikely))
-                  (emit `(mov ,ret ,(cg-primcall-proc* name (list op0 op1) ctxt env tail?)))
+                  (emit `(mov ,ret ,(cg-primcall-proc* label name (list op0 op1) ctxt env tail?)))
                   (emit `(%label ,proceed))
                   ret)))]
-         [_ (cg-primcall-proc name operand* ctxt env tail?)]))
+         [_ (cg-primcall-proc label name operand* ctxt env tail?)]))
 
       ((bitwise-xor bitwise-ior bitwise-and)
        (match operand*
          [(a b)
-          (let ((fallback (label 'fallback))
-                (proceed (label 'proceed)))
+          (let ((fallback (mklabel 'fallback))
+                (proceed (mklabel 'proceed)))
             (let* ((op0 (reg)) (op1 (reg)) (ret (reg)))
               (emit `(mov ,op0 ,(cg a 'value env #f)))
               (emit `(mov ,op1 ,(cg b 'value env #f)))
@@ -2309,16 +2310,16 @@
               (emit `(jmp ,proceed))
               (emit `(%label ,fallback))
               (emit `(%comment unlikely))
-              (emit `(mov ,ret ,(cg-primcall-proc* name (list op0 op1) ctxt env tail?)))
+              (emit `(mov ,ret ,(cg-primcall-proc* label name (list op0 op1) ctxt env tail?)))
               (emit `(%label ,proceed))
               ret))]
-         [_ (cg-primcall-proc name operand* ctxt env tail?)]))
+         [_ (cg-primcall-proc label name operand* ctxt env tail?)]))
 
       ((bitwise-not)
        (match operand*
          [(a)
-          (let ((fallback (label 'fallback))
-                (proceed (label 'proceed)))
+          (let ((fallback (mklabel 'fallback))
+                (proceed (mklabel 'proceed)))
             (let* ((op0 (reg)) (ret (reg)))
               (emit `(mov ,op0 ,(cg a 'value env #f)))
               (cg-check-fixnum* op0 a fallback)
@@ -2328,18 +2329,18 @@
               (emit `(jmp ,proceed))
               (emit `(%label ,fallback))
               (emit `(%comment unlikely))
-              (emit `(mov ,ret ,(cg-primcall-proc* name (list op0) ctxt env tail?)))
+              (emit `(mov ,ret ,(cg-primcall-proc* label name (list op0) ctxt env tail?)))
               (emit `(%label ,proceed))
               ret))]
-         [_ (cg-primcall-proc name operand* ctxt env tail?)]))
+         [_ (cg-primcall-proc label name operand* ctxt env tail?)]))
 
       ((= < > <= >=)
        (match operand*
          [(a b)
           (if (or (inferred-as? a 'flonum) (inferred-as? b 'flonum))
-              (cg-primcall-proc name operand* ctxt env tail?)
-              (let ((fallback (label 'fallback))
-                    (proceed (label 'proceed)))
+              (cg-primcall-proc label name operand* ctxt env tail?)
+              (let ((fallback (mklabel 'fallback))
+                    (proceed (mklabel 'proceed)))
                 (let* ((op0 (reg)) (op1 (reg)) (ret (reg)))
                   (emit `(mov ,op0 ,(cg a 'value env #f)))
                   (emit `(mov ,op1 ,(cg b 'value env #f)))
@@ -2356,7 +2357,7 @@
                     (emit `(jmp ,proceed))
                     (emit `(%label ,fallback))
                     (emit `(%comment unlikely))
-                    (let ((rgen (cg-primcall-proc* name (list op0 op1) ctxt env tail?)))
+                    (let ((rgen (cg-primcall-proc* label name (list op0 op1) ctxt env tail?)))
                       (match ctxt
                         [('test . _)
                          (emit `(cmp ,rgen ,(immediate #f)))
@@ -2367,10 +2368,10 @@
                          (emit `(mov ,ret ,rgen))
                          (emit `(%label ,proceed))
                          ret]))))))]
-         [_ (cg-primcall-proc name operand* ctxt env tail?)]))
+         [_ (cg-primcall-proc label name operand* ctxt env tail?)]))
 
       (else
-       (cg-primcall-proc name operand* ctxt env tail?))))
+       (cg-primcall-proc label name operand* ctxt env tail?))))
 
   (define (lookup var env)
     (let ((loc (assq var env)))
@@ -2805,6 +2806,7 @@
                    (emit `(jle ,(caseinfo-label info)))))))
         ;; XXX: This can be a jump because r15 already contains
         ;; information about the callee.
+        (emit `(%comment unlikely))
         (emit `(jmp formals-mismatch))
         ;; Emit the bodies. By emitting these in reverse order it
         ;; becomes possible to always remove the unconditional
@@ -2990,17 +2992,17 @@
        (cg (seq-e0 x) 'effect env #f)
        (cg (seq-e1 x) ctxt env tail?))
       ((test? x)
-       (let* ((consequence (label 'if-conseq))
-              (alternative (label 'if-alt))
-              (exit (label 'if-exit)))
+       (let* ((consequence (mklabel 'if-conseq))
+              (alternative (mklabel 'if-alt))
+              (exit (mklabel 'if-exit)))
          (let ((result (cg (test-expr x) `(test ,consequence ,alternative) env #f)))
            (unless (eq? result '*branched*)
              (emit `(cmp ,result ,(immediate #f)))
              (emit `(je ,alternative)))
            (emit `(%label ,consequence))
            (cg-branch-instrumentation)
-           (let* ((consequence0 (label 'chain-conseq0))
-                  (alternative0 (label 'chain-altern0))
+           (let* ((consequence0 (mklabel 'chain-conseq0))
+                  (alternative0 (mklabel 'chain-altern0))
                   (ctxt0 (match ctxt
                            [('test . _) (list 'test consequence0 alternative0)]
                            [_ 'value])))
@@ -3011,8 +3013,8 @@
                (emit `(jmp ,exit))
                (emit `(%label ,alternative))
                (cg-branch-instrumentation)
-               (let* ((consequence1 (label 'chain-conseq1))
-                      (alternative1 (label 'chain-altern1))
+               (let* ((consequence1 (mklabel 'chain-conseq1))
+                      (alternative1 (mklabel 'chain-altern1))
                       (ctxt1 (match ctxt0
                                [('test . _) (list 'test consequence1 alternative1)]
                                [_ 'value])))
@@ -3057,21 +3059,9 @@
               (operand* (funcall-operand* x)))
          (cond
            ((primref? operator)
-            (cg-primcall (primref-name operator) operand* ctxt env tail?))
+            (cg-primcall (funcall-label x) (primref-name operator) operand* ctxt env tail?))
            (else
             (cg-funcall (funcall-label x) operator operand* ctxt env tail?)))))
-
-      ((primref? x)
-       ;; TODO: do this in a separate pass!
-       (let ((name (primref-name x)))
-         (cond ((primlocs name) =>
-                (lambda (location)
-                  (cg (make-funcall (make-primref '$global-ref)
-                                    (list (make-const location #f))
-                                    #f #f)
-                      ctxt env tail?)))
-               (else
-                (error who "TODO: more primitives..." name)))))
 
       ;; These three are introduced by pass-loops:
       ((mutate? x)
