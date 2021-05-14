@@ -50,7 +50,7 @@ polyglot-asm:visit
 (library-directories '())
 
 (let ((filename "loko-prebuilt.out"))
-  (compile-program filename "loko.sps" '(eval main use-primlocs))
+  (compile-program filename "loko.sps" '(eval main use-primlocs bootstrap))
   (display "Build finished and written to ")
   (display filename)
   (newline))

@@ -239,7 +239,11 @@
   (define verbose (memq 'verbose options))
   (parameterize ([include-path (list loko-source-path)])
     (let-values ([(name* core* locs)
-                  (expand-files library-files sps-fn (memq 'use-primlocs options)
+                  (expand-files library-files sps-fn
+                                (and (memq 'use-primlocs options)
+                                     (if (memq 'bootstrap options)
+                                         #t
+                                         'hashtable))
                                 (memq 'freestanding options)
                                 verbose)])
       (let ((locs-ht (make-eq-hashtable))

@@ -1380,7 +1380,7 @@
               ;; not going to any library?
               (f (cdr ls))))))))))
 
-(define (build-system-library export-subst export-env primlocs)
+(define (build-system-library export-subst export-env primlocs use-hashtable)
   (define (build-library legend-entry)
     (let ((key (car legend-entry))
           (name (cadr legend-entry))
@@ -1408,13 +1408,23 @@
                     (only (psyntax internal)
                           current-primitive-locations)
                     (rnrs lists)
+                    (rnrs hashtables)
                     (rnrs base))
-                  ;; FIXME: this can't be meant for production
                   (current-primitive-locations
-                    (lambda (x)
-                      (cond
-                        ((assq x ',primlocs) => cdr)
-                        (else #f))))
+                   (lambda (x)
+                     ,(if use-hashtable
+                          (let ((ht (make-eq-hashtable)))
+                            ;; Unless the hashtable representation has
+                            ;; changed (which then requires a
+                            ;; bootstrap build), a serialized
+                            ;; hashtable can be used at runtime.
+                            (for-each (lambda (primloc)
+                                        (hashtable-set! ht (car primloc) (cdr primloc)))
+                                      primlocs)
+                            `(hashtable-ref ',ht x #f))
+                          `(cond
+                             ((assq x ',primlocs) => cdr)
+                             (else #f)))))
                   ,@(map build-library library-legend))))
     (let-values (((name code empty-subst empty-env)
                   (boot-library-expand code)))
@@ -1499,7 +1509,8 @@
                   (make-system-data (prune-subst subst env) env)))
       (if use-primlocs
           (let-values (((name code)
-                        (build-system-library export-subst export-env export-locs)))
+                        (build-system-library export-subst export-env export-locs
+                                              (eq? use-primlocs 'hashtable))))
             ;; Insert the primloc library just before (*main*)
             (values
               (reverse (cons* (car name*) (cadr name*) name (cddr name*)))
@@ -1564,7 +1575,10 @@
 
 ;; Expand an a list of .sls files followed by an optional .sps file.
 ;; The .sps file can pull in additional libraries. Returns a list of
-;; names, a list of core forms and export locations.
+;; names, a list of core forms and export locations. Set use-primlocs
+;; to true to include the (loko primlocs) library, as required by
+;; eval, and set it to 'hashtable to include the table as a serialized
+;; hashtable (but don't do that when bootstrapping).
 (define (expand-files scheme-library-files scheme-program-file use-primlocs freestanding verbose)
   (initialize)
   (let-values (((name* core* locs)
