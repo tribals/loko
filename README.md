@@ -40,8 +40,8 @@ the manual.
 ## Contact
 
 * [Loko Scheme on GitLab issues](https://gitlab.com/weinholt/loko/issues)
-* The IRC channel `#loko` on Freenode, but `#scheme` also works if the
-  subject is about Scheme in general.
+* The IRC channel `#loko` on [Libera.Chat](https://libera.chat/), but
+  `#scheme` also works if the subject is about Scheme in general.
 * The Usenet group comp.lang.scheme, available through any Usenet
   provider,
   e.g. [Eternal September](http://www.eternal-september.org/). I would

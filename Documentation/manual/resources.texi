@@ -1,6 +1,6 @@
 @c -*-texinfo-*-
 @c Loko Scheme Developer's Manual.
-@c Copyright © 2019, 2020 Göran Weinholt
+@c Copyright © 2019, 2020, 2021 Göran Weinholt
 @c See loko.texi for the license.
 
 @section Loko Scheme website
@@ -11,10 +11,10 @@ release tarballs and an online copy of the manual.
 @section Online communities
 
 There are two chat channels available on IRC. They are on the IRC
-network Freenode and they are @code{#scheme} and @code{#loko}. The
-@code{#scheme} channel is for the whole Scheme community. You will
-need an IRC client to join these channels, but Freenode also offers a
-web-based client.
+network @url{https://libera.chat, Libera.Chat} and they are
+@code{#scheme} and @code{#loko}. The @code{#scheme} channel is for the
+whole Scheme community. You will need an IRC client to join these
+channels.
 
 If you're more of a forum or mailing list user, then there aren't any
 direct options like this yet. But we have Usenet, which has filled
