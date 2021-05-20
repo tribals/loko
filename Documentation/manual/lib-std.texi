@@ -45,7 +45,6 @@ environment variables. Documented at
 @code{(srfi :170 posix)} -- access to common POSIX operations,
 currently only available on Linux.
 Documented at @url{https://srfi.schemers.org/srfi-170/srfi-170.html}.
-@end itemize
 
 @item
 @code{(srfi :215 logging)} -- central log exchange. This is used in
