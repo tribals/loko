@@ -727,6 +727,29 @@
                (tm:days-before-first-week date day-of-week-starting-week))
             7))
 
+;; This procedure is written by Shiro Kawai in 2021 and was submitted
+;; to the upstream SRFI-19 repository.
+(define (tm:date-week-number-iso date)
+  (define (floor-quotient x y)
+    (exact (floor (/ x y))))
+  ;; The week with the year's first Thursday is week 01.
+  (let* ([first-day-of-the-week (tm:week-day 1 1 (date-year date))]
+         [offset (if (> first-day-of-the-week 4) 0 1)]
+         ;; -2: decrement one day to compensate 1-origin of date-year-day,
+         ;; and decrement one more day for Sunday belongs to the previous week.
+         [w (+ (floor-quotient (+ (date-year-day date) first-day-of-the-week -2)
+                               7)
+               offset)])
+    (cond [(zero? w)
+           ;; date belongs to the last week of the previous year
+           (tm:date-week-number-iso (make-date 0 0 0 0 31 12
+                                               (- (date-year date) 1) 0))]
+          [(and (= w 53)
+                (<= (tm:week-day 1 1 (+ (date-year date) 1)) 4))
+           ;; date belongs to the first week of the next year
+           1]
+          [else w])))
+
 (define-optional (current-date [(tz-offset (tm:local-tz-offset))])
   (time-utc->date (current-time time-utc) tz-offset))
 
@@ -1017,7 +1040,7 @@
                  (display (tm:padding (date-week-number date 0)
                                       #\0 2) port))))
     ((#\V) (lambda (date _pad-with port)
-             (display (tm:padding (date-week-number date 1)
+             (display (tm:padding (tm:date-week-number-iso date)
                                   #\0 2) port)))
     ((#\w) (lambda (date _pad-with port)
              (display (date-week-day date) port)))
