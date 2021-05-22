@@ -1,3 +1,56 @@
+# Version 0.8.0
+
+This version fixes bugs, improves performance and adds features.
+Some notable changes follow. See git for a full list of changes.
+
+## Compiler
+
+* Fixed improper handling of identifiers in top-level programs.
+
+## Runtime & libraries
+
+* Fixed `hashtable-copy` for deleted items.
+
+* Fixed `sqrt` for rational numbers, complex numbers and exact numbers.
+
+* Out of (heap) memory errors are handled as exceptions. In many cases
+  it is possible for a program to recover from these situations. If
+  there is not enough memory to even raise an exception then the
+  (Loko-internal) process is exited.
+
+* The amount of memory used for the heap can be controlled by setting
+  the LOKO_HEAP environment variable to the heap size in megabytes.
+  This is introduced as a means to adjust the amount of memory used by
+  a program. In the current implementation the heap has a fixed size.
+
+* Incorporated fixes for SRFI-19 errata from Takashi Kato and Shiro Kawai
+  (see <https://github.com/scheme-requests-for-implementation/srfi-19>).
+
+* The logging library is now available under the SRFI-215 name.
+
+* Added early support for setting up processes from statically linked
+  ELF binaries.
+
+## Drivers
+
+* Added a driver for Realtek Gigabit NICs.
+
+* The USB UHCI driver has been rewritten and works.
+
+* Added USB HID support.
+
+* Added USB mass storage support (SCSI over bulk-only transport).
+
+* Added write support in the SCSI block device driver.
+
+## Architecture support (amd64)
+
+* Partial inlining of generic arithmetic.
+
+* Support for multitasking with virtual memory.
+
+* Fix code generation for optimized div and mod.
+
 # Version 0.7.0
 
 This version fixes bugs, improves performance and adds features.
