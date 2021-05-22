@@ -1042,26 +1042,6 @@
             (unsigned-int8? (caddr a)))
        (list #b1 `(test ,(reg8l (cadr a)) ,(caddr a))))
 
-      ;; Comparison with zero.
-      ;; (xor eax eax)
-      ;; (cmp rax rcx)
-      ;; (je/jne/jz/jnz ...)
-      ((and (pair? a) (pair? (cdr a)) (pair? (cddr a))
-            (pair? b) (pair? (cdr b)) (pair? (cddr b))
-            (pair? c)
-            (memq (car c) '(je jne jz jnz))
-            (eq? (car a) 'xor) (eq? (cadr a) (caddr a))
-            (eq? (car b) 'cmp)
-            (register? (cadr b))
-            (register? (caddr b))
-            (eqv? (register-type (cadr a)) 32)
-            (eqv? (register-type (cadr b)) 64)
-            (= (register-index (cadr a))
-               (register-index (cadr b))))
-       (list #b11
-             a
-             `(test ,(caddr b) ,(caddr b))))
-
       ;; Bitwise-and followed by test.
       ;; (and rax reg/imm32/etc)
       ;; (test rax rax)      rax dead
@@ -1286,6 +1266,30 @@
                (list #b11
                      #f
                      `(test ,r32 ,const))))
+
+         ;; This should be before the next rule.
+         ;; 207AB1: 33FF                           (xor edi edi)
+         ;; 207AB3: 483BC7                         (cmp rax rdi)
+         ;; 207AB6: 0F8430000000                   (jz #x207AEC)
+         ;; =>
+         ;;         33FF                           (xor edi edi)
+         ;;                                        (test rax rax)
+         ;;         0F8430000000                   (jz #x207AEC)
+         ([('xor r0 r0)
+           ('cmp r1 r2)
+           ((or 'je 'jz 'jne 'jnz) target)
+           . _]
+          (and (eqv? (register-type r1) 64)
+               (let ((i0 (register-index r0))
+                     (i1 (register-index r1))
+                     (i2 (register-index r2)))
+                 (and (or (fx=? i0 i1)
+                          (fx=? i0 i2))
+                      (list #b11
+                            a
+                            (if (fx=? i0 i1)
+                                `(test ,r2 ,r2)
+                                `(test ,r1 ,r1)))))))
 
          ;; 224D47: 33C9                           (xor ecx ecx)
          ;; 224D49: 483BC1                         (cmp rax rcx)
