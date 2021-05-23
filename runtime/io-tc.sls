@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019-2020 Göran Weinholt
+;; Copyright © 2019-2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -77,7 +77,6 @@
   (values decoder encoder))
 
 (define (make-utf-8-transcoder eol-style error-handling-mode buffer-mode)
-  (define (display . x) x)
   (define (tail? b) (fx=? (fxand b #b11000000) #b10000000))
   (define fxasl fxarithmetic-shift-left)
   (define at-start #t)
@@ -107,35 +106,27 @@
            (set! at-start #f)
            (values stri bufi))
           (else
-           (display "\n")
            (let ((b (bytevector-u8-ref buf bufi)))
-             (display #\space)
-             (display (number->string b 16)) (display "\n")
              (cond
                ((fx<? b #x80)
-                (display "1\n")
                 (let ((c (integer->char b)))
                   (string-set! str stri c)
                   (lp (fx+ stri 1) (fx+ bufi 1))))
                ((fx=? (fxand b #b11100000) #b11000000)
                 ;; Two bytes
-                (display "2\n")
                 (cond ((fx<? (fx+ bufi 1) bufe)
                        (let* ((b2 (bytevector-u8-ref buf (fx+ bufi 1)))
                               (v (fxior (fxasl (fxand #b00011111 b) 6)
                                         (fxand #b00111111 b2))))
                          (cond ((or (fx<? v #x80) (not (tail? b2)))
-                                (display "  error\n")
                                 (err 1))
                                (else
-                                (display "  continue\n")
                                 (let ((c (integer->char v)))
                                   (string-set! str stri c)
                                   (lp (fx+ stri 1) (fx+ bufi 2)))))))
                       (else (values stri bufi))))
                ((fx=? (fxand b #b11110000) #b11100000)
                 ;; Three bytes
-                (display "3\n")
                 (cond ((fx<? (fx+ bufi 2) bufe)
                        (let* ((b2 (bytevector-u8-ref buf (fx+ bufi 1)))
                               (b3 (bytevector-u8-ref buf (fx+ bufi 2)))
@@ -144,13 +135,10 @@
                                         (fxand #b00111111 b3))))
                          (cond ((or (fx<? v #x800)
                                     (fx<=? #xD800 v #xDFFF))
-                                (display " error 3a\n")
                                 (err 1))
                                ((not (tail? b2))
-                                (display " error 3b\n")
                                 (err 1))
                                ((not (tail? b3))
-                                (display " error 3c\n")
                                 (err 2))
                                ((and (eqv? v #xFEFF) (eqv? stri 0) at-start) ;skip BOM
                                 (lp stri (fx+ bufi 3)))
@@ -161,15 +149,11 @@
                             (not (tail? (bytevector-u8-ref buf (fx+ bufi 1)))))
                        ;; Too few bytes, but the next byte doesn't
                        ;; contribute to the encoding.
-                       (display "  error\n")
-                       (display "3x\n")
                        (err 1))
-                      (else (display "3y\n") (values stri bufi))))
+                      (else (values stri bufi))))
                ((fx=? (fxand b #b11111000) #b11110000)
                 ;; Four bytes
-                (display "4\n")
                 (cond ((fx<? (fx+ bufi 3) bufe)
-                       (display "4A\n")
                        (let* ((b2 (bytevector-u8-ref buf (fx+ bufi 1)))
                               (b3 (bytevector-u8-ref buf (fx+ bufi 2)))
                               (b4 (bytevector-u8-ref buf (fx+ bufi 3)))
@@ -178,48 +162,29 @@
                                         (fxasl (fxand #b00111111 b3) 6)
                                         (fxand #b00111111 b4))))
                          (cond ((or (fx<? v #x10000) (fx>? v #x10FFFF))
-                                (display "  error 4b range\n")
                                 (err 1))
                                ((not (tail? b2))
-                                (display "  error 4b2\n")
                                 (err 1))
                                ((not (tail? b3))
-                                (display "  error 4b3\n")
                                 (err 2))
                                ((not (tail? b4))
-                                (display "  error 4b4\n")
                                 (err 3))
                                (else
-                                (display "F\n")
-                                (display "  continue\n")
-                                (display "  continue\n")
-                                (display "  continue\n")
                                 (string-set! str stri (integer->char v))
                                 (lp (fx+ stri 1) (fx+ bufi 4))))))
                       ((fx<? (fx+ bufi 2) bufe)
-                       (display "4B\n")
                        (let* ((b2 (bytevector-u8-ref buf (fx+ bufi 1)))
                               (b3 (bytevector-u8-ref buf (fx+ bufi 2))))
                          (if (tail? b2)
                              (if (tail? b3)
-                                 (begin
-                                   (display "G\n")
-                                   (values stri bufi))
-                                 (begin
-                                   (display "H\n")
-                                   (err 2)))
-                             (begin
-                               (display "HH\n")
-                               (err 1)))))
+                                 (values stri bufi)
+                                 (err 2))
+                             (err 1))))
                       ((and (fx<? (fx+ bufi 1) bufe)
                             (not (tail? (bytevector-u8-ref buf (fx+ bufi 1)))))
-                       (display "  error\n")
-                       (display "I\n")
                        (err 1))
-                      (else (display "J\n") (values stri bufi))))
+                      (else (values stri bufi))))
                (else                 ;invalid byte
-                (display "  error\n")
-                (display "K\n")
                 (err 1)))))))))
   ;; TODO: verify that this gets inlined
   (define (put-utf-8 p c)
@@ -429,7 +394,6 @@
              (lp ch (fx+ wi 1) (fx+ ri 1))))))))
 
 (define (transcode-port id binp tc)
-  (define (display . x) #f)
   (let-values ([(decoder encoder) (instantiate-transcoder binp tc)])
     ;; Input buffering. We can't just decode as many characters as
     ;; were requested. The binary port might be connected to a
@@ -475,7 +439,6 @@
                       (let ((b (get-u8 binp)))
                         (cond
                           ((eof-object? b)
-                           (display "AA\n")
                            (set! buf #f)
                            (case (transcoder-error-handling-mode tc)
                              ((ignore) 0)
@@ -486,7 +449,6 @@
                               (raise-continuable (make-i/o-decoding-error p))
                               0)))
                           (else
-                           (display "BB\n")
                            (let ((bv (make-bytevector (fx+ bufc 1))))
                              (bytevector-copy! buf bufi bv 0 bufc)
                              (bytevector-u8-set! bv bufc b)
@@ -495,7 +457,6 @@
                              (set! bufc (fx+ bufc 1))
                              (retry))))))
                      (else
-                      (display "CC\n")
                       decoded))))))))
     (define (write! str start count)
       (let ((n (encoder binp str start count)))
