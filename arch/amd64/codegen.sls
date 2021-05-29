@@ -1832,9 +1832,6 @@
              (assert (eqv? (mask 'char) #xff))
              (emit `(cmp ,char8 ,(tag 'char))
                    `(je ,proceed))))
-         ;; XXX: the previous checks are important. This write must
-         ;; not trap, or idx will be live out here and will not
-         ;; contain a valid reference.
          (emit `(sar ,idx 1))
          (emit `(mov (mem32+ ,str ,idx 8 ,(fx- (tag 'string))) ,char32))
          (cg-void ctxt)))
@@ -2368,6 +2365,104 @@
                          (emit `(mov ,ret ,rgen))
                          (emit `(%label ,proceed))
                          ret]))))))]
+         [_ (cg-primcall-proc label name operand* ctxt env tail?)]))
+
+      ((put-char put-u8)
+       (match operand*
+         [(port ch/byte)
+          (let* ((fallback (mklabel 'fallback))
+                 (proceed (mklabel 'proceed))
+                 (preg (reg))
+                 (chreg 'rcx) (chreg32 'ecx) (chreg8 'cl)
+                 (buf (reg))
+                 (wpos (reg)))
+            (emit `(mov ,preg ,(cg port 'value env #f)))
+            (emit `(mov ,chreg ,(cg ch/byte 'value env #f)))
+            (case name
+              ((put-char)
+               (unless (inferred-as? ch/byte 'char)
+                 (let ((tmp (reg)))
+                   (emit `(mov ,tmp ,chreg)
+                         `(and ,tmp ,(mask 'char))
+                         `(cmp ,tmp ,(tag 'char))
+                         `(jne ,fallback)))))
+              ((put-u8)
+               (cg-check-fixnum* chreg ch/byte fallback)))
+            (let-values ([(test-mask test-tag)
+                          (case name
+                            ((put-char) (box-header-type-eq-mask 'port #b101 #b101))
+                            (else       (box-header-type-eq-mask 'port #b101 #b001)))])
+              (let ((tmp (reg)))
+                (emit `(mov ,tmp (mem64+ ,preg ,(fx- (tag 'box)))) ;test: box
+                      `(and ,tmp ,test-mask)
+                      `(cmp ,tmp ,test-tag)
+                      `(jne ,fallback))))       ;test the port
+            (emit `(mov ,buf (mem64+ ,preg ,(fx- (tag 'box)) ,(* 8 1)))
+                  `(mov ,wpos (mem64+ ,preg ,(fx- (tag 'box)) ,(* 8 4)))
+                  `(cmp ,wpos (mem64+ ,preg ,(fx- (tag 'box)) ,(* 8 5)))
+                  `(je ,fallback))        ;test: wpos != wend
+            (emit `(add (mem64+ ,preg ,(fx- (tag 'box)) ,(* 8 4)) ,(immediate 1)))
+            (emit `(sar ,wpos ,(shift 'fixnum)))
+            (case name
+              ((put-u8)
+               (emit `(sar ,chreg ,(shift 'fixnum))
+                     `(mov (mem8+ ,buf ,wpos 8 8 ,(fx- (tag 'bytevector))) ,chreg8)))
+              (else
+               (emit `(mov (mem32+ ,buf (* 4 ,wpos) 8 ,(fx- (tag 'string))) ,chreg32))))
+            (emit `(jmp ,proceed)
+                  `(%label ,fallback))
+            (emit `(%comment unlikely))
+            (cg-primcall-proc* label name (list preg chreg) ctxt env tail?)
+            (emit `(%label ,proceed))
+            (cg-void ctxt))]
+
+         [_ (cg-primcall-proc label name operand* ctxt env tail?)]))
+
+      ((get-u8 lookahead-u8 get-char lookahead-char)
+       (match operand*
+         [(port)
+          (let* ((fallback (vector 'fallback 'port))
+                 (proceed (vector 'proceed 'port))
+                 (preg (reg))
+                 (buf (reg))
+                 (rpos (reg))
+                 (ret (reg)))
+            (let-values ([(test-mask test-tag)
+                          (case name
+                            ((get-char lookahead-char)
+                             (box-header-type-eq-mask 'port #b110 #b110))
+                            (else
+                             (box-header-type-eq-mask 'port #b110 #b010)))])
+              (emit `(mov ,preg ,(cg port 'value env #f)))
+              (let ((tmp (reg)))
+                (emit `(mov ,tmp (mem64+ ,preg ,(fx- (tag 'box)))) ;test: box
+                      `(and ,tmp ,test-mask)
+                      `(cmp ,tmp ,test-tag)
+                      `(jne ,fallback)))       ;test the port
+              (emit `(mov ,buf (mem64+ ,preg ,(fx- (tag 'box)) 8))
+                    `(mov ,rpos (mem64+ ,preg ,(fx- (tag 'box)) 8 8))
+                    `(cmp ,rpos (mem64+ ,preg ,(fx- (tag 'box)) 8 8 8))
+                    `(je ,fallback))        ;test: rpos != rend
+              (case name
+                ((get-u8 get-char)
+                 (emit `(add (mem64+ ,preg ,(fx- (tag 'box)) 8 8) 8))))
+              (case name
+                ((get-u8 lookahead-u8)
+                 (emit `(sar ,rpos ,(shift 'fixnum))
+                       `(movzx ,ret (mem8+ ,buf ,rpos 8 8 ,(fx- (tag 'bytevector))))
+                       `(sal ,ret ,(shift 'fixnum))))
+                (else
+                 (emit `(shr ,rpos 1)
+                       `(mov eax (mem32+ ,buf ,rpos 8 ,(fx- (tag 'string))))
+                       `(or eax ,(tag 'char))
+                       `(mov ,ret rax))))
+              (emit `(jmp ,proceed)
+                    `(%label ,fallback))
+              (emit `(%comment unlikely))
+              (emit `(mov ,ret ,(cg-primcall-proc* label name (list preg) ctxt env tail?)))
+              (emit `(%label ,proceed))
+              ret))]
+
          [_ (cg-primcall-proc label name operand* ctxt env tail?)]))
 
       (else
