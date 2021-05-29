@@ -642,7 +642,8 @@
          (if (and (memq (car inst) '(xor pxor xorps xorpd))
                   (eq? dst src))
              (values 'move (bitwise-ior rFLAGS dst-op) 0)
-             (values 'arithmetic (bitwise-ior rFLAGS dst-op)
+             (values (if (memory? dst) 'misc 'arithmetic)
+                     (bitwise-ior rFLAGS dst-op)
                      (bitwise-ior dst-op src-op
                                   (if (memq (car inst) '(adc sbb))
                                       rFLAGS 0)))))))
