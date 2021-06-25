@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2020 Göran Weinholt
+;; Copyright © 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -80,14 +80,16 @@
                     vector-for-each
                     current-output-port
                     current-error-port
-                    current-input-port)
+                    current-input-port
+                    textual-port? binary-port?)
             (open-string-input-port open-input-string))
     (prefix (rnrs) r6:)
     (only (rnrs bytevectors) u8-list->bytevector)
     (only (rnrs control) case-lambda)
     (rnrs conditions)
     (except (rnrs io ports) flush-output-port
-            current-output-port current-error-port current-input-port)
+            current-output-port current-error-port current-input-port
+            textual-port? binary-port?)
     (rnrs mutable-pairs)
     (prefix (rnrs mutable-strings) r6:)
     (only (rnrs mutable-strings) string-set!)
@@ -510,6 +512,12 @@
 
 (define-optional (flush-output-port [(port (current-output-port))])
   (r6:flush-output-port port))
+
+(define (textual-port? obj)
+  (and (port? obj) (r6:textual-port? obj)))
+
+(define (binary-port? obj)
+  (and (port? obj) (r6:binary-port? obj)))
 
 ;;; List additions
 
