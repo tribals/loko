@@ -1027,8 +1027,10 @@
          (make-rcompnum (inexact (rcompnum-r x))
                         (inexact (rcompnum-i x))))
         ((pcompnum? x)
-         (make-pcompnum (inexact (pcompnum-m x))
-                        (inexact (pcompnum-a x))))
+         (if (flonum? (pcompnum-m x))
+             x
+             (make-rcompnum (inexact (real-part x))
+                            (inexact (imag-part x)))))
         ((ratnum? x)
          (fl/ (inexact (ratnum-n x))
               (inexact (ratnum-d x))))
@@ -1049,7 +1051,6 @@
   (cond ((fixnum? x) x)
         ((int? x) x)
         ((ratnum? x) x)
-        ((compnum? x) x)
         ((flonum? x)
          (letrec ((ieee-single-exact
                    (lambda (bits)
@@ -1080,6 +1081,14 @@
                          (bytevector-ieee-single-native-set! bv 0 x)
                          (bytevector-u32-native-ref bv 0))))
              (ieee-single-exact bits))))
+        ((rcompnum? x)
+         (make-rcompnum (exact (rcompnum-r x))
+                        (exact (rcompnum-i x))))
+        ((pcompnum? x)
+         (if (not (flonum? (pcompnum-m x)))
+             x
+             (make-rectangular (exact (real-part x))
+                               (exact (imag-part x)))))
         (else
          (assertion-violation 'exact "Expected a number" x))))
 
