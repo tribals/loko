@@ -44,7 +44,7 @@ the manual.
   `#scheme` also works if the subject is about Scheme in general.
 * The Usenet group comp.lang.scheme, available through any Usenet
   provider,
-  e.g. [Eternal September](http://www.eternal-september.org/). I would
+  e.g. [Eternal September](https://www.eternal-september.org/). I would
   like for Scheme communities to be less fragmented, so I will wait
   with setting up a separate mailing list.
 * The [Loko Scheme](https://scheme.fail/) website.
