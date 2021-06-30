@@ -427,6 +427,7 @@
   (define *loops* '())
   (define *all-regs* (- (expt 2 (vector-length *register-names*)) 1))
   (define *stack-liveness* #f)
+  (define *branch-targets* (make-eq-hashtable))
 
   ;; Status fields
   (define DONE #b1)
@@ -611,16 +612,7 @@
   ;; Find the basic block that the instruction branches to. The car
   ;; of the block label must be eq? to the target label.
   (define (find-branch-target bblk* line)
-    ;;XXX: hashtables?
-    (let ((target (branch-target line)))
-      (let lp ((i (gap-top bblk*)))
-        (if (gap-end? bblk* i)
-            #f
-            (let ((cblk (gap-ref bblk* i)))
-              (if (and (bblk-label cblk)
-                       (eq? target (car (bblk-label cblk))))
-                  cblk
-                  (lp (gap-next bblk* i))))))))
+    (hashtable-ref *branch-targets* (branch-target line) #f))
 
 ;;; Main
 
@@ -734,8 +726,12 @@
     (define (fallthrough c . x)
       (let ((ft (gap-ref bblk* (gap-next bblk* c))))
         (cons ft (remq ft x))))
+    (hashtable-clear! *branch-targets*)
     (gap-for-each (lambda (cblk)
-                    (set-bblk-pred*! cblk '()))
+                    (set-bblk-pred*! cblk '())
+                    (cond ((bblk-label cblk) =>
+                           (lambda (label)
+                             (hashtable-set! *branch-targets* (car label) cblk)))))
                   bblk*)
     (do ((i 0 (fx+ i 1))
          (c (gap-top bblk*) (gap-next bblk* c)))
@@ -2497,6 +2493,7 @@
                                          0 0 0))
                          (jblk (new-bblk (list (vector 'reorder-jump))
                                          (list->gap (list jump)))))
+                    (hashtable-set! *branch-targets* (car (bblk-label jblk)) jblk)
                     (setup-line! jump)
                     (setup-branch! bblk* cblk fallthrough jblk branch*)
                     (pop-a-block wait* (cons jblk ret*))))
