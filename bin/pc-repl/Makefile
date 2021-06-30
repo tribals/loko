@@ -58,8 +58,8 @@ bootpart.img: pc-repl syslinux.cfg
 	find tmp/lib -ipath '*:*' -delete
 	dd if=/dev/zero of=$@.tmp bs=512 count=100031
 	mformat -N 00000000 -i $@.tmp
-	mcopy -i $@.tmp -sb tmp/lib "::"
-	mcopy -i $@.tmp -sb tmp/boot "::boot"
+	mcopy -i $@.tmp -s tmp/lib "::"
+	mcopy -i $@.tmp -s tmp/boot "::boot"
 	mmd -i $@.tmp "::src"
 	for x in $(EMBED_SRC); do mcopy -i $@.tmp "$$x" "::src"; done
 	syslinux --install $@.tmp
