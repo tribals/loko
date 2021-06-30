@@ -753,64 +753,47 @@
 
   (define (cg-fxcmp-predicate label name operand* ctxt env tail?)
     ;; Generates code for fx=?, fx<?, etc.
-    (cond ((and (pair? operand*) (pair? (cdr operand*)) (null? (cddr operand*)))
-           (let ((condition
-                  (case name
-                    ((fx=?) 'rflags.z)
-                    ((fx<?) 'rflags.l)
-                    ((fx>?) 'rflags.g)
-                    ((fx>=?) 'rflags.ge)
-                    ((fx<=?) 'rflags.le)
-                    (else
-                     (error 'cg-fxcmp-predicate "Internal error"))))
-                 (op1 (reg)) (op2 (reg)))
-             (emit `(mov ,op1 ,(cg (car operand*) 'value env #f)))
-             (emit `(mov ,op2 ,(cg (cadr operand*) 'value env #f)))
-             (cg-check-fixnum? op1 (car operand*)
-                               op2 (cadr operand*))
-             (emit `(cmp ,op1 ,op2))
-             (cg-test ctxt condition)))
-          ;; TODO: rewrite using match
-          ((and (memq name '(fx<=? #;fx<? fx>= #;fx>?))
-                (pair? operand*) (pair? (cdr operand*)) (pair? (cddr operand*))
-                (null? (cdddr operand*))
-                (constant? (car operand*))
-                (fixnum? (constant-value (car operand*)))
-                (or (and (constant? (caddr operand*))
-                         (fixnum? (constant-value (caddr operand*)))
-                         (fx<=? (constant-value (car operand*))
-                                (constant-value (caddr operand*))))
-                    ;; (fx<=? 0 x (length x)) will always fulfill
-                    ;; the condition that a ≤ b.
-                    #;(and (fx<=? (const-value (car operand*)) 0)
-                           (result-nonnegative-fixnum? (caddr operand*)))))
+    (match operand*
+      [(a b)
+       (let ((condition (case name
+                          ((fx=?) 'rflags.z)
+                          ((fx<?) 'rflags.l)
+                          ((fx>?) 'rflags.g)
+                          ((fx>=?) 'rflags.ge)
+                          ((fx<=?) 'rflags.le)
+                          (else
+                           (error 'cg-fxcmp-predicate "Internal error"))))
+             (op1 (reg)) (op2 (reg)))
+         (emit `(mov ,op1 ,(cg a 'value env #f)))
+         (emit `(mov ,op2 ,(cg b 'value env #f)))
+         (cg-check-fixnum? op1 a
+                           op2 b)
+         (emit `(cmp ,op1 ,op2))
+         (cg-test ctxt condition))]
+      [(a x b)
+       (if (and (eq? name 'fx<=?)
+                (constant-fixnum? a)
+                (constant-s31? b)
+                (constant-s31? (- (constant-value a)))
+                (fx<=? (constant-value a) (constant-value b)))
            ;; Hacker's Delight 4-1. a ≤ x ≤ b  ==>  x-a ≤u b-a
-           (case name
-             ((fx<=?)
-              (let ((a (constant-value (car operand*)))
-                    (x (cadr operand*))
-                    (b (constant-value (caddr operand*)))
-                    (t0 (reg))
-                    (t1 (reg))
-                    (t2 (reg)))
-                (emit `(mov ,t0 ,(cg x 'value env #f)))
-                (cg-check-fixnum? t0 x)
-                (cond ((eqv? a 0)
-                       (emit `(mov ,t1 ,t0)))
-                      (else
-                       ;; TODO: check the range on -a
-                       (emit `(lea ,t1 (mem+ ,t0 ,(immediate (- a)))))))
-                (emit `(mov ,t2 ,(immediate (fx- b a)))
-                      `(cmp ,t1 ,t2))
-                (cg-test ctxt 'rflags.be)))
-             #;((fx<?)
-                )
-             ((fx>=?)
-              (cg-fxcmp-predicate label fx<=? (reverse operand*) ctxt env tail?))
-             #;((fx>?)
-                (cg-fxcmp-predicate label fx<? (reverse operand*) ctxt env tail?))))
-          (else
-           (cg-primcall-proc label name operand* ctxt env tail?))))
+           (let ((a^ (constant-value a))
+                 (b^ (constant-value b))
+                 (t0 (reg))
+                 (t1 (reg))
+                 (t2 (reg)))
+             (emit `(mov ,t0 ,(cg x 'value env #f)))
+             (cg-check-fixnum? t0 x)
+             (cond ((eqv? a^ 0)
+                    (emit `(mov ,t1 ,t0)))
+                   (else
+                    (emit `(lea ,t1 (mem+ ,t0 ,(immediate (- a^)))))))
+             (emit `(mov ,t2 ,(immediate (fx- b^ a^)))
+                   `(cmp ,t1 ,t2))
+             (cg-test ctxt 'rflags.be))
+           (cg-primcall-proc label name operand* ctxt env tail?))]
+      [_
+       (cg-primcall-proc label name operand* ctxt env tail?)]))
 
   (define (cg-type-predicate operand* type-mask type-tag ctxt env)
     ;; TODO: partial access of pseudoregisters
