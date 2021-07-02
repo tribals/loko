@@ -1,0 +1,3 @@
+*.sls     diff=scheme
+*.sps     diff=scheme
+*.scm     diff=scheme
