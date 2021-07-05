@@ -36,6 +36,7 @@
     __NR_fcntl
     __NR_fork
     __NR_fstat
+    __NR_fstatfs
     __NR_ftruncate
     __NR_getcwd
     __NR_getdents64
@@ -53,6 +54,9 @@
     __NR_getsockname
     __NR_getsockopt
     __NR_getuid
+    __NR_io_uring_enter
+    __NR_io_uring_register
+    __NR_io_uring_setup
     __NR_ioctl
     __NR_kill
     __NR_lchown
@@ -98,7 +102,6 @@
     __NR_socketpair
     __NR_stat
     __NR_statfs
-    __NR_fstatfs
     __NR_symlinkat
     __NR_timer_create
     __NR_timer_settime
@@ -525,6 +528,7 @@
     MAP_STACK
     MAP_FIXED_NOREPLACE
     MAP_NORESERVE
+    MAP_POPULATE
     PROT_NONE
     PROT_READ
     PROT_WRITE
@@ -649,6 +653,7 @@
     AT_STATX_SYNC_AS_STAT
     AT_STATX_FORCE_SYNC
     AT_STATX_DONT_SYNC
+    FD_CLOEXEC
     WNOHANG
     WUNTRACED
     WEXITED
@@ -1145,6 +1150,125 @@
     KVM_EXIT_IO_OUT
     KVM_CAP_IRQCHIP
     KVM_MEM_READONLY
+    sizeof-io_uring_params
+    offsetof-io_uring_params-sq_entries
+    offsetof-io_uring_params-cq_entries
+    offsetof-io_uring_params-flags
+    offsetof-io_uring_params-sq_thread_cpu
+    offsetof-io_uring_params-sq_thread_idle
+    offsetof-io_uring_params-features
+    offsetof-io_uring_params-wq_fd
+    offsetof-io_uring_params-sq_off
+    offsetof-io_uring_params-cq_off
+    IORING_SETUP_IOPOLL
+    IORING_SETUP_SQPOLL
+    IORING_SETUP_SQ_AFF
+    IORING_SETUP_CQSIZE
+    IORING_SETUP_CLAMP
+    IORING_SETUP_ATTACH_WQ
+    IORING_SETUP_R_DISABLED
+    IORING_FEAT_SINGLE_MMAP
+    IORING_FEAT_NODROP
+    IORING_FEAT_SUBMIT_STABLE
+    IORING_FEAT_RW_CUR_POS
+    IORING_FEAT_CUR_PERSONALITY
+    IORING_FEAT_FAST_POLL
+    IORING_FEAT_POLL_32BITS
+    IORING_ENTER_GETEVENTS
+    IORING_ENTER_SQ_WAKEUP
+    IORING_ENTER_SQ_WAIT
+    sizeof-io_uring_cqe
+    offsetof-io_uring_cqe-user_data
+    offsetof-io_uring_cqe-res
+    offsetof-io_uring_cqe-flags
+    IORING_CQE_F_BUFFER
+    IORING_CQE_BUFFER_SHIFT
+    sizeof-io_uring_sqe
+    offsetof-io_uring_sqe-opcode
+    offsetof-io_uring_sqe-flags
+    offsetof-io_uring_sqe-ioprio
+    offsetof-io_uring_sqe-fd
+    offsetof-io_uring_sqe-off
+    offsetof-io_uring_sqe-addr
+    offsetof-io_uring_sqe-len
+    offsetof-io_uring_sqe-msg_flags
+    offsetof-io_uring_sqe-user_data
+    offsetof-io_uring_sqe-buf_index
+    offsetof-io_uring_sqe-buf_group
+    offsetof-io_uring_sqe-personality
+    offsetof-io_uring_sqe-splice_fd_in
+    IORING_OP_NOP
+    IORING_OP_READV
+    IORING_OP_WRITEV
+    IORING_OP_FSYNC
+    IORING_OP_READ_FIXED
+    IORING_OP_WRITE_FIXED
+    IORING_OP_POLL_ADD
+    IORING_OP_POLL_REMOVE
+    IORING_OP_SYNC_FILE_RANGE
+    IORING_OP_SENDMSG
+    IORING_OP_RECVMSG
+    IORING_OP_TIMEOUT
+    IORING_OP_TIMEOUT_REMOVE
+    IORING_OP_ACCEPT
+    IORING_OP_ASYNC_CANCEL
+    IORING_OP_LINK_TIMEOUT
+    IORING_OP_CONNECT
+    IORING_OP_FALLOCATE
+    IORING_OP_OPENAT
+    IORING_OP_CLOSE
+    IORING_OP_FILES_UPDATE
+    IORING_OP_STATX
+    IORING_OP_READ
+    IORING_OP_WRITE
+    IORING_OP_FADVISE
+    IORING_OP_MADVISE
+    IORING_OP_SEND
+    IORING_OP_RECV
+    IORING_OP_OPENAT2
+    IORING_OP_EPOLL_CTL
+    IORING_OP_SPLICE
+    IORING_OP_PROVIDE_BUFFERS
+    IORING_OP_REMOVE_BUFFERS
+    IORING_OP_TEE
+    IOSQE_FIXED_FILE
+    IOSQE_IO_DRAIN
+    IOSQE_IO_LINK
+    IOSQE_IO_HARDLINK
+    IOSQE_ASYNC
+    IOSQE_BUFFER_SELECT
+    sizeof-io_sqring_offsets
+    offsetof-io_sqring_offsets-head
+    offsetof-io_sqring_offsets-tail
+    offsetof-io_sqring_offsets-ring_mask
+    offsetof-io_sqring_offsets-ring_entries
+    offsetof-io_sqring_offsets-flags
+    offsetof-io_sqring_offsets-dropped
+    offsetof-io_sqring_offsets-array
+    IORING_SQ_NEED_WAKEUP
+    IORING_SQ_CQ_OVERFLOW
+    sizeof-io_cqring_offsets
+    offsetof-io_cqring_offsets-head
+    offsetof-io_cqring_offsets-tail
+    offsetof-io_cqring_offsets-ring_mask
+    offsetof-io_cqring_offsets-ring_entries
+    offsetof-io_cqring_offsets-overflow
+    offsetof-io_cqring_offsets-cqes
+    offsetof-io_cqring_offsets-flags
+    IORING_CQ_EVENTFD_DISABLED
+    IORING_OFF_SQ_RING
+    IORING_OFF_CQ_RING
+    IORING_OFF_SQES
+    IORING_TIMEOUT_ABS
+    sizeof-io_uring_probe_op
+    offsetof-io_uring_probe_op-op
+    offsetof-io_uring_probe_op-flags
+    sizeof-io_uring_probe
+    offsetof-io_uring_probe-last_op
+    offsetof-io_uring_probe-ops_len
+    offsetof-io_uring_probe-ops
+    IORING_REGISTER_PROBE
+    IO_URING_OP_SUPPORTED
     EX_OK
     EX_USAGE
     EX_DATAERR
@@ -1197,6 +1321,7 @@
 (define-inlined __NR_fcntl 72)
 (define-inlined __NR_fork 57)
 (define-inlined __NR_fstat 5)
+(define-inlined __NR_fstatfs 138)
 (define-inlined __NR_ftruncate 77)
 (define-inlined __NR_getcwd 79)
 (define-inlined __NR_getdents64 217)
@@ -1214,6 +1339,9 @@
 (define-inlined __NR_getsockname 51)
 (define-inlined __NR_getsockopt 55)
 (define-inlined __NR_getuid 102)
+(define-inlined __NR_io_uring_enter 426)
+(define-inlined __NR_io_uring_register 427)
+(define-inlined __NR_io_uring_setup 425)
 (define-inlined __NR_ioctl 16)
 (define-inlined __NR_kill 62)
 (define-inlined __NR_lchown 94)
@@ -1259,7 +1387,6 @@
 (define-inlined __NR_socketpair 53)
 (define-inlined __NR_stat 4)
 (define-inlined __NR_statfs 137)
-(define-inlined __NR_fstatfs 138)
 (define-inlined __NR_symlinkat 266)
 (define-inlined __NR_timer_create 222)
 (define-inlined __NR_timer_settime 223)
@@ -1716,6 +1843,7 @@
 (define-inlined MAP_STACK #x20000)
 (define-inlined MAP_FIXED_NOREPLACE #x100000)
 (define-inlined MAP_NORESERVE #x4000)
+(define-inlined MAP_POPULATE #x8000)
 (define-inlined PROT_NONE #x0)
 (define-inlined PROT_READ #x1)
 (define-inlined PROT_WRITE #x2)
@@ -1850,6 +1978,7 @@
 (define-inlined AT_STATX_SYNC_AS_STAT #x0)
 (define-inlined AT_STATX_FORCE_SYNC #x2000)
 (define-inlined AT_STATX_DONT_SYNC #x4000)
+(define-inlined FD_CLOEXEC 1)
 
 ;;; linux/wait.h
 (define-inlined WNOHANG #x1)
@@ -2386,6 +2515,127 @@
 (define-inlined KVM_EXIT_IO_OUT 1)
 (define-inlined KVM_CAP_IRQCHIP 0)
 (define-inlined KVM_MEM_READONLY 2)
+
+;;; linux/io_uring.h
+(define-inlined sizeof-io_uring_params 120)
+(define-inlined offsetof-io_uring_params-sq_entries 0)
+(define-inlined offsetof-io_uring_params-cq_entries 4)
+(define-inlined offsetof-io_uring_params-flags 8)
+(define-inlined offsetof-io_uring_params-sq_thread_cpu 12)
+(define-inlined offsetof-io_uring_params-sq_thread_idle 16)
+(define-inlined offsetof-io_uring_params-features 20)
+(define-inlined offsetof-io_uring_params-wq_fd 24)
+(define-inlined offsetof-io_uring_params-sq_off 40)
+(define-inlined offsetof-io_uring_params-cq_off 80)
+(define-inlined IORING_SETUP_IOPOLL 1)
+(define-inlined IORING_SETUP_SQPOLL 2)
+(define-inlined IORING_SETUP_SQ_AFF 4)
+(define-inlined IORING_SETUP_CQSIZE 8)
+(define-inlined IORING_SETUP_CLAMP 16)
+(define-inlined IORING_SETUP_ATTACH_WQ 32)
+(define-inlined IORING_SETUP_R_DISABLED 64)
+(define-inlined IORING_FEAT_SINGLE_MMAP 1)
+(define-inlined IORING_FEAT_NODROP 2)
+(define-inlined IORING_FEAT_SUBMIT_STABLE 4)
+(define-inlined IORING_FEAT_RW_CUR_POS 8)
+(define-inlined IORING_FEAT_CUR_PERSONALITY 16)
+(define-inlined IORING_FEAT_FAST_POLL 32)
+(define-inlined IORING_FEAT_POLL_32BITS 64)
+(define-inlined IORING_ENTER_GETEVENTS 1)
+(define-inlined IORING_ENTER_SQ_WAKEUP 2)
+(define-inlined IORING_ENTER_SQ_WAIT 4)
+(define-inlined sizeof-io_uring_cqe 16)
+(define-inlined offsetof-io_uring_cqe-user_data 0)
+(define-inlined offsetof-io_uring_cqe-res 8)
+(define-inlined offsetof-io_uring_cqe-flags 12)
+(define-inlined IORING_CQE_F_BUFFER 1)
+(define-inlined IORING_CQE_BUFFER_SHIFT 16)
+(define-inlined sizeof-io_uring_sqe 64)
+(define-inlined offsetof-io_uring_sqe-opcode 0)
+(define-inlined offsetof-io_uring_sqe-flags 1)
+(define-inlined offsetof-io_uring_sqe-ioprio 2)
+(define-inlined offsetof-io_uring_sqe-fd 4)
+(define-inlined offsetof-io_uring_sqe-off 8)
+(define-inlined offsetof-io_uring_sqe-addr 16)
+(define-inlined offsetof-io_uring_sqe-len 24)
+(define-inlined offsetof-io_uring_sqe-msg_flags 28)
+(define-inlined offsetof-io_uring_sqe-user_data 32)
+(define-inlined offsetof-io_uring_sqe-buf_index 40)
+(define-inlined offsetof-io_uring_sqe-buf_group 40)
+(define-inlined offsetof-io_uring_sqe-personality 42)
+(define-inlined offsetof-io_uring_sqe-splice_fd_in 44)
+(define-inlined IORING_OP_NOP 0)
+(define-inlined IORING_OP_READV 1)
+(define-inlined IORING_OP_WRITEV 2)
+(define-inlined IORING_OP_FSYNC 3)
+(define-inlined IORING_OP_READ_FIXED 4)
+(define-inlined IORING_OP_WRITE_FIXED 5)
+(define-inlined IORING_OP_POLL_ADD 6)
+(define-inlined IORING_OP_POLL_REMOVE 7)
+(define-inlined IORING_OP_SYNC_FILE_RANGE 8)
+(define-inlined IORING_OP_SENDMSG 9)
+(define-inlined IORING_OP_RECVMSG 10)
+(define-inlined IORING_OP_TIMEOUT 11)
+(define-inlined IORING_OP_TIMEOUT_REMOVE 12)
+(define-inlined IORING_OP_ACCEPT 13)
+(define-inlined IORING_OP_ASYNC_CANCEL 14)
+(define-inlined IORING_OP_LINK_TIMEOUT 15)
+(define-inlined IORING_OP_CONNECT 16)
+(define-inlined IORING_OP_FALLOCATE 17)
+(define-inlined IORING_OP_OPENAT 18)
+(define-inlined IORING_OP_CLOSE 19)
+(define-inlined IORING_OP_FILES_UPDATE 20)
+(define-inlined IORING_OP_STATX 21)
+(define-inlined IORING_OP_READ 22)
+(define-inlined IORING_OP_WRITE 23)
+(define-inlined IORING_OP_FADVISE 24)
+(define-inlined IORING_OP_MADVISE 25)
+(define-inlined IORING_OP_SEND 26)
+(define-inlined IORING_OP_RECV 27)
+(define-inlined IORING_OP_OPENAT2 28)
+(define-inlined IORING_OP_EPOLL_CTL 29)
+(define-inlined IORING_OP_SPLICE 30)
+(define-inlined IORING_OP_PROVIDE_BUFFERS 31)
+(define-inlined IORING_OP_REMOVE_BUFFERS 32)
+(define-inlined IORING_OP_TEE 33)
+(define-inlined IOSQE_FIXED_FILE 1)
+(define-inlined IOSQE_IO_DRAIN 2)
+(define-inlined IOSQE_IO_LINK 4)
+(define-inlined IOSQE_IO_HARDLINK 8)
+(define-inlined IOSQE_ASYNC 16)
+(define-inlined IOSQE_BUFFER_SELECT 32)
+(define-inlined sizeof-io_sqring_offsets 40)
+(define-inlined offsetof-io_sqring_offsets-head 0)
+(define-inlined offsetof-io_sqring_offsets-tail 4)
+(define-inlined offsetof-io_sqring_offsets-ring_mask 8)
+(define-inlined offsetof-io_sqring_offsets-ring_entries 12)
+(define-inlined offsetof-io_sqring_offsets-flags 16)
+(define-inlined offsetof-io_sqring_offsets-dropped 20)
+(define-inlined offsetof-io_sqring_offsets-array 24)
+(define-inlined IORING_SQ_NEED_WAKEUP 1)
+(define-inlined IORING_SQ_CQ_OVERFLOW 2)
+(define-inlined sizeof-io_cqring_offsets 40)
+(define-inlined offsetof-io_cqring_offsets-head 0)
+(define-inlined offsetof-io_cqring_offsets-tail 4)
+(define-inlined offsetof-io_cqring_offsets-ring_mask 8)
+(define-inlined offsetof-io_cqring_offsets-ring_entries 12)
+(define-inlined offsetof-io_cqring_offsets-overflow 16)
+(define-inlined offsetof-io_cqring_offsets-cqes 20)
+(define-inlined offsetof-io_cqring_offsets-flags 24)
+(define-inlined IORING_CQ_EVENTFD_DISABLED 1)
+(define-inlined IORING_OFF_SQ_RING #x0)
+(define-inlined IORING_OFF_CQ_RING #x8000000)
+(define-inlined IORING_OFF_SQES #x10000000)
+(define-inlined IORING_TIMEOUT_ABS #x1)
+(define-inlined sizeof-io_uring_probe_op 8)
+(define-inlined offsetof-io_uring_probe_op-op 0)
+(define-inlined offsetof-io_uring_probe_op-flags 2)
+(define-inlined sizeof-io_uring_probe 16)
+(define-inlined offsetof-io_uring_probe-last_op 0)
+(define-inlined offsetof-io_uring_probe-ops_len 1)
+(define-inlined offsetof-io_uring_probe-ops 16)
+(define-inlined IORING_REGISTER_PROBE #x8)
+(define-inlined IO_URING_OP_SUPPORTED #x1)
 
 ;;; sysexits.h
 (define-inlined EX_OK 0)

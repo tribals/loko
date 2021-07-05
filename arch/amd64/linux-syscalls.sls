@@ -69,6 +69,9 @@
     sys_getsid
     sys_getsockopt
     sys_getuid
+    sys_io_uring_enter
+    sys_io_uring_register
+    sys_io_uring_setup
     sys_ioctl
     sys_kill
     sys_lchown
@@ -240,6 +243,9 @@
 (define-syscall (getsid pid))
 (define-syscall (getsockopt fd level optname *optval *optlen))
 (define-syscall (getuid))
+(define-syscall (io_uring_enter fd to_submit min_complete flags *sig sigsz))
+(define-syscall (io_uring_register fd opcode *arg nr_args))
+(define-syscall (io_uring_setup entries *params))
 (define-syscall (ioctl fd request *buf))
 (define-syscall (kill pid sig))
 (define-syscall (lchown *filename user group))
