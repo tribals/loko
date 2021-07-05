@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -59,6 +59,9 @@
             hashtable-equivalence-function
             hashtable-hash-function hashtable-mutable?
             string-hash string-ci-hash)
+    (prefix (only (rnrs) make-eq-hashtable make-eqv-hashtable make-hashtable
+                  hashtable-clear!)
+            sys:)
     (rnrs mutable-pairs)
     (only (loko runtime equal) eq-hash eqv-hash)
     (only (loko runtime utils) string-hash*)
@@ -71,24 +74,11 @@
     ((_ . args) (begin (when (procedure? display) (for-each display (list . args)) (newline))))
     ((_ . args) (begin 'dummy))))
 
-(define ALIST-THRESHOLD 32)           ;TODO: take measurements
+(define INITIAL-SIZE 8)
 
-(define BUCKET-THRESHOLD 8)          ;TODO: take measurements
-
-(define FIRST-VECTOR-SIZE 47)         ;TODO: take measurements
-
-;; TODO: pick a different positive fixnum every time. and
-;; (define RANDOM 1012919948349234237)
-
-(define (double-size x)
-  ;; TODO: add or subtract some small random constant? use a series
-  ;; of primes?
-  (fx+ (fx* x 2) -1))
-
-(define (larger-size x)
-  ;; TODO: find the next prime? used when a bucket has grown too
-  ;; large. This should in some way change the hash function...
-  (fx+ x 13))
+(define (ht-initial-size k)
+  (min (expt 2 20)
+       (max 8 (+ k (div k 4)))))
 
 (define-record-type hashtable
   (sealed #t)
@@ -99,26 +89,33 @@
           (immutable cmp*)
           (immutable hash*)
           (mutable mutable?)            ;#t or #f only
-          (immutable gc-sensitive?)))
+          (immutable gc-sensitive?)))   ;TODO: would be better if this was not all-or-nothing
 
 (define make-eq-hashtable
   (case-lambda
-    (() (make-hashtable 0 0 #f 'eq? 'eq-hash #t #t))
-    ((k) (make-eq-hashtable))))
+    (()
+     (sys:make-eq-hashtable INITIAL-SIZE))
+    ((k)
+     (assert (and (integer? k) (exact? k) (not (negative? k))))
+     (make-hashtable (make-vector (ht-initial-size k) 0) 0 #f 'eq? 'eq-hash #t #t))))
 
 (define make-eqv-hashtable
   (case-lambda
-    (() (make-hashtable 0 0 #f 'eqv? 'eqv-hash #t #f))
-    ((k) (make-eqv-hashtable))))
+    (()
+     (sys:make-eqv-hashtable INITIAL-SIZE))
+    ((k)
+     (assert (and (integer? k) (exact? k) (not (negative? k))))
+     (make-hashtable (make-vector (ht-initial-size k) 0) 0 #f 'eqv? 'eqv-hash #t #f))))
 
 (define make-general-hashtable
   (case-lambda
     ((hash-function equiv)
+     (sys:make-hashtable hash-function equiv INITIAL-SIZE))
+    ((hash-function equiv k)
+     (assert (and (integer? k) (exact? k) (not (negative? k))))
      (let ((hash* (if (eq? hash-function equal-hash) 'equal-hash hash-function))
            (cmp* (if (eq? equiv equal?) 'equal? equiv)))
-       (make-hashtable 0 0 #f cmp* hash* #t #f)))
-    ((hash-function equiv k)
-     (make-general-hashtable hash-function equiv))))
+       (make-hashtable (make-vector (ht-initial-size k) 0) 0 #f cmp* hash* #t #f)))))
 
 (define (hashtable-cmp ht)
   (let ((cmp (hashtable-cmp* ht)))
@@ -148,7 +145,6 @@
 ;; instead of '(), because in Loko vectors are initialized to
 ;; contain 0.
 (define (alist-lookup key vals cmp mutable?)
-  ;;(print ";;; ALIST: " vals)
   (let lp ((prev #f) (it vals) (len 0))
     (cond ((eqv? it 0) len)
           ((cmp (caar it) key)
@@ -157,9 +153,9 @@
                  cell
                  (let ((p (car prev))
                        (c cell))
+                   ;; Self-organizing list using the transpose method.
                    (let ((pa (car p)) (pd (cdr p))
                          (ca (car c)) (cd (cdr c)))
-                     ;; The value bubbles to the front
                      (set-car! p ca)
                      (set-cdr! p cd)
                      (set-car! c pa)
@@ -177,7 +173,6 @@
       (eof-object? x)
       (null? x)
       (symbol? x)
-      ;;($immsym? x)
       ($void? x)))
 
 (define (hashmod x len)
@@ -230,37 +225,28 @@
     (print "hashtable-ref " ht " " key " " default)
     (let ((vals (hashtable-vals ht))
           (cmp (hashtable-cmp ht)))
-      (cond ((vector? vals)
-             (let* ((gc (hashtable-gc-count ht))
-                    (hash (hashtable-hash ht))
-                    (len (vector-length vals))
-                    (idx (hashmod (hash key) len))
-                    (bucket (vector-ref vals idx)))
-               ;;(print "#;IDX " key " => " idx)
-               (cond ((and gc (not (fx=? gc (collections))))
-                      ;; The hashes have been changed by the GC.
-                      (print ";;; must rehash on ref due to GC")
-                      (rehash! ht 0 vals (make-vector len 0))
-                      (lp))
-                     (else
-                      (let ((cell/len (alist-lookup key bucket cmp
-                                                    (hashtable-mutable? ht))))
-                        (cond ((pair? cell/len)
-                               (if (eq? (cdr cell/len) cleared)
-                                   default
-                                   (cdr cell/len)))
-                              (else default)))))))
-            (else
-             ;; association list
-             (let ((cell/len (alist-lookup key vals cmp (hashtable-mutable? ht))))
-               (cond ((pair? cell/len)
-                      (if (eq? (cdr cell/len) cleared)
-                          default
-                          (cdr cell/len)))
-                     (else default))))))))
+      (let* ((gc (hashtable-gc-count ht))
+             (hash (hashtable-hash ht))
+             (len (vector-length vals))
+             (idx (hashmod (hash key) len))
+             (bucket (vector-ref vals idx)))
+        ;;(print "#;IDX " key " => " idx)
+        (cond ((and gc (not (fx=? gc (collections))))
+               ;; The hashes have been changed by the GC.
+               (print ";;; must rehash on ref due to GC")
+               (rehash! ht 0 vals (make-vector len 0))
+               (lp))
+              (else
+               (let ((cell/len (alist-lookup key bucket cmp
+                                             (hashtable-mutable? ht))))
+                 (cond ((pair? cell/len)
+                        (if (eq? (cdr cell/len) cleared)
+                            default
+                            (cdr cell/len)))
+                       (else default)))))))))
 
 (define (hashtable-set! ht key value)
-  (hashtable-update! ht key (lambda _ value) value))
+  (hashtable-update!* ht key #f value))
 
 (define (hashtable-delete! ht key)
   ;; XXX: This is dumb
@@ -273,82 +259,68 @@
   ;; XXX: This is dumb
   (if (eq? (hashtable-ref ht key cleared) cleared) #f #t))
 
-(define (hashtable-update! ht key proc default)
-  (define (alist-update! alist)
-    ;; Tries to find and update the key if possible. If inserts a
-    ;; new pair in the bucket list it returns (approx.) the length
-    ;; of the bucket list.
-    (let ((cell/len (alist-lookup key alist (hashtable-cmp ht)
-                                  (hashtable-mutable? ht))))
-      (cond ((pair? cell/len)
-             (print ";; already in bucket")
-             (cond ((eq? (cdr cell/len) cleared)
-                    (hashtable-size-set! ht (fx+ (hashtable-size ht) 1))
-                    (set-cdr! cell/len (proc default)))
-                   (else
-                    (set-cdr! cell/len (proc (cdr cell/len)))))
-             (values 0 alist))
-            (else
-             (print ";; new element in bucket")
-             (hashtable-size-set! ht (fx+ (hashtable-size ht) 1))
-             (values cell/len (cons (cons key (proc default))
-                                    alist))))))
+(define (alist-update! ht key proc default alist)
+  (let ((cell/len (alist-lookup key alist (hashtable-cmp ht)
+                                (hashtable-mutable? ht))))
+    (cond ((pair? cell/len)
+           (print ";; already in bucket")
+           (cond ((eq? (cdr cell/len) cleared)
+                  (hashtable-size-set! ht (fx+ (hashtable-size ht) 1))
+                  (set-cdr! cell/len (if proc (proc default) default)))
+                 (else
+                  (set-cdr! cell/len (if proc (proc (cdr cell/len)) default))))
+           alist)
+          (else
+           (print ";; new element in bucket")
+           (hashtable-size-set! ht (fx+ (hashtable-size ht) 1))
+           (cons (cons key (if proc (proc default) default))
+                 alist)))))
+
+(define (hashtable-update!* ht key proc default)
   (assert (hashtable-mutable? ht))
   (print "hashtable-update! " key " " proc " " default)
   (let lp ()
     (let ((vals (hashtable-vals ht)))
-      (cond ((vector? vals)
-             (let* ((start-gc (collections))
-                    (gc (hashtable-gc-count ht))
-                    (hash (hashtable-hash ht))
-                    (len (vector-length vals))
-                    (idx (hashmod (hash key) len))
-                    (bucket (vector-ref vals idx)))
-               ;;(print "#;IDX " key " => " idx)
-               (cond ((and gc (not (eq? gc (collections))))
-                      ;; The hashes have been changed by the GC.
-                      (print ";;; Must rehash on set! due to GC")
-                      (rehash! ht 0 vals (make-vector len 0))
-                      (lp))
-                     (else
-                      (let-values ([(blen bucket) (alist-update! bucket)])
-                        (vector-set! vals idx bucket)
-                        (when (and (not gc) (hashtable-gc-sensitive? ht)
-                                   (not (immobile? key)))
-                          (hashtable-gc-count-set! ht start-gc))
-                        (when (and (fx>? blen BUCKET-THRESHOLD) (< len 100000))
-                          (rehash! ht 0 vals (make-vector (double-size len) 0)))
-                        (print "hashtable-update done."))))))
-            (else
-             (let-values (((len vals*) (alist-update! vals)))
-               (print ";; alist-update! => " len " " vals*)
-               (hashtable-vals-set! ht vals*)
-               (when (fx>? len ALIST-THRESHOLD)
-                 ;; Time to move away from alists.
-                 (print ";; moving to vectors")
-                 (hashtable-clear! ht)
-                 (hashtable-vals-set! ht (make-vector FIRST-VECTOR-SIZE 0))
-                 ;; TODO: this can use the knowledge that the key
-                 ;; is not already in the table
-                 (do ((vals vals* (cdr vals)))
-                     ((eqv? vals 0))
-                   (let ((x (car vals)))
-                     (hashtable-set! ht (car x) (cdr x))))
-                 (print ";; done moving to vectors"))))))))
+      (let* ((start-gc (collections))
+             (gc (hashtable-gc-count ht))
+             (hash (hashtable-hash ht))
+             (len (vector-length vals))
+             (idx (hashmod (hash key) len))
+             (bucket (vector-ref vals idx)))
+        ;;(print "#;IDX " key " => " idx)
+        (cond ((and gc (not (eq? gc (collections))))
+               ;; The hashes have been changed by the GC.
+               (print ";;; Must rehash on set! due to GC")
+               (rehash! ht 0 vals (make-vector len 0))
+               (lp))
+              (else
+               (let ((bucket (alist-update! ht key proc default bucket)))
+                 (vector-set! vals idx bucket)
+                 (when (and (not gc) (hashtable-gc-sensitive? ht)
+                            (not (immobile? key)))
+                   (hashtable-gc-count-set! ht start-gc))
+                 (when (fl>? (hashtable-load-factor ht) 0.75)
+                   (rehash! ht 0 vals (make-vector (fx* len 2) 0)))
+                 (print "hashtable-update done."))))))))
 
-#;
+(define (hashtable-update! ht key proc default)
+  (assert (procedure? proc))
+  (hashtable-update!* ht key proc default))
+
+(define (hashtable-load-factor ht)
+  (let ((vals (hashtable-vals ht)))
+    (fl/ (fixnum->flonum (hashtable-size ht))
+         (fixnum->flonum (vector-length vals)))))
+
 (define (print-ht x)
-  (let ((vals (hashtable-vals x)))
-    (print ";; GC count at last rehash: " (hashtable-gc-count x))
-    (print ";; Current GC count: " (collections))
-    (cond ((vector? vals)
-           (do ((i 0 (fx+ i 1)))
-               ((fx=? i (vector-length vals)))
-             (print "#;BUCKET " i " : " (vector-ref vals i))))
-          (else
-           (print "#;ALIST: " vals)))))
+  (print ";; GC count at last rehash: " (hashtable-gc-count x))
+  (print ";; Current GC count: " (collections))
+  (print ";; Hashtable load factor: " (hashtable-load-factor x))
+  (do ((vals (hashtable-vals x))
+       (i 0 (fx+ i 1)))
+      ((fx=? i (vector-length vals)))
+    (print "#;BUCKET " i " : " (vector-ref vals i))))
 
-;; TODO: compute a perfect hash?
 (define hashtable-copy
   (case-lambda
     ((ht)
@@ -362,71 +334,55 @@
        (assertion-violation 'hashtable-copy
                             "Expected a hashtable"
                             ht mutable?))
-     (let ((new-ht (make-hashtable 0 0 #f
-                                   (hashtable-cmp* ht)
-                                   (hashtable-hash* ht)
-                                   #t   ;temporarily mutable
-                                   (hashtable-gc-sensitive? ht)))
-           (vals (hashtable-vals ht)))
-       (cond ((vector? vals)
-              (let ((b* vals))
-                (let loop-vector ((j 0) (i 0))
-                  (unless (fx=? i (vector-length b*))
-                    (let loop-bucket ((j j) (b (vector-ref b* i)))
-                      (if (pair? b)
-                          (let* ((k (caar b))
-                                 (v (cdar b)))
-                            (unless (eq? v cleared)
-                              (hashtable-set! new-ht k v))
-                            (loop-bucket (fx+ j 1) (cdr b)))
-                          (loop-vector j (fx+ i 1))))))))
-             (else
-              (do ((i 0 (fx+ i 1))
-                   (vals vals (cdr vals)))
-                  ((not (pair? vals)))
-                (unless (eq? (cdar vals) cleared)
-                  (hashtable-set! new-ht (caar vals) (cdar vals))))))
-       (when (not mutable?)
-         (hashtable-mutable?-set! new-ht #f))
-       new-ht))))
+     (let* ((old-vals (hashtable-vals ht))
+            (new-vals (make-vector (vector-length old-vals) 0))
+            (new-ht (make-hashtable new-vals
+                                    (hashtable-size ht)
+                                    (hashtable-gc-count ht)
+                                    (hashtable-cmp* ht)
+                                    (hashtable-hash* ht)
+                                    (not (not mutable?))
+                                    (hashtable-gc-sensitive? ht))))
+       ;; Copy the buckets as they are.
+       (do ((i 0 (fx+ i 1)))
+           ((fx=? i (vector-length old-vals))
+            new-ht)
+         (do ((b (vector-ref old-vals i) (cdr b)))
+             ((not (pair? b)))
+           (let* ((k (caar b))
+                  (v (cdar b)))
+             (unless (eq? v cleared)
+               (vector-set! new-vals i (cons (cons k v)
+                                             (vector-ref new-vals i)))))))))))
 
 (define hashtable-clear!
   (case-lambda
     ((ht)
-     (assert (hashtable-mutable? ht))
-     (hashtable-vals-set! ht 0)
-     (hashtable-size-set! ht 0)
-     (hashtable-gc-count-set! ht #f))
+     (sys:hashtable-clear! ht INITIAL-SIZE))
     ((ht k)
-     (hashtable-clear! ht))))
+     (assert (hashtable-mutable? ht))
+     (assert (and (integer? k) (exact? k) (not (negative? k))))
+     (hashtable-vals-set! ht (make-vector (ht-initial-size k) 0))
+     (hashtable-size-set! ht 0)
+     (hashtable-gc-count-set! ht #f))))
 
 (define (hashtable-keys ht)
   (let ((size (hashtable-size ht))
         (vals (hashtable-vals ht)))
     (let ((k* (make-vector size)))
-      (cond ((vector? vals)
-             (let ((b* vals))
-               (let loop-vector ((j 0) (i 0))
-                 (unless (fx=? i (vector-length b*))
-                   (let loop-bucket ((j j) (b (vector-ref b* i)))
-                     (if (pair? b)
-                         (let ((k (caar b))
-                               (v (cdar b)))
-                           (cond ((eq? v cleared)
-                                  (loop-bucket j (cdr b)))
-                                 (else
-                                  (vector-set! k* j k)
-                                  (loop-bucket (fx+ j 1) (cdr b)))))
-                         (loop-vector j (fx+ i 1))))))))
-            (else
-             (let lp ((i 0)
-                      (vals vals))
-               (when (pair? vals)
-                 (cond ((eq? (cdar vals) cleared)
-                        (lp i (cdr vals)))
-                       (else
-                        (vector-set! k* i (caar vals))
-                        (lp (fx+ i 1) (cdr vals))))))))
+      (let ((b* vals))
+        (let loop-vector ((j 0) (i 0))
+          (unless (fx=? i (vector-length b*))
+            (let loop-bucket ((j j) (b (vector-ref b* i)))
+              (if (pair? b)
+                  (let ((k (caar b))
+                        (v (cdar b)))
+                    (cond ((eq? v cleared)
+                           (loop-bucket j (cdr b)))
+                          (else
+                           (vector-set! k* j k)
+                           (loop-bucket (fx+ j 1) (cdr b)))))
+                  (loop-vector j (fx+ i 1)))))))
       k*)))
 
 (define (hashtable-entries ht)
@@ -434,31 +390,20 @@
         (vals (hashtable-vals ht)))
     (let ((k* (make-vector size))
           (v* (make-vector size)))
-      (cond ((vector? vals)
-             (let ((b* vals))
-               (let loop-vector ((j 0) (i 0))
-                 (unless (fx=? i (vector-length b*))
-                   (let loop-bucket ((j j) (b (vector-ref b* i)))
-                     (if (pair? b)
-                         (let* ((k (caar b))
-                                (v (cdar b)))
-                           (cond ((eq? v cleared)
-                                  (loop-bucket j (cdr b)))
-                                 (else
-                                  (vector-set! k* j k)
-                                  (vector-set! v* j v)
-                                  (loop-bucket (fx+ j 1) (cdr b)))))
-                         (loop-vector j (fx+ i 1))))))))
-            (else
-             (let lp ((i 0)
-                      (vals vals))
-               (when (pair? vals)
-                 (cond ((eq? (cdar vals) cleared)
-                        (lp i (cdr vals)))
-                       (else
-                        (vector-set! k* i (caar vals))
-                        (vector-set! v* i (cdar vals))
-                        (lp (fx+ i 1) (cdr vals))))))))
+      (let ((b* vals))
+        (let loop-vector ((j 0) (i 0))
+          (unless (fx=? i (vector-length b*))
+            (let loop-bucket ((j j) (b (vector-ref b* i)))
+              (if (pair? b)
+                  (let* ((k (caar b))
+                         (v (cdar b)))
+                    (cond ((eq? v cleared)
+                           (loop-bucket j (cdr b)))
+                          (else
+                           (vector-set! k* j k)
+                           (vector-set! v* j v)
+                           (loop-bucket (fx+ j 1) (cdr b)))))
+                  (loop-vector j (fx+ i 1)))))))
       (values k* v*))))
 
 ;;; Hash functions
