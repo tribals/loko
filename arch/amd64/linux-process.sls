@@ -171,7 +171,7 @@
 (define (linux-current-ticks)
   ;; TODO: See if the vDSO is better for this
   (let* ((x (make-bytevector sizeof-timespec))
-         (_ (sys_clock_gettime CLOCK_BOOTTIME (bytevector-address x)))
+         (_ (sys_clock_gettime CLOCK_MONOTONIC (bytevector-address x)))
          (seconds (bytevector-u64-native-ref x offsetof-timespec-tv_sec))
          (nanoseconds (bytevector-u64-native-ref x offsetof-timespec-tv_nsec)))
     (fx+ (fx* seconds 1000)
