@@ -32,7 +32,7 @@
     (prefix (rnrs) sys:)
     (rnrs mutable-pairs)
     (only (loko runtime utils) bytevector-hash)
-    (only (loko runtime arithmetic) int? ratnum? compnum?)
+    (only (loko runtime arithmetic) int? ratnum? compnum? pcompnum? rcompnum?)
     (only (loko system $primitives) $immsym? $object->fixnum $void?))
 
 (define (eq? x y) (sys:eq? x y))
@@ -237,65 +237,97 @@
   (let ([k (pre? x y k0)])
     (and k (or (fx>? k 0) (interleave? x y 0)))))
 
+;; FNV-1 hash. Assumes a 64-bit machine.
+(define FNV_prime 16777619)
+(define offset_basis 2166136261)
+
+(define-syntax FNV-combine
+  (lambda (x)
+    (syntax-case x ()
+      [(_ prev next)
+       #'(fxand (fxxor (fx* prev FNV_prime) next)
+                #xffffffff)])))
+
 (define (eq-hash x)
-  ;; FNV-1 hash. Assumes a 64-bit machine.
-  (define FNV_prime 16777619)
-  (define offset_basis 2166136261)
-  (if (symbol? x)
-      (symbol-hash x)
-      (do ((b (fxand ($object->fixnum x) (greatest-fixnum))
-              (fxarithmetic-shift-right b 8))
-           (d offset_basis
-              (fxand (fxxor (fx* d FNV_prime)
-                            (fxand b #xff))
-                     #xffffffff)))
-          ((eqv? b 0) d))))
+  (cond ((symbol? x)
+         (symbol-hash x))
+        ((fixnum? x)
+         (if (fxnegative? x)
+             (fxnot x)
+             x))
+        ((char? x)
+         (char->integer x))
+        (else
+         (do ((b (fxand ($object->fixnum x) (greatest-fixnum))
+                 (fxarithmetic-shift-right b 8))
+              (d offset_basis (FNV-combine d (fxand b #xff))))
+             ((eqv? b 0) d)))))
 
 (define (eqv-hash x)
-  (cond ((fixnum? x) (eq-hash x))
-        ((number? x) (equal-hash x))
+  (cond ((fixnum? x)
+         (if (fxnegative? x)
+             (fxnot x)
+             x))
+        ((symbol? x) (symbol-hash x))
+        ((char? x)
+         (char->integer x))
+        ((flonum? x)
+         ;; XXX: this only works because flonums are not boxed
+         (eq-hash x))
+        ((int? x)
+         (eqv-hash (bitwise-and x (greatest-fixnum))))
+        ((ratnum? x)
+         (bitwise-and (+ (eqv-hash (numerator x))
+                         (eqv-hash (denominator x)))
+                      (greatest-fixnum)))
+        ((rcompnum? x)
+         (bitwise-and (+ (eqv-hash (real-part x))
+                         (eqv-hash (imag-part x)))
+                      (greatest-fixnum)))
+        ((pcompnum? x)
+         (bitwise-and (+ (eqv-hash (magnitude x))
+                         (eqv-hash (angle x)))
+                      (greatest-fixnum)))
         (else (eq-hash x))))
 
-;; TODO: no effort has been spent making sure this is really good.
+(define (recursive-hash x counter d)
+  (cond
+    ((fx<=? counter 0)
+     (values counter d))
+    (else
+     (let ((counter (fx- counter 1)))
+       (cond
+         ((pair? x)
+          (let-values ([(counter^ d^) (recursive-hash (car x) counter d)])
+            (recursive-hash (cdr x) counter^ (FNV-combine 1 d^))))
+
+         ((vector? x)
+          (let lp ((i 0) (counter counter) (d d))
+            (if (or (fx=? i (vector-length x)) (fx=? i 24))
+                (values counter d)
+                (let-values ([(counter^ d^) (recursive-hash (vector-ref x i) counter d)])
+                  (lp (fx+ i 1) counter^ (FNV-combine i d^))))))
+
+         ((symbol? x)
+          (values counter (FNV-combine d (symbol-hash x))))
+
+         ((bytevector? x)
+          (values counter (FNV-combine d (bytevector-hash x))))
+
+         ((string? x)
+          (values counter (FNV-combine d (string-hash x))))
+
+         ((number? x)
+          (values counter (FNV-combine d (eqv-hash x))))
+
+         ((or (char? x) (null? x) (boolean? x))
+          (values counter (FNV-combine d (eq-hash x))))
+
+         (else
+          (values counter (FNV-combine d 474747))))))))
+
 (define (equal-hash x)
-  (define FNV_prime 16777619)
-  (define offset_basis 2166136261)
-  (define (combine prev next)
-    (fxand (fxxor (* prev FNV_prime)
-                  next)
-           #xffffffff))
-  (define (nonrecursive-hash x)
-    (cond
-      ((or (fixnum? x) (char? x) (null? x) (boolean? x))
-       (eq-hash x))
-      ((symbol? x) (symbol-hash x))
-      ((string? x) (string-hash x))
-      ((bytevector? x) (bytevector-hash x))
-      (else
-       ;; The coward's way out. TODO: this is quite a bit slower than
-       ;; it needs to be and would be good to fix.
-       (string-hash (call-with-string-output-port
-                      (lambda (p) (write x p)))))))
-  (define (recursive-hash x)
-    (let f ((x x) (counter 32) (d offset_basis))
-      (cond
-        ((fx<=? counter 0)
-         (values counter d))
-        (else
-         (let ((counter (fx- counter 1)))
-           (cond
-             ((pair? x)
-              (let-values ([(counter^ d^) (f (car x) counter d)])
-                (f (cdr x) counter^ (combine 1 d^))))
-             ((vector? x)
-              (let lp ((i 0) (counter counter) (d d))
-                (if (or (fx=? i (vector-length x)) (fx=? i 32))
-                    (values counter d)
-                    (let-values ([(counter^ d^) (f (vector-ref x i) counter d)])
-                      (lp (fx+ i 1) counter^ (combine i d^))))))
-             (else
-              (values counter (combine d (nonrecursive-hash x))))))))))
-  (if (or (pair? x) (vector? x))
-      (let-values ([(_ hash) (recursive-hash x)])
-        hash)
-      (nonrecursive-hash x))))
+  (let-values ([(_ hash) (recursive-hash x 24 offset_basis)])
+    (if (fxnegative? hash)
+        (fxnot hash)
+        hash))))

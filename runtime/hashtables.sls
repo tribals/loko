@@ -423,9 +423,6 @@
 
 ;;; Hash functions
 
-;; equal-hash would be in (loko runtime equal).
-;; symbol-hash would be in (loko runtime symbols).
-
 (define (string-hash s)
   (string-hash* s))
 

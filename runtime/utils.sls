@@ -99,52 +99,71 @@
            (lp (fx+ i 1)))
           (else x))))
 
-;;; FNV-1 hashes
+;;; Bytevector and string hashes
 
 ;; These are used in various situations when hashing objects both
 ;; during bootstrap and normal run time. The hashes can be encoded in
-;; 32 bits.
+;; 32 bits. To be fast, they only hash a fixed amount of the input.
+
+(define offset_basis 2166136261)
+(define FNV_prime 16777619)
+
+(define-syntax FNV-combine
+  (lambda (x)
+    (syntax-case x ()
+      [(_ d b)
+       #'(if (fx>? (fixnum-width) 57)
+             (fxand (fxxor (fx* d FNV_prime) b) #xffffffff)
+             (bitwise-and (bitwise-xor (* d FNV_prime) b) #xffffffff))])))
 
 (define bytevector-hash
   (case-lambda
     ((bv)
-     (define offset_basis 2166136261)
      (bytevector-hash bv offset_basis))
     ((bv d)
-     (define FNV_prime 16777619)
-     (if (> (fixnum-width) 57)
-         (do ((i 0 (fx+ i 1))
-              (d d (fxand (fxxor (fx* d FNV_prime)
-                                 (bytevector-u8-ref bv i))
-                          #xffffffff)))
-             ((fx=? i (bytevector-length bv)) d))
-         (do ((i 0 (fx+ i 1))
-              (d d (bitwise-and (bitwise-xor (* d FNV_prime)
-                                             (bytevector-u8-ref bv i))
-                                #xffffffff)))
-             ((fx=? i (bytevector-length bv)) d))))))
+     (let ((len (bytevector-length bv)))
+       (if (or (fx<? len 19)     ;approx. breakeven for the case below
+               (not (eqv? d offset_basis)))
+           (do ((i 0 (fx+ i 1))
+                (d d (FNV-combine d (bytevector-u8-ref bv i))))
+               ((fx=? i len) d))
+           ;; Sample the ends.
+           (do ((i 0 (fx+ i 1))
+                (len-1 (fx- len 1))
+                (d d (FNV-combine (FNV-combine d (bytevector-u8-ref bv i))
+                                  (bytevector-u8-ref bv (fx- len-1 i)))))
+               ((fx=? i 8)
+                ;; Sample approx. eight bytes evenly distributed
+                ;; around the bytevector.
+                (do ((skip (fxdiv len 8))
+                     (i 8 (fx+ i skip))
+                     (d d (FNV-combine d (bytevector-u8-ref bv i))))
+                    ((fx>=? i len)
+                     (FNV-combine d len))))))))))
 
 (define string-hash*
   (case-lambda
     ((s)
-     (define offset_basis 2166136261)
      (string-hash* s offset_basis))
     ((s d)
-     (define FNV_prime 16777619)
-     (if (> (fixnum-width) 57)
-         (do ((i (fx- (string-length s) 1) (fx- i 1))
-              (d d (do ((b (char->integer (string-ref s i))
-                           (fxarithmetic-shift-right b 8))
-                        (d d (fxand (fxxor (fx* d FNV_prime)
-                                           (fxand b #xff))
-                                    #xffffffff)))
-                       ((eqv? b 0) d))))
-             ((eqv? i -1) d))
-         (do ((i (fx- (string-length s) 1) (fx- i 1))
-              (d d (do ((b (char->integer (string-ref s i))
-                           (bitwise-arithmetic-shift-right b 8))
-                        (d d (bitwise-and (bitwise-xor (* d FNV_prime)
-                                                       (bitwise-and b #xff))
-                                          #xffffffff)))
-                       ((eqv? b 0) d))))
-             ((eqv? i -1) d)))))))
+     (let ((len (string-length s)))
+       (if (or (fx<? len 16)
+               (not (eqv? d offset_basis)))
+           ;; XXX: when d is set explicitly, use every part of the
+           ;; string (for hashtable->minimal-perfect-hashtable).
+           (do ((i 0 (fx+ i 1))
+                (d d (FNV-combine d (char->integer (string-ref s i)))))
+               ((fx=? i len) d))
+           ;; Sample the ends.
+           (do ((i 0 (fx+ i 1))
+                (len-1 (fx- len 1))
+                (d d (FNV-combine (FNV-combine d (char->integer (string-ref s i)))
+                                  (char->integer (string-ref s (fx- len-1 i))))))
+               ((fx=? i 8)
+                ;; Sample approx. eight characters evenly distributed
+                ;; around the string.
+                (do ((skip (fxdiv len 8))
+                     (i 8 (fx+ i skip))
+                     (d d (FNV-combine d (char->integer (string-ref s i)))))
+                    ((fx>=? i len)
+                     (FNV-combine d len)))))))))))

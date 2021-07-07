@@ -67,7 +67,7 @@
     $display-number                     ;for the printer
     bitwise-lsr
     ;; For (loko runtime equal)
-    int? cmp= ratnum? compnum?)
+    int? cmp= ratnum? compnum? pcompnum? rcompnum?)
   (import
     (except (rnrs)
             number? complex? real? rational? integer?
