@@ -189,6 +189,7 @@
     (let ((k (condition-continuation x)))
       (stack-trace k p)))
   (print-condition x p)
+  (flush-output-port p)
   (when (serious-condition? x)
     (exit EX_SOFTWARE)))
 
