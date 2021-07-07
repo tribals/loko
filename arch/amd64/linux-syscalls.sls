@@ -133,7 +133,7 @@
     (loko arch amd64 linux-numbers))
 
 (define (make-syscall-error who errno)
-  (cond ((and (fx<? errno (vector-length errno-list)) (vector-ref errno-list errno))
+  (cond ((and (fx<? -1 errno (vector-length errno-list)) (vector-ref errno-list errno))
          => (lambda (x)
               (make-syscall-error* who errno (car x) (cdr x))))
         (else (make-syscall-error* who errno #f #f))))
