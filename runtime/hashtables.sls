@@ -19,22 +19,9 @@
 
 ;;; Hashtables
 
-;; Initially the hashtable is an alist, then when it's larger it
-;; becomes a proper hashtable.
-
 ;; Eq hashtables that use buckets have a garbage collection count. If
 ;; the current garbage collection counter has changed since last time
 ;; the hashtable was updated it is necessary to rehash the table.
-
-;; Also: make sure to be resistant to those complexity attacks
-;; http://www.kb.cert.org/vuls/id/903934
-;; http://www.team5150.com/~andrew/blog/2007/03/breaking_superfasthash.html ?
-;; http://burtleburtle.net/bob/hash/index.html#lookup ?
-;; http://stevehanov.ca/blog/index.php?id=119
-
-;; Maybe every hashtable should have its own random hash function. The
-;; hashes returned by user-provided hash functions should be fixed
-;; automatically to be resistant to those attacks, if that's possible.
 
 (library (loko runtime hashtables)
   (export
