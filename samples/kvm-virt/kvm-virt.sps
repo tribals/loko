@@ -2,7 +2,9 @@
 ;; © 2021 Göran Weinholt
 ;; SPDX-License-Identifier: MIT
 
-;; Hacked together PC emulator using Linux KVM.
+;;; Hacked together PC emulator using Linux KVM.
+
+;; Sorry about the mess!
 
 (import
   (rnrs)
@@ -26,7 +28,7 @@
 (define rows 25)
 (define width (* cols char-w))
 (define height (* rows char-h))
-(define window (create-simple-window "Zabavno" width height))
+(define window (create-simple-window "Loko kvm-virt sample" width height))
 (define &pixmap (simple-window-ptr window))
 (define depth (simple-window-depth window))
 (define bytes-per-line (simple-window-bytes-per-line window))
