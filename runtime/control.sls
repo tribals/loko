@@ -184,10 +184,18 @@
 (define (default-exception-handler x)
   (define EX_SOFTWARE 70)            ;Linux: internal software error
   (define p (transcoded-port (standard-error-port) (native-transcoder)))
+  (call/cc
+    (lambda (k)
+      (with-exception-handler
+        (lambda () (k))
+        (lambda ()
+          (flush-output-port (current-output-port))
+          (flush-output-port (current-error-port))))))
   (display "An exception has been raised, but no exception handler is installed.\n" p)
-  (when (continuation-condition? x)
-    (let ((k (condition-continuation x)))
-      (stack-trace k p)))
+  (if (continuation-condition? x)
+      (let ((k (condition-continuation x)))
+        (stack-trace k p))
+      (display "No stack trace was captured.\n" p))
   (print-condition x p)
   (flush-output-port p)
   (when (serious-condition? x)
