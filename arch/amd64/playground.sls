@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -31,8 +31,10 @@
     cache-line-size)
   (import
     (rnrs (6))
+    (rnrs mutable-strings (6))
     (loko system time)
     (loko system unsafe)
+    (only (loko) pretty-print)
     (only (loko system $x86) rdtsc cpuid)
     (only (loko system $primitives) $box? $box-ref $box-type
           $object->fixnum
@@ -362,6 +364,31 @@
     (else
      (print "The procedure " proc " is interpreted\n"))))
 
+(define (call-with-limited-string-output-port limit proc)
+  (define buf (make-string limit))
+  (define pos 0)
+  (define exit-k)
+  (define (limit-write! str start count)
+    (let ((count^ (fxmin (fx- limit pos) count)))
+      (cond ((eqv? count^ 0)
+             (string-set! buf (fx- (string-length buf) 1) #\…)
+             (set! pos limit)
+             (exit-k))
+            (else
+             (do ((i 0 (fx+ i 1)))
+                 ((fx=? i count^)
+                  (set! pos (fx+ pos count^))
+                  count^)
+               (string-set! buf (fx+ pos i) (string-ref str (fx+ start i))))))))
+  (define port
+    (make-custom-textual-output-port "*limited string*" limit-write! #f #f #f))
+  (call/cc
+    (lambda (k)
+      (set! exit-k k)
+      (proc port)
+      (flush-output-port port)))
+  (substring buf 0 pos))
+
 (define (stack-trace k p)
   ;; This code is currently specific to amd64. This code will work
   ;; *very* unreliably if interpreted by a tree code interpreter.
@@ -448,10 +475,17 @@
                                        (display "  Local " p)
                                        (display i p)
                                        (display ": " p)
-                                       (let ((v ($box-ref stk idx)))
-                                         ;; TODO: size-limited pretty printing
-                                         (write v p)
-                                         (newline p)))))
+                                       ;; TODO: The output could be even nicer
+                                       (let* ((v ($box-ref stk idx))
+                                              (s (call-with-limited-string-output-port
+                                                  110
+                                                  (lambda (p) (pretty-print v p))))
+                                              (len (string-length s)))
+                                         (display s p)
+                                         (when (or (eqv? len 0)
+                                                   (not (char=? #\linefeed
+                                                                (string-ref s (fx- len 1)))))
+                                           (newline p))))))
                               (lp frame (fx+ idx (fx* locals 1)))))))))))))))
 
 ;; Valgrind requests (valgrind.h)
