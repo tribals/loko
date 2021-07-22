@@ -38,26 +38,25 @@
 (define (eq? x y) (sys:eq? x y))
 
 (define (flsign n)
-  (define (sign bits)
-    (fxbit-field bits 31 32))
-  (let ((bits (let ((bv (make-bytevector 4)))
-                (bytevector-ieee-single-native-set! bv 0 n)
-                (bytevector-u32-native-ref bv 0))))
-    (sign bits)))
+  ;; XXX: eq? only works because flonums are unboxed
+  (if (or (flnegative? n) (eq? n -0.0))
+      -1 1))
 
 (define (eqv? x y)
   (cond ((eq? x y))
-        ;; Exact numbers
-        ((fixnum? x) (and (fixnum? y) (fx=? x y)))
-        ((int? x) (and (int? y) (= x y)))
-        ((ratnum? x) (and (ratnum? y) (= x y)))
-        ;; Sometimes exact numbers
-        ((compnum? x) (and (compnum? y) (eq? (exact? x) (exact? y)) (= x y)))
-        ;; Inexact numbers
+        ;; These are already covered by eq?.
+        ((fixnum? x) #f)
+        ((char? x) #f)
+        ;; Flonums are unboxed, but slightly more interesting than a
+        ;; bit pattern comparison can capture.
         ((flonum? x)
          (and (flonum? y)
-              (fx=? (flsign x) (flsign y))
+              (eq? (flsign x) (flsign y))
               (fl=? x y)))
+        ;; Tagged records, comparisons are a bit slower.
+        ((int? x) (and (int? y) (= x y)))
+        ((ratnum? x) (and (ratnum? y) (= x y)))
+        ((compnum? x) (and (compnum? y) (eq? (exact? x) (exact? y)) (= x y)))
         (else #f)))
 
 (define (make-xorshift32 seed)
