@@ -111,7 +111,7 @@
     (call relocate)                     ;relocate a local
     (mov (mem+ r9) rax)
     (add r9 8)
-    ;;(call gc-loop)
+    (call gc-loop)
     (cmp r9 r10)
     (jb ,gc-stack)
 
