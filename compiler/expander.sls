@@ -1250,7 +1250,6 @@
     ($make-bytevector         $p)
     ($make-vector             $p)
     ($make-string             $p)
-    ($cons                    $p)
     ($immsym?                 $p)
     ($immsym->fixnum          $p)
     ($fixnum->immsym          $p)

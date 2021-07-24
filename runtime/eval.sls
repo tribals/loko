@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -230,8 +230,6 @@
                    ((eq? name '$set-interaction-env!) set-symbol-value!)
                    ((eq? name '$global-ref) symbol-value)
                    ((eq? name '$global-set!) set-symbol-value!)
-                   ((eqv? name '$cons)  ;used by the mutation pass
-                    cons)
                    (else
                     (lambda _
                       (error 'eval "This primitive is not yet implemented" name))))))

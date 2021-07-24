@@ -1090,7 +1090,7 @@
            (emit `(mov ,op2 ,(cg (cadr operand*) 'value env #f)))
            (emit `(cmp ,op1 ,op2))
            (cg-test ctxt 'rflags.z))))
-      (($cons)                          ;safe
+      ((cons)
        (let ((CAR (reg)) (CDR (reg)) (PAIR (reg)))
          (emit `(mov ,CAR ,(cg (car operand*) 'value env #f)))
          (emit `(mov ,CDR ,(cg (cadr operand*) 'value env #f)))

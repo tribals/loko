@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -47,8 +47,7 @@
             assp assoc assv assq
             cons*)
     (prefix (rnrs) sys:)
-    (prefix (only (rnrs mutable-pairs) set-car! set-cdr!) sys:)
-    (only (loko system $primitives) $cons))
+    (prefix (only (rnrs mutable-pairs) set-car! set-cdr!) sys:))
 
 (define-syntax define-integrable
   (lambda (x)
@@ -89,7 +88,7 @@
 
 (define (pair? x) (sys:pair? x))
 
-(define (cons x y) ($cons x y))
+(define (cons x y) (sys:cons x y))
 
 (define (car x) (sys:car x))
 (define (caar x) (sys:car (sys:car x)))
@@ -341,7 +340,7 @@
      (or (null? l)
          (let lp ((t (cdr/f l)) (h (cddr/f l)) (x l))
            (cond ((eq? t h)
-                  (assertion-violation 'for-all "Expected a proper list" l))
+                  (assertion-violation 'for-all "Expected a proper list" p l))
                  ((null? (cdr x)) (p (car x)))
                  (else
                   (and (p (car x))
@@ -349,7 +348,7 @@
     ((p l1 . ls)
      (define (go-wrong)
        (assertion-violation 'for-all
-                            "The lists do not have the same length" l1 ls))
+                            "The lists do not have the same length" p l1 ls))
      (cond ((null? l1)
             (or (%fast-for-all null? ls) (go-wrong)))
            (else
