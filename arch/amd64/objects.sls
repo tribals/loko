@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -24,6 +24,7 @@
 
 (library (loko arch amd64 objects)
   (export
+    car-offset cdr-offset
     tag mask shift btag box-header-type-eq-mask
     immediate
     encode-object
@@ -42,6 +43,10 @@
     ((_ (name) . body)
      (define-syntax name
        (identifier-syntax (lambda () . body))))))
+
+(define-const (car-offset) 0)
+
+(define-const (cdr-offset) 8)
 
 (define-const (amd64-fixnum-width)
   (- 64 (shift 'fixnum)))
@@ -309,7 +314,13 @@
 
       ((pair? v)
        (with-interning-table (objs v)
-         (generate (tag 'pair) v (encode (car v)) (encode (cdr v)))))
+         (if (< (car-offset) (cdr-offset))
+             (let* ((head (encode (car v)))
+                    (tail (encode (cdr v))))
+               (generate (tag 'pair) v head tail))
+             (let* ((tail (encode (cdr v)))
+                    (head (encode (car v))))
+               (generate (tag 'pair) v tail head)))))
 
       ((vector? v)
        (with-interning-table (objs v)

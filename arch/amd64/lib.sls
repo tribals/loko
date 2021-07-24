@@ -161,8 +161,8 @@
           (cmp r10 ,(immediate (length %arg-reg*)))
           (jle ,cons-regs)            ;nothing left on the stack?
           (mov r10 (mem64+ rbx))
-          (mov (mem64+ ,%alloc) r10)
-          (mov (mem64+ ,%alloc 8) r12)
+          (mov (mem64+ ,%alloc ,(car-offset)) r10)
+          (mov (mem64+ ,%alloc ,(cdr-offset)) r12)
           (lea r12 (mem+ ,%alloc ,(tag 'pair))) ;set! r12 (cons r10 r12)
           (add ,%alloc 16)
           (add rbx 8)
@@ -192,8 +192,8 @@
               (if (null? reg*)
                   '()
                   `((%label ,(car label*))
-                    (mov (mem64+ ,%alloc) ,(car reg*))
-                    (mov (mem64+ ,%alloc 8) r12)
+                    (mov (mem64+ ,%alloc ,(car-offset)) ,(car reg*))
+                    (mov (mem64+ ,%alloc ,(cdr-offset)) r12)
                     (lea r12 (mem+ ,%alloc ,(tag 'pair)))
                     (add ,%alloc 16)
                     ,@(if (null? (cdr reg*))
@@ -246,18 +246,18 @@
     (%label values scheme-init)
     ;; * rdi is a list of values (six or more)
     (mov r11 rdi)
-    (mov ,(list-ref %ret-reg* 0) (mem64+ r11 ,(fx- (tag 'pair)))) ;car
-    (mov r11 (mem64+ r11 8 ,(fx- (tag 'pair)))) ;cdr
-    (mov ,(list-ref %ret-reg* 1) (mem64+ r11 ,(fx- (tag 'pair))))
-    (mov r11 (mem64+ r11 8 ,(fx- (tag 'pair))))
-    (mov ,(list-ref %ret-reg* 2) (mem64+ r11 ,(fx- (tag 'pair))))
-    (mov r11 (mem64+ r11 8 ,(fx- (tag 'pair))))
-    (mov ,(list-ref %ret-reg* 3) (mem64+ r11 ,(fx- (tag 'pair))))
-    (mov r11 (mem64+ r11 8 ,(fx- (tag 'pair))))
-    (mov ,(list-ref %ret-reg* 4) (mem64+ r11 ,(fx- (tag 'pair))))
-    (mov r11 (mem64+ r11 8 ,(fx- (tag 'pair))))
-    (mov ,(list-ref %ret-reg* 5) (mem64+ r11 ,(fx- (tag 'pair))))
-    (mov r11 (mem64+ r11 8 ,(fx- (tag 'pair))))
+    (mov ,(list-ref %ret-reg* 0) (mem64+ r11 ,(fx- (car-offset) (tag 'pair)))) ;car
+    (mov r11                     (mem64+ r11 ,(fx- (cdr-offset) (tag 'pair)))) ;cdr
+    (mov ,(list-ref %ret-reg* 1) (mem64+ r11 ,(fx- (car-offset) (tag 'pair))))
+    (mov r11                     (mem64+ r11 ,(fx- (cdr-offset) (tag 'pair))))
+    (mov ,(list-ref %ret-reg* 2) (mem64+ r11 ,(fx- (car-offset) (tag 'pair))))
+    (mov r11                     (mem64+ r11 ,(fx- (cdr-offset) (tag 'pair))))
+    (mov ,(list-ref %ret-reg* 3) (mem64+ r11 ,(fx- (car-offset) (tag 'pair))))
+    (mov r11                     (mem64+ r11 ,(fx- (cdr-offset) (tag 'pair))))
+    (mov ,(list-ref %ret-reg* 4) (mem64+ r11 ,(fx- (car-offset) (tag 'pair))))
+    (mov r11                     (mem64+ r11 ,(fx- (cdr-offset) (tag 'pair))))
+    (mov ,(list-ref %ret-reg* 5) (mem64+ r11 ,(fx- (car-offset) (tag 'pair))))
+    (mov r11                     (mem64+ r11 ,(fx- (cdr-offset) (tag 'pair))))
     (mov r10 ,(immediate -6))
     ,@(let ((loop '#(values loop))
             (done '#(values done)))
@@ -265,8 +265,8 @@
         `((%label ,loop)
           (cmp r11d ,(immediate '()))
           (je ,done)
-          (mov rax (mem64+ r11 ,(fx- (tag 'pair)))) ;car
-          (mov r11 (mem64+ r11 8 ,(fx- (tag 'pair)))) ;cdr
+          (mov rax (mem64+ r11 ,(fx- (car-offset) (tag 'pair)))) ;car
+          (mov r11 (mem64+ r11 ,(fx- (cdr-offset) (tag 'pair)))) ;cdr
           (mov (mem64+ rsp r10 ,(immediate 6) -8) rax)
           (sub r10 ,(immediate 1))
           (jmp ,loop)

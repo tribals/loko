@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -33,9 +33,9 @@
 
 (define (lib-printer:text)
   (define (mem-car base)
-    `(mem64+ ,base ,(- (tag 'pair))))
+    `(mem64+ ,base ,(- (car-offset) (tag 'pair))))
   (define (mem-cdr base)
-    `(mem64+ ,base 8 ,(- (tag 'pair))))
+    `(mem64+ ,base ,(- (cdr-offset) (tag 'pair))))
   (define (mem-vector-ref base index . x)
     `(mem64+ ,base 8 ,(- (tag 'vector)) ,index ,@x))
   (define (mem-vector-length base)
