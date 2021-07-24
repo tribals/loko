@@ -192,10 +192,8 @@
     (jne ,relocate-copy)
     (mov rax (mem+ rsi 8))              ;return new location
     (ret)
-    (%label ,relocate-copy)                 ;move the object
-    (call (mem64+ object-sizers (* rbx 8))) ;set rcx, given rax
-    (inc rcx)
-    (and rcx -2)                        ;always aligned to 16 bytes
+    (%label ,relocate-copy)             ;move the object
+    (call gc-object-size)               ;rcx is aligned size of rax
     (mov rdi ,%alloc)                   ;copy into the free memory
     (rep.movs (mem64+ rdi) (mem64+ rsi))
     (mov rcx rax)
@@ -215,7 +213,7 @@
   (assert (eqv? (bitwise-bit-field (mask 'seek-mark) 0 60) #xffff))
   (assert (eqv? (mask 'box-header) #xffff))
   `((%align 16)
-    (%label gc-loop box-sizer)
+    (%label gc-loop gc-object-size)
     ;; This routine treats the new heap as a queue. scan points to the
     ;; start of the queue. Its job is to relocate each cell in every
     ;; object which has already been relocated.
@@ -256,12 +254,35 @@
 ;; the object in rax.
 
 (define (lib-gc-object-sizer)
+  (define high-tag '#(gc sizer high-tag))
   (define boxhdr '#(gc sizer boxhdr))
   (define bignum '#(gc sizer bignum))
   (define record '#(gc sizer record))
   (define fixup '#(gc sizer fixup))
   (define k '#(gc sizer k))
-  `((%align 8)
+  ;; These are in the order of the type tags.
+  (define sizers
+    '#(box-sizer
+       pair-sizer
+       procedure-sizer
+       string-sizer
+       bytevector-sizer
+       vector-sizer))
+  `((%label gc-object-size box-sizer)
+    (cmp ebx 3)
+    (jge ,high-tag)
+    (cmp ebx 1)
+    (je ,(vector-ref sizers 1))
+    (jl ,(vector-ref sizers 0))
+    (jmp ,(vector-ref sizers 2))
+    (%align 16)
+    (%label ,high-tag)
+    (cmp ebx 4)
+    (je ,(vector-ref sizers 4))
+    (jl ,(vector-ref sizers 3))
+    (jmp ,(vector-ref sizers 5))
+
+    (%align 8)
     (%label box-sizer pair-sizer)
     ;; Boxes are either built-in types (the first field is an
     ;; immediate symbol), in which case the second field is a length
@@ -283,7 +304,8 @@
     ;; TODO: Remove all need for this case
     (mov rcx (mem+ rax 8 ,(fx- (tag 'box))))
     (shr rcx ,(shift 'fixnum))
-    (add rcx 2)                         ;type + length
+    (add rcx 3)                         ;type + length + alignemnt trick
+    (and rcx -2)                        ;aligned to 16 bytes
     (ret)
 
     (%label ,record)
@@ -294,13 +316,15 @@
     (%label ,k)
     (mov rcx (mem+ rcx 8 8 ,(fx- (tag 'box))))
     (shr rcx ,(shift 'fixnum))
-    (inc ecx)                           ;32-bit mask, and type field
+    (add ecx 2)                           ;32-bit mask, and type field, + alignment trick
+    (and rcx -2)                          ;aligned to 16 bytes
     (ret)
 
     ;; Box header
     (%label ,boxhdr)
     (shr rcx ,(shift 'box-header:length))
-    (inc rcx)                           ;+ box header
+    (add rcx 2)                           ;+ box header + alignment trick
+    (and rcx -2)                          ;aligned to 16 bytes
     (ret)
 
     (%label ,fixup)                     ;FIXME
@@ -320,40 +344,42 @@
     ;; info contains the closure size
     (mov rcx (mem+ rax 8 ,(fx- (tag 'procedure)))) ;get "info"
     (mov rcx (mem+ rcx 16 ,(fx- (tag 'box))))      ;free vars
-    (add rcx 16)                        ;label and info field
-    (shr rcx 3)
+    (shr rcx ,(shift 'fixnum))
+    (add rcx 3)                        ;label and info field + alignment trick
+    (and rcx -2)                        ;aligned to 16 bytes
     (ret)))
 
 (define (lib-gc-string-sizer)
   `((%align 8)
     (%label string-sizer bytevector-sizer)
-    ;; XXX: in search of a shorter instruction sequence...
     (mov rcx (mem+ rax ,(fx- (tag 'string))))
     (shr rcx ,(shift 'fixnum))          ;rcx = number of u32s
-    (inc rcx)
-    (and rcx -2)                        ;rcx = even number of u32s
+    (add rcx 1)                         ;even number of u32s
+    ;; (and rcx -2)                     ;rcx = even number of u32s (not needed)
     (shr rcx 1)                         ;number of u64s
-    (inc rcx)                           ;length field
+    (add rcx 2)                         ;+ length field + alignment trick
+    (and rcx -2)                        ;aligned to 16 bytes
     (ret)))
 
 (define (lib-gc-bytevector-sizer)
   `((%align 8)
     (%label bytevector-sizer vector-sizer)
-    ;; XXX: in search of a shorter instruction sequence...
     (mov rcx (mem+ rax ,(fx- (tag 'bytevector))))
     (shr rcx ,(shift 'fixnum))          ;rcx = number of u8s
     (add rcx 7)
-    (and rcx -8)                        ;rcx aligned to u64s
+    ;;(and rcx -8)                        ;rcx aligned to u64s (not needed)
     (shr rcx 3)                         ;number of u64s
-    (add rcx 2)                         ;length field + seek mark
+    (add rcx 3)                         ;length field + seek mark + alignment trick
+    (and rcx -2)                        ;aligned to 16 bytes
     (ret)))
 
 (define (lib-gc-vector-sizer)
   `((%align 8)
     (%label vector-sizer invoke-trap)
     (mov rcx (mem+ rax ,(fx- (tag 'vector))))
-    (add rcx 8)                         ;length field
     (shr rcx ,(shift 'fixnum))
+    (add rcx 2)                         ;length field + alignment trick
+    (and rcx -2)                        ;aligned to 16 bytes
     (ret)))
 
 (define (lib-gc:text)
@@ -368,12 +394,4 @@
     ,@(lib-gc-vector-sizer)))
 
 (define (lib-gc:data)
-  '((%align 8 0)
-    ;; These are in the order of the type tags.
-    (%label object-sizers)
-    (%u64 box-sizer
-          pair-sizer
-          procedure-sizer
-          string-sizer
-          bytevector-sizer
-          vector-sizer))))
+  '()))
