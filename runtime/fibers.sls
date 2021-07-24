@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -218,7 +218,7 @@
   (suspend
    (lambda (resume)
      (schedule (lambda ()
-                 (resume (lambda () #t)))))))
+                 (resume #t))))))
 
 (define (exit-current-task return-value)
   (when (not *scheduler-k*)
@@ -554,7 +554,7 @@
      (schedule-for-poll *scheduler-i/o* fd 'read
                         (lambda ()
                           (debug 'READABLE fd)
-                          (resume (lambda () (values))))))))
+                          (resume #t))))))
 
 (define (wait-for-writable fd)
   (debug 'wait-for-writable fd)
@@ -564,7 +564,7 @@
      (schedule-for-poll *scheduler-i/o* fd 'write
                         (lambda ()
                           (debug 'WRITABLE fd)
-                          (resume (lambda () (values))))))))
+                          (resume #t))))))
 
 ;;; Condition variables
 
@@ -594,7 +594,7 @@
     ;; XXX: don't do this as often
     (cvar-waiting-set! cvar (filter (match-lambda
                                      [#(_resume #('SYNCHED)) #f]
-                                     [else #t])
+                                     [_ #t])
                                     (cvar-waiting cvar)))
     (cond ((cvar-state cvar) values)
           (else #f)))
@@ -602,7 +602,7 @@
     (cvar-waiting-set! cvar (cons `#(,resume-wait ,state)
                                   (filter (match-lambda
                                            [#(_resume #('SYNCHED)) #f]
-                                           [else #t])
+                                           [_ #t])
                                           (cvar-waiting cvar))))
     (when (cvar-state cvar)
       (let ((waiting (cvar-waiting cvar)))
