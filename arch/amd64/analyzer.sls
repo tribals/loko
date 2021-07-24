@@ -208,17 +208,6 @@
     (zmm15 zmm 15)
     ))
 
-(define register-indexen
-  (map (lambda (reg)
-         (let ((type (cadr reg))
-               (idx (caddr reg)))
-           (case type
-             ((xmm ymm zmm)
-              (cons (car reg) (+ 16 idx)))
-             (else
-              (cons (car reg) idx)))))
-       register-list))
-
 ;; These are the registers in register states.
 (define register-names
   '#(rax rcx rdx rbx rsp rbp rsi rdi
@@ -249,19 +238,38 @@
           (else 1)))
   (fx=? (class-of x) (class-of y)))
 
-(define (register-index name)
-  (cond ((assq name register-indexen) => cdr)
-        ((and (pair? name) (eq? (car name) 'reg))
-         (fx+ (vector-length register-names)
-              (cadr name)))
-        (else #f)))
+(define register-index
+  (let ((ht (make-eq-hashtable)))
+    (lambda (name)
+      (when (eqv? 0 (hashtable-size ht))
+        (for-each (lambda (reg)
+                    (let ((type (cadr reg))
+                          (idx (caddr reg)))
+                      (case type
+                        ((xmm ymm zmm)
+                         (hashtable-set! ht (car reg) (+ 16 idx)))
+                        (else
+                         (hashtable-set! ht (car reg) idx)))))
+                  register-list))
+      (cond ((and (pair? name) (eq? (car name) 'reg))
+             (fx+ (vector-length register-names)
+                  (cadr name)))
+            (else
+             (hashtable-ref ht name #f))))))
 
-(define (register-type name)
-  (cond ((assq name register-list) => cadr)
-        ((and (pair? name) (eq? (car name) 'reg))
-         ;; TODO: there should be different types of pseudo registers
-         64)
-        (else #f)))
+(define register-type
+  (let ((ht (make-eq-hashtable)))
+    (lambda (name)
+      (when (eqv? 0 (hashtable-size ht))
+        (for-each (lambda (reg)
+                    (let ((type (cadr reg)))
+                      (hashtable-set! ht (car reg) type)))
+                  register-list))
+      (cond ((and (pair? name) (eq? (car name) 'reg))
+             ;; TODO: there should be different types of pseudo registers
+             64)
+            (else
+             (hashtable-ref ht name #f))))))
 
 (define (register-name idx)
   (if (fx<? idx (vector-length register-names))
@@ -505,16 +513,17 @@
     ;; Would writing to x mean that parts of the original register
     ;; are unchanged (and is, in effect, an input to the
     ;; instruction)?
-    (cond ((assq x register-list) =>
-           (lambda (reg)
-             (case (cadr reg)
+    (cond ((register-type x) =>
+           (lambda (type)
+             (case type
                ((16 8 norex8 rex8) #t)
                (else #f))))
           (else #f)))
   (define (register32? x)
     ;; Writing to this register clears the upper 32 bits.
-    (cond ((assq x register-list) =>
-           (lambda (reg) (eqv? (cadr reg) 32)))
+    (cond ((register-type x) =>
+           (lambda (type)
+             (eqv? type 32)))
           (else #f)))
 
   (case (car inst)
@@ -989,25 +998,23 @@
     (let ((xi (register-index x)))
       (and xi (eqv? xi (register-index y)))))
   (define (register8? x)
-    (cond ((assq x register-list) =>
-           (lambda (reg)
-             (case (cadr reg)
+    (cond ((register-type x) =>
+           (lambda (type)
+             (case type
                ((8 rex8) #t)
                (else #f))))
           (else #f)))
   (define (register32+? x)
-    (cond ((assq x register-list) =>
-           (lambda (reg)
-             (case (cadr reg)
+    (cond ((register-type x) =>
+           (lambda (type)
+             (case type
                ((32 64) #t)
                (else #f))))
           (else #f)))
   (define (register64? x)
-    (cond ((assq x register-list) =>
-           (lambda (reg)
-             (case (cadr reg)
-               ((64) #t)
-               (else #f))))
+    (cond ((register-type x) =>
+           (lambda (type)
+             (eqv? type 64)))
           (else #f)))
   (let ((a (line-inst al))
         (b (line-inst bl))
