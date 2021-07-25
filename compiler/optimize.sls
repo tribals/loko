@@ -2472,8 +2472,8 @@
             (else
              (let* ((fallthrough (best-successor cblk succ*))
                     (branch* (remq fallthrough succ*))
-                    (wait* (append (remp bblk-done? branch*)
-                                   (remq fallthrough wait*))))
+                    (wait* (append-blocks (remp bblk-done? branch*)
+                                          (remq fallthrough wait*))))
                (when debug
                  (print ";;  best fallthrough of " (bblk-number cblk) " is "
                         (bblk-number fallthrough) ", other branches: "
@@ -2500,6 +2500,20 @@
                  (else
                   (setup-branch! bblk* cblk fallthrough fallthrough branch*)
                   (walk-successors fallthrough wait* ret*)))))))))
+    (define (append-blocks x* wait*)
+      ;; TODO: Use a double-ended queue instead.
+      (if (null? x*)
+          wait*
+          (cond ((bblk-done? (car x*))
+                 (append-blocks (cdr x*) wait*))
+                ((block-unlikely? (car x*))
+                 ;; Process unlikely blocks last, so that they
+                 ;; hopefully go to the end of the procedure.
+                 (append-blocks (cdr x*)
+                                (append wait* (list (car x*)))))
+                (else
+                 (append-blocks (cdr x*)
+                                (cons (car x*) wait*))))))
     (define (pop-a-block wait* ret*)
       (if (pair? wait*)
           (if (bblk-done? (car wait*))
