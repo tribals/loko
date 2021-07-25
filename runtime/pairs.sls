@@ -539,29 +539,96 @@
                               (let ((nil^ (lp (cdr/f t) (cddr/f h) (cdr x) cdrs)))
                                 (%fast-map sys:car x* (list nil^)))))))))))))
 
+;; The tail-recursive variant. This is used when a user-specified
+;; procedure can be called, because it might capture the stack, and
+;; the stack might be enormous if the non-tail-recursive variant is
+;; used.
 (define-syntax define-remove
   (lambda (x)
     (syntax-case x ()
       ((_ name obj match?)
        #'(define (name obj list)
-           ;; FIXME: partially unroll so cddr/f is not needed
-           (if (null? list)
-               '()
-               (let lp ((ret '()) (x list) (t (cdr/f list)) (h (cddr/f list)))
-                 (cond ((null? x)
-                        (%fast-reverse ret))
-                       ((eq? t h)
-                        (assertion-violation 'name "Expected a proper list" list))
-                       ((match? (car x))
-                        (lp ret t (cdr/f t) (cddr/f h)))
-                       (else
-                        (lp (cons (car x) ret) t (cdr/f t) (cddr/f h)))))))))))
+           (let lp ((ret '()) (t list) (h list))
+             (cond
+               ((pair? h)
+                (let ((x (car h))
+                      (h (cdr h)))
+                  (if (not (match? x))
+                      (let ((ret (sys:cons x ret)))
+                        (cond
+                          ((pair? h)
+                           (let ((x^ (car h)))
+                             (when (eq? t h)
+                               (assertion-violation 'name "Expected a list (found a circular list)" obj list))
+                             (if (not (match? x^))
+                                 (lp (sys:cons x^ ret) (cdr t) (cdr h))
+                                 (lp ret (cdr t) (cdr h)))))
+                          ((null? h)
+                           (%fast-reverse ret))
+                          (else
+                           (assertion-violation 'name "Expected a proper list" obj list))))
+                      (cond
+                        ((pair? h)
+                         (let ((x^ (car h)))
+                           (when (eq? t h)
+                             (assertion-violation 'name "Expected a list (found a circular list)" obj list))
+                           (if (not (match? x^))
+                               (lp (sys:cons x^ ret) (cdr t) (cdr h))
+                               (lp ret (cdr t) (cdr h)))))
+                        ((null? h)
+                         (%fast-reverse ret))
+                        (else
+                         (assertion-violation 'name "Expected a proper list" obj list))))))
+               ((null? h)
+                (%fast-reverse ret))
+               (else
+                (assertion-violation 'name "Expected a proper list" obj list)))))))))
+
+(define-syntax define-remove*
+  (lambda (x)
+    (syntax-case x ()
+      ((_ name obj match?)
+       #'(define (name obj list)
+           (let lp ((t list) (h list))
+             (cond
+               ((pair? h)
+                (let ((x (car h))
+                      (h (cdr h)))
+                  (if (not (match? x))
+                      (cond
+                        ((pair? h)
+                         (let ((x^ (car h)))
+                           (when (eq? t h)
+                             (assertion-violation 'name "Expected a list (found a circular list)" obj list))
+                           (if (not (match? x^))
+                               (cons x (cons x^ (lp (cdr t) (cdr h))))
+                               (cons x (lp (cdr t) (cdr h))))))
+                        ((null? h)
+                         (cons x '()))
+                        (else
+                         (assertion-violation 'name "Expected a proper list" obj list)))
+                      (cond
+                        ((pair? h)
+                         (let ((x^ (car h)))
+                           (when (eq? t h)
+                             (assertion-violation 'name "Expected a list (found a circular list)" obj list))
+                           (if (not (match? x^))
+                               (cons x^ (lp (cdr t) (cdr h)))
+                               (lp (cdr t) (cdr h)))))
+                        ((null? h)
+                         '())
+                        (else
+                         (assertion-violation 'name "Expected a proper list" obj list))))))
+               ((null? h)
+                '())
+               (else
+                (assertion-violation 'name "Expected a proper list" obj list)))))))))
 
 (define-remove filter proc (lambda (x) (not (proc x))))
 (define-remove remp proc proc)
-(define-remove remove obj (lambda (x) (equal? obj x)))
-(define-remove remv obj (lambda (x) (eqv? obj x)))
-(define-remove remq obj (lambda (x) (eq? obj x)))
+(define-remove* remove obj (lambda (x) (equal? obj x)))
+(define-remove* remv obj (lambda (x) (eqv? obj x)))
+(define-remove* remq obj (lambda (x) (eq? obj x)))
 
 (define-syntax define-member
   (lambda (x)
