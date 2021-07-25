@@ -990,6 +990,26 @@
           (emit '(call stop-and-copy)))
         (emit `(%label ,alloc-ok)))))
 
+  ;; Inlined versions of car, cdr, c...r
+  (define (cg-cxr label name operand* ctxt env tail?)
+    (match operand*
+      [(x)
+       (let ((operations (cdr (reverse (cdr (string->list (symbol->string name)))))))
+         (let ((op (reg)))
+           (emit `(mov ,op ,(cg x 'value env #f)))
+           (let lp ((op op) (operations operations))
+             (if (null? operations)
+                 op
+                 (let ((op^ (reg)))
+                   (cg-explicit-check-pair? op^)
+                   (case (car operations)
+                     [(#\a)
+                      (emit `(mov ,op^ (mem64+ ,op ,(fx- (car-offset) (tag 'pair)))))]
+                     [else
+                      (emit `(mov ,op^ (mem64+ ,op ,(fx- (cdr-offset) (tag 'pair)))))])
+                   (lp op^ (cdr operations)))))))]
+      [_ (cg-primcall-proc label name operand* ctxt env tail?)]))
+
   ;; Create a procedure that dispatches on the its first argument.
   ;; This is mostly about about making a procedure that's small
   ;; enough that the optimizer doesn't choke on it.
@@ -1100,18 +1120,10 @@
                `(lea ,PAIR (mem+ ,%alloc ,(tag 'pair)))
                `(add ,%alloc 16))
          PAIR))
-      ((car)
-       (let ((tmp (reg)) (ret (reg)))
-         (emit `(mov ,tmp ,(cg (car operand*) 'value env #f)))
-         (cg-explicit-check-pair? tmp)
-         (emit `(mov ,ret (mem64+ ,tmp ,(fx- (car-offset) (tag 'pair)))))
-         ret))
-      ((cdr)
-       (let ((tmp (reg)) (ret (reg)))
-         (emit `(mov ,tmp ,(cg (car operand*) 'value env #f)))
-         (cg-explicit-check-pair? tmp)
-         (emit `(mov ,ret (mem64+ ,tmp ,(fx- (cdr-offset) (tag 'pair)))))
-         ret))
+      ((car caar caaar caaaar cdaaar cdaar cadaar cddaar cdar cadar caadar cdadar
+            cddar caddar cdddar cdr cadr caadr caaadr cdaadr cdadr cadadr cddadr cddr
+            caddr caaddr cdaddr cdddr cadddr cddddr)
+       (cg-cxr label name operand* ctxt env tail?))
       ((set-car!)
        (let ((preg (reg)) (vreg (reg)))
          (emit `(mov ,vreg ,(cg (cadr operand*) 'value env #f)))
@@ -1126,35 +1138,6 @@
          (cg-explicit-check-pair? preg)
          (emit `(mov (mem64+ ,preg ,(fx- (cdr-offset) (tag 'pair))) ,vreg)))
        (cg-void ctxt))
-      ((caar)
-       (assert (null? (cdr operand*)))
-       ;; TODO: include all of these.
-       (let ((t0 (reg)) (t1 (reg)) (t2 (reg)))
-         (emit `(mov ,t0 ,(cg (car operand*) 'value env #f))
-               `(mov ,t1 (mem64+ ,t0 ,(fx- (car-offset) (tag 'pair))))
-               `(mov ,t2 (mem64+ ,t1 ,(fx- (car-offset) (tag 'pair)))))
-         t2))
-      ((cadr)
-       (assert (null? (cdr operand*)))
-       (let ((t0 (reg)) (t1 (reg)) (t2 (reg)))
-         (emit `(mov ,t0 ,(cg (car operand*) 'value env #f))
-               `(mov ,t1 (mem64+ ,t0 ,(fx- (cdr-offset) (tag 'pair))))
-               `(mov ,t2 (mem64+ ,t1 ,(fx- (car-offset) (tag 'pair)))))
-         t2))
-      ((cdar)
-       (assert (null? (cdr operand*)))
-       (let ((t0 (reg)) (t1 (reg)) (t2 (reg)))
-         (emit `(mov ,t0 ,(cg (car operand*) 'value env #f))
-               `(mov ,t1 (mem64+ ,t0 ,(fx- (car-offset) (tag 'pair))))
-               `(mov ,t2 (mem64+ ,t1 ,(fx- (cdr-offset) (tag 'pair)))))
-         t2))
-      ((cddr)
-       (assert (null? (cdr operand*)))
-       (let ((t0 (reg)) (t1 (reg)) (t2 (reg)))
-         (emit `(mov ,t0 ,(cg (car operand*) 'value env #f))
-               `(mov ,t1 (mem64+ ,t0 ,(fx- (cdr-offset) (tag 'pair))))
-               `(mov ,t2 (mem64+ ,t1 ,(fx- (cdr-offset) (tag 'pair)))))
-         t2))
 
       ((fixnum-width)
        (let ((r (reg)))
