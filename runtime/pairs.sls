@@ -336,15 +336,26 @@
 
 (define for-all
   (case-lambda
-    ((p l)
-     (or (null? l)
-         (let lp ((t (cdr/f l)) (h (cddr/f l)) (x l))
-           (cond ((eq? t h)
-                  (assertion-violation 'for-all "Expected a proper list" p l))
-                 ((null? (cdr x)) (p (car x)))
-                 (else
-                  (and (p (car x))
-                       (lp (cdr/f t) (cddr/f h) (cdr x))))))))
+    ((p list)
+     (let lp ((t list) (h list))
+       (cond
+         ((pair? h)
+          (let ((x (car h))
+                (h (cdr h)))
+            (cond ((null? h) (p x))
+                  ((not (p x)) #f)
+                  ((pair? h)
+                   (cond ((null? (cdr h)) (p (car h)))
+                         ((not (p (car h))) #f)
+                         (else
+                          (if (eq? t h)
+                              (assertion-violation 'for-all "Expected a list (found a circular list)" p list)
+                              (lp (cdr t) (cdr h))))))
+                  (else
+                   (assertion-violation 'for-all "Expected a list (found an improper list)" p list)))))
+         ((null? h) #t)
+         (else
+          (assertion-violation 'for-all "Expected a list (found an improper list)" p list)))))
     ((p l1 . ls)
      (define (go-wrong)
        (assertion-violation 'for-all
@@ -369,15 +380,26 @@
 
 (define exists
   (case-lambda
-    ((p l)
-     (and (not (null? l))
-          (let lp ((t (cdr/f l)) (h (cddr/f l)) (x l))
-            (cond ((eq? t h)
-                   (assertion-violation 'exists "Expected a proper list" l))
-                  ((null? (cdr x)) (p (car x)))
+    ((p list)
+     (let lp ((t list) (h list))
+       (cond
+         ((pair? h)
+          (let ((x (car h))
+                (h (cdr h)))
+            (cond ((null? h) (p x))
+                  ((p x))
+                  ((pair? h)
+                   (cond ((null? (cdr h)) (p (car h)))
+                         ((p (car h)))
+                         (else
+                          (if (eq? t h)
+                              (assertion-violation 'exists "Expected a list (found a circular list)" p list)
+                              (lp (cdr t) (cdr h))))))
                   (else
-                   (or (p (car x))
-                       (lp (cdr/f t) (cddr/f h) (cdr x))))))))
+                   (assertion-violation 'exists "Expected a list (found an improper list)" p list)))))
+         ((null? h) #f)
+         (else
+          (assertion-violation 'exists "Expected a list (found an improper list)" p list)))))
     ((p lst . lst*)
      (cond ((null? lst)
             (unless (%fast-for-all null? lst*)
