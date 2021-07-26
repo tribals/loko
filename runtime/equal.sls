@@ -33,30 +33,28 @@
     (rnrs mutable-pairs)
     (only (loko runtime utils) bytevector-hash)
     (only (loko runtime arithmetic) int? ratnum? compnum? pcompnum? rcompnum?)
-    (only (loko system $primitives) $immsym? $object->fixnum $void?))
+    (only (loko system $primitives) $immsym? $object->fixnum $void?
+          $box? $box-type))
 
 (define (eq? x y) (sys:eq? x y))
 
-(define (flsign n)
-  ;; XXX: eq? only works because flonums are unboxed
-  (if (or (flnegative? n) (eq? n -0.0))
-      -1 1))
-
 (define (eqv? x y)
-  (cond ((eq? x y))
-        ;; These are already covered by eq?.
-        ((fixnum? x) #f)
-        ((char? x) #f)
-        ;; Flonums are unboxed, but slightly more interesting than a
-        ;; bit pattern comparison can capture.
-        ((flonum? x)
-         (and (flonum? y)
-              (eq? (flsign x) (flsign y))
-              (fl=? x y)))
-        ;; Tagged records, comparisons are a bit slower.
-        ((int? x) (and (int? y) (= x y)))
-        ((ratnum? x) (and (ratnum? y) (= x y)))
-        ((compnum? x) (and (compnum? y) (eq? (exact? x) (exact? y)) (= x y)))
+  (cond ((sys:eq? x y))
+        (($box? x)
+         (cond
+           ((not ($box? y)) #f)
+           #;
+           ((flonum? x)
+            (and (flonum? y)
+                 (eq? (flsign x) (flsign y))
+                 (fl=? x y)))
+           ((int? x) (and (int? y) (= x y)))
+           ((ratnum? x) (and (ratnum? y) (= x y)))
+           ((compnum? x)
+            (and (compnum? y)
+                 (if (exact? x) (exact? y) (not (exact? y)))
+                 (= x y)))
+           (else #f)))
         (else #f)))
 
 (define (make-xorshift32 seed)
@@ -78,8 +76,11 @@
 ;; vector-set! in the whole program.
 
 (define (equal? x y)
-  (define xorshift32 (make-xorshift32 2463534242))
-  (define (random x) (fxmod (xorshift32) x))
+  (define xorshift32 #f)
+  (define (random x)
+    (unless (procedure? xorshift32)
+      (set! xorshift32 (make-xorshift32 2463534242)))
+    (fxmod (xorshift32) x))
   (define box? pair?)
   (define box list)
   (define unbox car)
@@ -159,7 +160,7 @@
                                    (and k (f (fx+ i 1) k)))))))))]
           [(string? x) (and (string? y) (string=? x y) k)]
           [(bytevector? x) (and (bytevector? y) (bytevector=? x y) k)]
-          [else (and (eqv? x y) k)]))
+          [else (and (sys:eqv? x y) k)]))
       (define (fast? x y k)
         (let ([k (fx- k 1)])
           (cond
@@ -180,7 +181,7 @@
                                  (and k (f (fx+ i 1) k))))))))]
             [(string? x) (and (string? y) (string=? x y) k)]
             [(bytevector? x) (and (bytevector? y) (bytevector=? x y) k)]
-            [else (and (eqv? x y) k)])))
+            [else (and (sys:eqv? x y) k)])))
       (and (e? x y k) #t)))
 
   (define (pre? x y k)
@@ -207,7 +208,7 @@
        (and (string? y) (string=? x y) k)]
       [(bytevector? x)
        (and (bytevector? y) (bytevector=? x y) k)]
-      [else (and (eqv? x y) k)]))
+      [else (and (sys:eqv? x y) k)]))
 
   (define (r5rs-equal? x y)
     (cond ((eq? x y))
@@ -228,7 +229,7 @@
            (and (string? y) (string=? x y)))
           ((bytevector? x)
            (and (bytevector? y) (bytevector=? x y)))
-          (else (eqv? x y))))
+          (else (sys:eqv? x y))))
 
   (define k0 400)
   (define kb -40)
@@ -260,7 +261,7 @@
          (do ((b (fxand ($object->fixnum x) (greatest-fixnum))
                  (fxarithmetic-shift-right b 8))
               (d offset_basis (FNV-combine d (fxand b #xff))))
-             ((eqv? b 0) d)))))
+             ((sys:eqv? b 0) d)))))
 
 (define (eqv-hash x)
   (cond ((fixnum? x)
