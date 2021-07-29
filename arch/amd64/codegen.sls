@@ -1156,7 +1156,7 @@
                     ((fxnegative?) 'rflags.s)
                     ((fxodd?) 'rflags.nz)
                     ((fxeven?) 'rflags.z)
-                    (else 'rflags.nle)))))
+                    ((fxpositive?) 'rflags.nle)))))
       ((fx+)
        (unless (and (pair? operand*)
                     (pair? (cdr operand*))
@@ -2295,6 +2295,43 @@
               (emit `(mov ,ret ,(cg-primcall-proc* label name (list op0) ctxt env tail?)))
               (emit `(%label ,proceed))
               ret))]
+         [_ (cg-primcall-proc label name operand* ctxt env tail?)]))
+
+      ((zero? negative? positive? odd? even?)
+       (match operand*
+         [(a)
+          (if (inferred-as? a 'flonum)
+              (cg-primcall-proc label name operand* ctxt env tail?)
+              (let ((fallback (mklabel 'fallback))
+                    (proceed (mklabel 'proceed)))
+                (let* ((op0 (reg)) (ret (reg)))
+                  (emit `(mov ,op0 ,(cg a 'value env #f)))
+                  (cg-check-fixnum* op0 a fallback)
+                  (emit `(test ,op0 ,(case name
+                                       ((odd? even?) (immediate 1))
+                                       (else op0))))
+                  (let ((rfix (cg-test ctxt (case name
+                                              ((zero?) 'rflags.z)
+                                              ((negative?) 'rflags.s)
+                                              ((odd?) 'rflags.nz)
+                                              ((even?) 'rflags.z)
+                                              ((positive?) 'rflags.nle)))))
+                    (unless (eq? rfix '*branched*)
+                      (emit `(mov ,ret ,rfix)))
+                    (emit `(jmp ,proceed))
+                    (emit `(%label ,fallback))
+                    (emit `(%comment unlikely))
+                    (let ((rgen (cg-primcall-proc* label name (list op0) ctxt env tail?)))
+                      (match ctxt
+                        [('test . _)
+                         (emit `(cmp ,rgen ,(immediate #f)))
+                         (cg-test ctxt 'rflags.nz)
+                         (emit `(%label ,proceed))
+                         '*branched*]
+                        [_
+                         (emit `(mov ,ret ,rgen))
+                         (emit `(%label ,proceed))
+                         ret]))))))]
          [_ (cg-primcall-proc label name operand* ctxt env tail?)]))
 
       ((= < > <= >=)
