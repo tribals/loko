@@ -266,13 +266,22 @@
   (let f ((operand* operand*))
     (case (primref-name e)
       ((memv member memq)
-       ;; TODO: same with assoc/assv
        (match operand*
          ((val (? const? lst))
           (and (eq-able? (const-value lst))
                (match (const-value lst)
                  (() (C '#f))
-                 ((x) (F 'eq? val (C x)))
+                 ((x) (make-test* (F 'eq? val (C x)) lst (C '#f) ctxt env ec sc))
+                 ((x y)
+                  (if (ref? val)
+                      (make-test* (F 'eq? val (C x))
+                                  lst
+                                  (make-test* (F 'eq? val (C y))
+                                              (C (list y))
+                                              (C '#f)
+                                              ctxt env ec sc)
+                                  ctxt env ec sc)
+                      (apply F 'memq operand*)))
                  (_ (apply F 'memq operand*)))))
          (_ #f)))
       ((eqv? equal?)
@@ -1054,6 +1063,14 @@
          (if (const-value (test-then expr))
              (make-test* (test-expr expr) then else ctxt env ec sc)
              (make-test* (test-expr expr) else then ctxt env ec sc)))
+        ((and (test? expr)
+              (const? then)
+              (const? else))
+         ;; (if (if e e0 e1) ct cf) ==> (if e (if e0 ct cf) (if e1 ct cf))
+         (make-test* (test-expr expr)
+                     (make-test* (test-then expr) then else ctxt env ec sc)
+                     (make-test* (test-else expr) then else ctxt env ec sc)
+                     ctxt env ec sc))
         ((seq? expr)
          ;; (if (begin ... p) a b) ==> (begin ... (if p a b))
          (make-sequence (seq-e0 expr)
@@ -1069,6 +1086,8 @@
               (eqv? (const-value else) #f))
          ;; (if x x #f) => x
          expr)
+        ((const? expr)
+         (make-sequence expr (if (const-value expr) then else)))
         (else
          (make-test expr then else))))
 
