@@ -1111,6 +1111,10 @@
     ;; Procedures that cp0 can emit calls to
     (bitwise-lsr)
     (symbol-ref)
+    (raise-accessor-error)
+    (raise-mutator-error)
+    (make-record-type-descriptor/nongenerative)
+    (make-record-type-descriptor/generative)
 
     ;; The (loko system r7rs) library.
     ;; Users should use these via (scheme base) or (scheme write).
@@ -1273,6 +1277,9 @@
     ($box-header-type-eq?     $p)
     ($box-header-refs?        $p)
     ($box-header-value        $p)
+    ($record                  $p)
+    ($record?                 $p)
+    ($record/fast?            $p)
     ($procedure-info          $p)
     ($procedure-info-set!     $p)
     ($procedure-length        $p)

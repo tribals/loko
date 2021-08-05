@@ -1569,16 +1569,7 @@
      (display #\> p))
     (($box? v)
      (let ((t ($box-type v)))
-       (cond ((symbol? t)
-              ;; FIXME: This case should be phased out
-              (display "#<" p)
-              (display ($box-type v) p)
-              (when (eq? ($box-type v) 'rtd)
-                (display " " p)
-                (write ($box-ref v 2) p))
-              (display ">" p))
-             (($box-header-type-eq? t 'symbol)
-              ;; Symbol
+       (cond (($box-header-type-eq? t 'symbol)
               (cond ((and write? (gensym? v))
                      ;; Gensym write syntax
                      (let ((symbol-name (gensym-prefix v))
@@ -1593,11 +1584,15 @@
                        (if write?
                            (write-symbol name p)
                            (display name p))))))
-             ((record-type-descriptor? t)
+             ((record-type-descriptor? t) ;v is a record
               (let ((writer (record-writer t)))
                 (writer v p write)))
+             (($box-header-type-eq? t 'rtd) ;v is an rtd
+              (display "#<rtd " p)
+              (write ($box-ref v 0) p)
+              (display ">" p))
              (else
-              (display "#<box " p)
+              (display "#<" p)
               (display t p)
               (display ">" p)))))
     (else

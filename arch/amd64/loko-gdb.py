@@ -1,5 +1,5 @@
 # -*- mode: python; coding: utf-8 -*-
-# Copyright © 2019, 2020 Göran Weinholt
+# Copyright © 2019, 2020, 2021 Göran Weinholt
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # This program is free software: you can redistribute it and/or modify
@@ -46,6 +46,7 @@ btag_bignum = 0x01000000
 btag_ratnum = 0x02000000
 btag_symbol = 0x03000000
 btag_port = 0x04000000
+btag_rtd = 0x05000000
 
 mask_char  = 0xff
 mask_flonum = 0xff
@@ -197,12 +198,12 @@ class LokoBignumPrinter(LokoBoxPrinter):
 class LokoRecordPrinter(LokoBoxPrinter):
     def __init__(self, val, boxheader):
         super(LokoRecordPrinter, self).__init__(val, boxheader)
-        self.flags_and_len = deref(self.boxheader, 2)
-        self.name = deref(self.boxheader, 3)
-        self.parent = deref(self.boxheader, 4)
-        self.uid = deref(self.boxheader, 5)
-        self.names = deref(self.boxheader, 6)
-        self.mutable = deref(self.boxheader, 7)
+        self.name = deref(self.boxheader, 1)
+        self.record_size = deref(self.boxheader, 2)
+        self.parent = deref(self.boxheader, 3)
+        self.uid = deref(self.boxheader, 4)
+        self.names = deref(self.boxheader, 5)
+        self.mutable = deref(self.boxheader, 6)
 
     def to_string(self):
         return '#[%s]' % (self.name or self.uid)
@@ -216,8 +217,8 @@ class LokoRecordPrinter(LokoBoxPrinter):
             nonlocal i
             if rtd == value_false:
                 return
-            parent = deref(rtd, 4)
-            names = LokoVectorPrinter(deref(rtd, 6)).children()
+            parent = deref(rtd, 3)
+            names = LokoVectorPrinter(deref(rtd, 5)).children()
             yield from recurse(parent)
             for _, name in names:
                 yield "nam%d" % i, str(name)
@@ -228,19 +229,21 @@ class LokoRecordPrinter(LokoBoxPrinter):
 
 
 class LokoRtdPrinter(object):
-    def __init__(self, val):
-        flags_and_len = deref(val, 2) >> shift_fixnum
-        self.flags = flags_and_len >> 32
-        self.len = flags_and_len & 0xffffffff
-        self.name = deref(val, 3)
-        self.parent = deref(val, 4)
-        self.uid = deref(val, 5)
-        self.names = deref(val, 6)
-        self.mutable = deref(val, 7)
+    def __init__(self, val, boxheader):
+        flags = (boxheader >> shift_boxhdr_value) & mask_boxhdr_value
+        self.flags = (('O' if flags&1 else 'o') +
+                      ('S' if flags&2 else 's') +
+                      ('G' if flags&4 else 'g'))
+        self.name = deref(val, 1)
+        self.record_size = deref(val, 2) >> shift_fixnum
+        self.parent = deref(val, 3)
+        self.uid = deref(val, 4)
+        self.names = deref(val, 5)
+        self.mutable = deref(val, 6)
 
     def to_string(self):
-        return '#<rtd name=%s flags=0x%x len=%d parent=%s names=%s mutable=%d>' % (
-            self.name, self.flags, self.len, self.parent,
+        return '#<rtd name=%s flags=%s size=%d parent=%s names=%s mutable=%x>' % (
+            self.name, self.flags, self.record_size, self.parent,
             self.names, self.mutable)
 
 
@@ -329,15 +332,9 @@ def loko_lookup_function(val):
 
         if tag3 == tag_box:
             boxheader = deref(val, 0)
-            if int(boxheader) & 0b1111 == tag_immsym:
-                # FIXME: Obsolete
-                oldtype = LokoImmsymPrinter(boxheader).to_string()
-                if oldtype == 'rtd':
-                    return LokoRtdPrinter(val)
             if int(boxheader) & 0b111 == tag_box:
                 boxheader2 = deref(boxheader, 0)
-                oldtype2 = LokoImmsymPrinter(boxheader2).to_string()
-                if oldtype2 == 'rtd':
+                if int(boxheader2) & mask_boxhdr_type == btag_rtd:
                     return LokoRecordPrinter(val, boxheader)
             if int(boxheader) & mask_box_header == tag_box_header:
                 if int(boxheader) & mask_boxhdr_type == btag_symbol:
@@ -349,6 +346,8 @@ def loko_lookup_function(val):
                     return LokoPortPrinter(val, boxheader)
                 elif int(boxheader) & mask_boxhdr_type == btag_bignum:
                     return LokoBignumPrinter(val, boxheader)
+                elif int(boxheader) & mask_boxhdr_type == btag_rtd:
+                    return LokoRtdPrinter(val, boxheader)
 
             return LokoBoxPrinter(val, boxheader)
 

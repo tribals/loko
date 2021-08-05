@@ -55,7 +55,13 @@
     mv-values? make-mv-values mv-values-expr* mv-values-source
     tagbody? make-tagbody tagbody-label tagbody-body tagbody-source
     goto? make-goto goto-label goto-source
-    infer? make-infer infer-expr infer-facts)
+    infer? make-infer infer-expr infer-facts
+
+    artd? make-artd
+    artd-name artd-parent artd-uid artd-sealed?
+    artd-opaque? artd-fields
+    arcd? make-arcd
+    arcd-rtd arcd-parent-rcd arcd-protocol)
   (import
     (psyntax compat)          ;for define-record, gensym and annotations
     (loko match)
@@ -115,6 +121,10 @@
 
 ;; Introduced by pass-infer:
 (define-record infer (expr facts))
+
+;; Introduced by pass-cp0 (abstract rtd & rcd)
+(define-record artd (name parent uid sealed? opaque? fields))
+(define-record arcd (rtd parent-rcd protocol))
 
 (define (formals-to-list x)
   (cond ((null? x) x)
@@ -409,6 +419,5 @@
            `(let*-values ([,(map strip-gensyms (map variable-name (mv-let-lhs* x)))
                            ,(pass (mv-let-expr x))])
               ,@(unbegin (pass (mv-let-body x)))))
-          (else
-           (error who "Unknown type" x))))
+          (else `(bad-type ,x))))
   (pass x)))

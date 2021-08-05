@@ -839,17 +839,24 @@
         (when source
           (emit `(%comment source ,source))))))
 
+  (define (unlikely-procedure? x)
+    (memq x '(error
+              assertion-violation
+              assertion-error
+              undefined-variable
+              raise
+              raise-continuable
+              raise-accessor-error
+              raise-mutator-error)))
+
   (define (cg-primcall-proc label name operand* ctxt env tail?)
     ;; TODO: do this in a separate pass! also see the primref
     ;; code! this fallthrough case is what should happen if the
     ;; primitive can't be open-coded, too (e.g. bad arity).
     (cond ((primlocs name) =>
            (lambda (location)
-             (case name
-               ((error assertion-violation assertion-error
-                       undefined-variable
-                       raise raise-continuable)
-                (emit '(%comment unlikely))))
+             (when (unlikely-procedure? name)
+               (emit '(%comment unlikely)))
              (cg-funcall label
                          (make-funcall (make-primref '$global-ref)
                                        (list (make-const location #f))
@@ -861,11 +868,8 @@
   (define (cg-primcall-proc* label name loc* ctxt env tail?)
     (cond ((primlocs name) =>
            (lambda (location)
-             (case name
-               ((error assertion-violation assertion-error
-                       undefined-variable
-                       raise raise-continuable)
-                (emit '(%comment unlikely))))
+             (when (unlikely-procedure? name)
+               (emit '(%comment unlikely)))
              (cg-funcall* label
                           (make-funcall (make-primref '$global-ref)
                                         (list (make-const location #f))
@@ -1759,10 +1763,10 @@
          [(rtd . field-op*)
           (let* ((rtd-reg (reg))
                  (field* (map (lambda (op)
-                                    (let ((r (reg)))
-                                      (emit `(mov ,r ,(cg op 'value env #f)))
-                                      r))
-                                  field-op*)))
+                                (let ((r (reg)))
+                                  (emit `(mov ,r ,(cg op 'value env #f)))
+                                  r))
+                              field-op*)))
             (emit `(mov ,rtd-reg ,(cg rtd 'value env #f)))
             (let ((req (fxand -16 (fx+ 15 (fx* 8 (fx+ 1 (length field*)))))))
               (cg-allocation req)
@@ -2464,8 +2468,8 @@
       ((get-u8 lookahead-u8 get-char lookahead-char)
        (match operand*
          [(port)
-          (let* ((fallback (vector 'fallback 'port))
-                 (proceed (vector 'proceed 'port))
+          (let* ((fallback (mklabel 'fallback))
+                 (proceed (mklabel 'proceed))
                  (preg (reg))
                  (buf (reg))
                  (rpos (reg))

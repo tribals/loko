@@ -35,7 +35,10 @@
     (rnrs (6))
     (only (loko runtime utils) map-in-order string-hash*)
     (only (loko compiler recordize) const?
-          const-value const-ref set-const-ref!)
+          const-value const-ref set-const-ref!
+
+          artd? artd-name artd-parent artd-uid artd-sealed? artd-opaque? artd-fields
+          arcd? arcd-rtd arcd-parent-rcd arcd-protocol)
     (only (loko compiler compat) gensym? gensym->unique-string gensym-prefix))
 
 (define-syntax define-const
@@ -47,6 +50,9 @@
 (define-const (car-offset) 0)
 
 (define-const (cdr-offset) 8)
+
+(define rtd:parents-start 7)            ;base offset of any parent rtds
+(define rtd:min-parents 4)              ;always store at least four parents
 
 (define-const (amd64-fixnum-width)
   (- 64 (shift 'fixnum)))
@@ -157,6 +163,7 @@
     ((ratnum) #x02)
     ((symbol) #x03)
     ((port) #x04)
+    ((rtd) #x05)
     (else
      (error 'btag "Unknown type for box header type on amd64" type))))
 
@@ -196,6 +203,11 @@
                                                  value-test)
                                           (shift 'box-header:value))
                  (tag 'box-header))))
+
+(define-record-type rcd
+  (sealed #t)
+  (nongenerative loko-rcd-3ca6464b-5f42-47e1-87e6-19a970f345aa)
+  (fields rtd parent-rcd protocol))
 
 ;;; Object serialization.
 
@@ -281,32 +293,6 @@
       (emit `(%label ,(cadr ref)))
       (for-each wrap xs)
       ref))
-
-  (define (encode-rtd rtd)
-    (with-interning-table (rtds rtd)
-      (generate (tag 'box) rtd (encode 'rtd)
-                (immediate 7)
-                (immediate (fxior (if (record-type-sealed? rtd)
-                                      (fxarithmetic-shift-left #b10 32) 0)
-                                  (if (record-type-opaque? rtd)
-                                      (fxarithmetic-shift-left #b01 32) 0)
-                                  (let lp ((t rtd))
-                                    (if (not t)
-                                        0
-                                        (+ (lp (record-type-parent t))
-                                           (vector-length (record-type-field-names t)))))))
-                (encode (record-type-name rtd))
-                (encode (record-type-parent rtd))
-                (encode (record-type-uid rtd))
-                (encode (record-type-field-names rtd))
-                (encode (do ((fields (record-type-field-names rtd))
-                             (i 0 (fx+ i 1))
-                             (mask 0 (if (record-field-mutable? rtd i)
-                                         (bitwise-ior mask (bitwise-arithmetic-shift-left 1 i))
-                                         mask)))
-                            ((fx=? i (vector-length fields))
-                             mask)))
-                (immediate 'immutable))))
 
   (define (encode v)
     (cond
@@ -409,23 +395,76 @@
       ;; This fallthrough can serialize any non-opaque record.
       ;; Everything that needs special handling goes above this point.
 
-      ((and (record? v) (not (record-type-opaque? (record-rtd v))))
-       ;; FIXME: need to check that the hashtable's keys are immovable
+      ((record-type-descriptor? v)
+       (let ((rtd v))
+         (define (rtd-parents parent-rtd)
+           (let lp ((rtd parent-rtd) (ret '()))
+             (if (not rtd)
+                 ret
+                 (lp (record-type-parent rtd) (cons rtd ret)))))
+         (with-interning-table (rtds rtd)
+           ;; XXX: Two different sizes are encoded: the size of the
+           ;; rtd itself and the size of the records.
+           (let* ((parents (rtd-parents (record-type-parent rtd)))
+                  (flags (fxior (if (record-type-opaque? rtd)     #b001 0)
+                                (if (record-type-sealed? rtd)     #b010 0)
+                                (if (record-type-generative? rtd) #b100 0)))
+                  (padded-len (fx+ rtd:parents-start
+                                   (fxmax rtd:min-parents (length parents))))
+                  (record-size (let lp ((t rtd))
+                                 (if (not t)
+                                     0
+                                     (fx+ (lp (record-type-parent t))
+                                          (vector-length (record-type-field-names t))))))
+                  (mutable (do ((fields (record-type-field-names rtd))
+                                (i 0 (fx+ i 1))
+                                (mask 0 (if (record-field-mutable? rtd i)
+                                            (bitwise-ior mask (bitwise-arithmetic-shift-left 1 i))
+                                            mask)))
+                               ((fx=? i (vector-length fields))
+                                mask))))
+             (apply generate (tag 'box) rtd
+                    (box-header 'rtd #t flags padded-len)
+                    (encode (record-type-name rtd))
+                    (immediate record-size)
+                    (encode (record-type-parent rtd))
+                    (encode (record-type-uid rtd))
+                    (encode (record-type-field-names rtd))
+                    (encode mutable)
+                    (immediate 'immutable)
+                    (append (map encode parents)
+                            (vector->list
+                             (make-vector (fxmax 0 (fx- rtd:min-parents (length parents)))
+                                          (immediate 0)))))))))
+
+      #;
+      ((arcd? v)
+       (with-interning-table (objs v)
+         (generate (tag 'box) v
+                   (encode (record-type-descriptor rcd))
+                   (encode (arcd-rtd v))
+                   (encode (arcd-parent-rcd v))
+                   (encode (arcd-protocol v)))))
+
+      ((record? v)
        (with-interning-table (objs v)
          (let* ((v (cond ((hashtable? v)
                           (vector-for-each
                            (lambda (k)
+                             ;; XXX: hashtable's keys must be
+                             ;; unaffected by giving them a new
+                             ;; address in the image.
                              (unless (or (symbol? k) (fixnum? k))
                                (assertion-violation 'encode-object
                                                     "Refusing to encode this hashtable"
                                                     v)))
                            (hashtable-keys v))
                           (hashtable-copy v))
-                         (else
-                          v)))
+                         (else v)))
+                ;; XXX: gives an &assertion if it's an opaque record
                 (rtd (record-rtd v)))
            (apply generate (tag 'box) v
-                  (encode-rtd rtd)
+                  (encode rtd)
                   (let lp ((t rtd))
                     (if (not t)
                         '()

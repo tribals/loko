@@ -135,14 +135,8 @@
           ((infer? x) (side-effect-free? (infer-expr x)))
           ((closure? x) #t)
           ((const? x) #t)
-          ((and (funcall? x) (primref? (funcall-operator x)))
-           (and (memq (primref-name (funcall-operator x))
-                      '(record-mutator
-                        record-accessor
-                        record-predicate
-                        record-constructor
-                        make-record-constructor-descriptor))
-                (for-all side-effect-free? (funcall-operand* x))))
+          ((seq? x) (and (side-effect-free? (seq-e0 x))
+                         (side-effect-free? (seq-e1 x))))
           (else #f)))
 
   (define labels '())

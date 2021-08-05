@@ -259,7 +259,7 @@
   (define bignum '#(gc sizer bignum))
   (define record '#(gc sizer record))
   (define fixup '#(gc sizer fixup))
-  (define k '#(gc sizer k))
+  (define fixup-done '#(gc sizer fixup-done))
   ;; These are in the order of the type tags.
   (define sizers
     '#(box-sizer
@@ -301,20 +301,23 @@
     (cmp ecx ,(tag 'box))
     (je ,record)                       ;records have the length in rtd
 
-    ;; TODO: Remove all need for this case
+    ;; TODO: Remove all need for this case. $box-type returns
+    ;; something other then a box.
     (mov rcx (mem+ rax 8 ,(fx- (tag 'box))))
     (shr rcx ,(shift 'fixnum))
-    (add rcx 3)                         ;type + length + alignemnt trick
+    (add rcx 3)                         ;type + length + alignment trick
     (and rcx -2)                        ;aligned to 16 bytes
     (ret)
 
     (%label ,record)
     (mov rcx (mem+ rax ,(fx- (tag 'box)))) ;get rtd
-    (cmp ecx ,(tag 'moved-mark))
-    (je ,fixup)
-
-    (%label ,k)
-    (mov rcx (mem+ rcx 8 8 ,(fx- (tag 'box))))
+    ;; XXX: the code for moved-mark is not needed as long as the
+    ;; record size is not one of the first two words.
+    ;; (and rcx ,(fxnot #b111)) ;unmask the box tag
+    ;; (cmp (mem64+ rcx) ,(tag 'moved-mark)) ;rtd relocated?
+    ;; (je ,fixup)
+    ;; (%label ,fixup-done)
+    (mov rcx (mem+ rcx 8 8 ,(fx- (tag 'box))))   ;rtd:record-size
     (shr rcx ,(shift 'fixnum))
     (add ecx 2)                           ;32-bit mask, and type field, + alignment trick
     (and rcx -2)                          ;aligned to 16 bytes
@@ -327,10 +330,11 @@
     (and rcx -2)                          ;aligned to 16 bytes
     (ret)
 
-    (%label ,fixup)                     ;FIXME
-    (mov rdi ,(immediate 'todo))
-    (call (mem64+ *panic))
-    (jmp ,fixup)))
+    ;; (%label ,fixup)
+    ;; (mov rcx (mem64+ rcx 8))            ;get the forwarding pointer for the rtd
+    ;; (dec rcx)
+    ;; (jmp ,fixup-done)
+    ))
 
 (define (lib-gc-pair-sizer)
   '((%align 8)

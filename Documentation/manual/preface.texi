@@ -1,6 +1,6 @@
 @c -*-texinfo-*-
 @c Loko Scheme Developer's Manual.
-@c Copyright © 2019, 2020 Göran Weinholt
+@c Copyright © 2019, 2020, 2021 Göran Weinholt
 @c See loko.texi for the license.
 
 @node Preface
@@ -83,6 +83,10 @@ Adams and R.@: Kent Dybvig.
 
 Some intricate parts of the records implementation are from the
 reference implementation of SRFI-76 by Michael Sperber.
+
+The optimization of procedural records is based on the paper @emph{A
+Sufficiently Smart Compiler for Procedural Records} by Andy Keep and
+R.@: Kent Dybvig. It's not as good, but it's something.
 
 The list sorting code is from SLIB, was written Richard A.@: O'Keefe and
 is based on Prolog code by David H.@: D.@: Warren.

@@ -37,6 +37,7 @@
     $box-type-set!
     $box-header-type-eq?
     $box-header-value
+    $box-header-length
 
     $procedure-ref
     $procedure-length)
@@ -82,6 +83,7 @@
     ((ratnum) (sys:$make-box-header 'ratnum refs? value length))
     ((symbol) (sys:$make-box-header 'symbol refs? value length))
     ((port) (sys:$make-box-header 'port refs? value length))
+    ((rtd) (sys:$make-box-header 'rtd refs? value length))
     (else
      (error '$make-box-header "Not implemented" type refs? value length))))
 
@@ -93,23 +95,22 @@
 
 (define ($box-type-set! x t) (sys:$box-type-set! x t))
 
-(define ($box-header-value x) (sys:$box-header-value x))
+(define ($box-header-value x) (assert (sys:$box-header? x)) (sys:$box-header-value x))
+
+(define ($box-header-length x) (assert (sys:$box-header? x)) (sys:$box-header-length x))
 
 (define $box-header-type-eq?
   (case-lambda
     ((obj type)
      (case type
        ((port) (sys:$box-header-type-eq? obj 'port))
+       ((rtd) (sys:$box-header-type-eq? obj 'rtd))
        (else
         (error '$box-header-type-eq? "Not implemented" obj type))))
     ((obj type mask test)
-     (case type
-       ((port)
-        (and (sys:$box-header-type-eq? obj 'port)
-             (let ((t ($box-header-value obj)))
-               (fx=? test (fxand t mask)))))
-       (else
-        (error '$box-header-type-eq? "Not implemented" obj type mask test))))))
+     (and ($box-header-type-eq? obj type)
+          (let ((t ($box-header-value obj)))
+            (fx=? test (fxand t mask)))))))
 
 (define ($procedure-ref proc idx)
   (sys:$procedure-ref proc idx))

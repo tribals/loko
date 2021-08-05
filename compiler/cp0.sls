@@ -243,15 +243,56 @@
 
 ;;; Procedures for processing calls and operands
 
+(define (record-type-immutable? rtd)
+  (let ((names (record-type-field-names rtd)))
+    (let lp ((i 0))
+      (cond ((eqv? i (vector-length names))
+             (cond ((record-type-parent rtd)
+                    => record-type-immutable?)
+                   (else #t)))
+            ((record-field-mutable? rtd i)
+             #f)
+            (else (lp (fx+ i 1)))))))
+
+(define (record-type-parent-fields-length rtd)
+  (let lp ((rtd (record-type-parent rtd)) (len 0))
+    (if (not rtd)
+        len
+        (lp (record-type-parent rtd)
+            (fx+ len (vector-length (record-type-field-names rtd)))))))
+
+(define (reasonable-make-rtd-operands? operand*)
+  (match operand*
+    [(name parent uid (? const? sealed?) (? const? opaque?) (? const? fields))
+     (and
+       (const? name) (symbol? (const-value name))
+       (const? uid)
+       (boolean? (const-value sealed?))
+       (boolean? (const-value opaque?))
+       (vector? (const-value fields))
+       (for-all (match-lambda
+                 [((or 'mutable 'immutable) (? symbol? _)) #t]
+                 [_ #f])
+                (vector->list (const-value fields))))]
+    [_ #f]))
+
+(define-record-type rcd
+  (sealed #t)
+  (nongenerative loko-rcd-3ca6464b-5f42-47e1-87e6-19a970f345aa)
+  (fields rtd parent-rcd protocol))
+
 ;; Folding handles the case when all arguments to a procedure are
 ;; constant. This handles the cases when only some of them are.
 ;; XXX: some of this is probably only better on amd64.
 (define (maybe-handle-primitive e operand* source ctxt env ec sc)
   (define (not-const? x) (not (const? x)))
   (define (F f . x*)
-    (assert (symbol? f))
-    (make-funcall (make-primref f) x* #f source))
+    (if (symbol? f)
+        (make-funcall (make-primref f) x* #f source)
+        (make-funcall f x* #f source)))
   (define (C x) (make-const x #f))
+  (define (IF test then else)
+    (make-test* test then else ctxt env ec sc))
   (define (eq-able? x*)
     ;; True if two objects with the same type as any of the objects
     ;; in x can be compared with eq? rather than eqv?.
@@ -472,11 +513,354 @@
                       [(a b) (F name a b)]
                       [(a b c) (F name (F name a b) c)]
                       [(a b . x*) (F name (F name a b) (lp x*))]))])))))
-      ;; TODO: bytevector-[su]int-{ref,set!} can sometimes be
-      ;; rewritten to better procedures.
+
+      ((append)
+       (letrec ((nil? (lambda (op) (and (const? op) (eq? '() (const-value op))))))
+         (match operand*
+           [() (make-const '() #f)]
+           [(x) x]
+           #;
+           ((x* ... xn)
+            (let ((x*^ (remp nil? x*)))
+              (make-funcall (make-primref 'append) (append x*^ (list xn)) #f source)))
+           [_ #f])))
+      ((cons*)
+       (letrec ((nil? (lambda (op) (and (const? op) (eq? '() (const-value op))))))
+         (match operand*
+           [(x) x]
+           [(x* ... (? nil? _)) (apply F 'list x*)]
+           [_ #f])))
+
+      ;; Optimizations for the procedural record layer
+
+      ((make-record-type-descriptor
+        ;; Both of these will be treated as nongenerative wrt
+        ;; optimizations, but they should be marked with the correct
+        ;; generativity in the rtd.
+        make-record-type-descriptor/nongenerative
+        make-record-type-descriptor/generative)
+       (match operand*
+         [(name parent uid (? const? sealed?) (? const? opaque?) (? const? fields))
+          (and
+            (reasonable-make-rtd-operands? operand*)
+            (const? parent)
+            (or (not (const-value parent))
+                (and (record-type-descriptor? (const-value parent))
+                     (not (record-type-sealed? (const-value parent)))))
+            (cond ((or (symbol? (const-value uid))
+                       (memq (primref-name e)
+                             '(make-record-type-descriptor/nongenerative
+                               make-record-type-descriptor/generative)))
+                   ;; Constant-folding of a nongenerative rtd. XXX:
+                   ;; goes into the host implementation's RTD
+                   ;; registry, which might not be good.
+                   (C (apply make-record-type-descriptor (map const-value operand*))))
+                  (else
+                   ;; TODO: The record type is generative, i.e. it
+                   ;; must result in a new record type every time this
+                   ;; code runs. But we can still use some of the
+                   ;; information to optimize things.
+                   (C (apply make-artd (map const-value operand*)))
+                   #f)))]
+         [_ #f]))
+
+      ((make-record-constructor-descriptor)
+       (match operand*
+         [((? const? rtd^) (? const? parent-rcd^) protocol)
+          (let ((rtd (const-value rtd^))
+                (parent-rcd (const-value parent-rcd^)))
+            ;; FIXME: Some more verification is needed on the
+            ;; arguments here before making the rcd.
+            (cond ((record-type-descriptor? rtd)
+                   (cond ((and (or (not parent-rcd)
+                                   (and (rcd? parent-rcd)
+                                        (eq? (rcd-rtd parent-rcd)
+                                             (record-type-parent rtd)))))
+                          (cond ((and (const? protocol) (not (const-value protocol)))
+                                 (let ((parent-rcd (or parent-rcd
+                                                       (let f ((rtd (record-type-parent rtd)))
+                                                         (and rtd (make-rcd rtd (f (record-type-parent rtd)) #f))))))
+                                   (C (make-rcd rtd parent-rcd #f))))
+                                #;
+                                ((and (ref? protocol)
+                                      (not (variable-mutated? (ref-var protocol))))
+                                 ;; TODO: implement this case
+                                 #f)
+                                ;; TODO: if it's a proc then bind it to a variable
+                                (else #f)))
+                         (else #f)))
+                  (else #f)))]
+         [_ #f]))
+
+      ((record-constructor)
+       (match operand*
+         [((? const? rcd^))
+          (let ((rcd (const-value rcd^))
+                (src (C source)))
+            ;; This transformation is based on the closures created by
+            ;; SRFI-76. So credit must be given to Mike Sperber for
+            ;; large parts of this monstrosity. Thank you for shedding
+            ;; light on what was in the dark.
+            (letrec ((->var (lambda (x) (fresh-residual-variable (symbol->variable x))))
+                     (mkname (lambda (rtd)
+                               (string->symbol (string-append "make-" (symbol->string (record-type-name rtd))))))
+                     (base-record-constructor
+                      (lambda (rtd)
+                        (let ((args (let lp ((rtd rtd))
+                                      (if (not rtd)
+                                          '()
+                                          (append (lp (record-type-parent rtd))
+                                                  (map ->var (vector->list (record-type-field-names rtd)))))))
+                              (name (mkname rtd)))
+                          (make-proc (gensym name) (gensym name)
+                                     (list
+                                      (make-proccase
+                                       (make-caseinfo (gensym name) args #t)
+                                       (apply F '$record (C rtd) (map make-ref args))))
+                                     '() (C name) src))))
+                     (default-protocol
+                      (lambda (rtd)
+                        (let ((p (->var 'p))
+                              (name (mkname rtd)))
+                          (cond ((record-type-parent rtd)
+                                 (let ((v* (let lp ((rtd (record-type-parent rtd)))
+                                             (if (not rtd)
+                                                 '()
+                                                 (append (lp (record-type-parent rtd))
+                                                         (map ->var (vector->list (record-type-field-names rtd)))))))
+                                       (x* (map ->var (vector->list (record-type-field-names rtd)))))
+                                   (make-proc
+                                    (gensym name) (gensym name)
+                                    (list
+                                     (make-proccase
+                                      (make-caseinfo (gensym name) (list p) #t)
+                                      (make-proc (gensym name) (gensym name)
+                                                 (list
+                                                  (make-proccase
+                                                   (make-caseinfo (gensym name) (append v* x*) #t)
+                                                   (apply F (apply F (make-ref p) (map make-ref v*))
+                                                          (map make-ref x*))))
+                                                 '() (C name) src)))
+                                    '() (C name) src)))
+                                (else
+                                 (make-proc (gensym name) (gensym name)
+                                            (list (make-proccase
+                                                   (make-caseinfo (gensym name) (list p) #t)
+                                                   (make-ref p)))
+                                            '() (C name) src))))))
+                     (make-make-seeder
+                      (lambda (real-rtd for-desc)
+                        (let recur ((for-desc for-desc))
+                          (let ((for-rtd (rcd-rtd for-desc)))
+                            (cond ((rcd-parent-rcd for-desc) =>
+                                   (lambda (parent-desc)
+                                     (let ((parent-protocol (rcd-protocol* parent-desc))
+                                           (parent-make-seeder (recur parent-desc)))
+                                       (let ((extension-values (->var 'extension-values))
+                                             (parent-protocol-args (->var 'parent-protocol-args))
+                                             (for-rtd-values
+                                              (map ->var (vector->list (record-type-field-names for-rtd))))
+                                             (name (mkname real-rtd)))
+                                         (make-proc
+                                          (gensym name) (gensym name)
+                                          (list
+                                           (make-proccase
+                                            (make-caseinfo (gensym name) (list extension-values) #f)
+                                            (make-proc
+                                             (gensym name) (gensym name)
+                                             (list
+                                              (make-proccase
+                                               (make-caseinfo (gensym name) (list parent-protocol-args) #f)
+                                               (make-proc (gensym name) (gensym name)
+                                                          (list
+                                                           (make-proccase
+                                                            (make-caseinfo (gensym name) for-rtd-values #t)
+                                                            (F 'apply (F parent-protocol
+                                                                         (apply F 'apply parent-make-seeder
+                                                                                `(,@(map make-ref for-rtd-values)
+                                                                                  ,(make-ref extension-values))))
+                                                               (make-ref parent-protocol-args))))
+                                                          '() (C name) src)))
+                                             '() (C name) src)))
+                                          '() (C name) src)))))
+                                  (else
+                                   (let ((extension-values (->var 'extension-values))
+                                         (for-rtd-values
+                                          (map ->var (vector->list (record-type-field-names for-rtd))))
+                                         (name (mkname real-rtd)))
+                                     (make-proc (gensym name) (gensym name)
+                                                (list
+                                                 (make-proccase
+                                                  (make-caseinfo (gensym name) (list extension-values) #f)
+                                                  (make-proc (gensym name) (gensym name)
+                                                             (list
+                                                              (make-proccase
+                                                               (make-caseinfo (gensym name) for-rtd-values #t)
+                                                               (apply F 'apply (base-record-constructor real-rtd)
+                                                                      `(,@(map make-ref for-rtd-values)
+                                                                        ,(make-ref extension-values)))))
+                                                             '() (C name) src)))
+                                                '() (C name) src))))))))
+                     (rcd-protocol* (lambda (rcd)
+                                      (assert (not (rcd-protocol rcd)))
+                                      (default-protocol (rcd-rtd rcd)))))
+
+              (and (rcd? rcd)
+                   (let ((rtd (rcd-rtd rcd))
+                         (protocol (rcd-protocol* rcd)))
+                     (let ((maker (F protocol (F (make-make-seeder rtd rcd)))))
+                       ;; (pretty-print (record->sexpr maker))
+                       (cp0 maker ctxt env ec sc))))))]
+         [_ #f]))
+
+      ((record-predicate)
+       (match operand*
+         [((? const? rtd^))
+          (let ((rtd (const-value rtd^)))
+            (and (record-type-descriptor? rtd)
+                 (let ((name (string->symbol
+                              (string-append (symbol->string (record-type-name rtd)) "?")))
+                       (x (fresh-residual-variable (symbol->variable 'x))))
+                   (let ((proc
+                          (make-proc (gensym name) (gensym name)
+                                     (list
+                                      (make-proccase
+                                       (make-caseinfo (vector x) (list x) #t)
+                                       (F '$record? (make-ref x) (C rtd))))
+                                     '()
+                                     (C name)
+                                     (C source))))
+                     (cp0 proc ctxt env ec sc)))))]
+         [_ #f]))
+
+      ((record-accessor)
+       (match operand*
+         [((? const? rtd^) (? const? k^))
+          (let ((rtd (const-value rtd^))
+                (k (const-value k^)))
+            (and (record-type-descriptor? rtd)
+                 (fixnum? k)
+                 (fx<? -1 k (vector-length (record-type-field-names rtd)))
+                 (let ((x (fresh-residual-variable (symbol->variable 'x)))
+                       (name (string->symbol
+                              (string-append
+                               (symbol->string (record-type-name rtd)) "-"
+                               (symbol->string (vector-ref (record-type-field-names rtd) k)))))
+                       (k^ (fx+ k (record-type-parent-fields-length rtd))))
+                   (let ((proc
+                          (make-proc (gensym name) (gensym name)
+                                     (list
+                                      (make-proccase
+                                       (make-caseinfo (vector x) (list x) #t)
+                                       (make-test* (if (record-type-sealed? rtd)
+                                                       (F 'eq? (F '$box-type (make-ref x)) (C rtd))
+                                                       (F '$record/fast? (make-ref x) (C rtd)))
+                                                   (F '$box-ref (make-ref x) (C k^))
+                                                   (F 'raise-accessor-error (C rtd) (C k) (make-ref x))
+                                                   'value env ec sc)))
+                                     '()
+                                     (C name)
+                                     (C source))))
+                     (cp0 proc ctxt env ec sc)))))]
+         [_ #f]))
+
+      ((record-mutator)
+       (match operand*
+         [((? const? rtd^) (? const? k^))
+          (let ((rtd (const-value rtd^))
+                (k (const-value k^)))
+            (and (record-type-descriptor? rtd)
+                 (fixnum? k)
+                 (fx<? -1 k (vector-length (record-type-field-names rtd)))
+                 (let ((x (fresh-residual-variable (symbol->variable 'x)))
+                       (v (fresh-residual-variable (symbol->variable 'v)))
+                       (name (string->symbol
+                              (string-append
+                               (symbol->string (record-type-name rtd)) "-"
+                               (symbol->string (vector-ref (record-type-field-names rtd) k))
+                               "-set!")))
+                       (k^ (fx+ k (record-type-parent-fields-length rtd))))
+                   (let ((proc
+                          (make-proc (gensym name) (gensym name)
+                                     (list
+                                      (make-proccase
+                                       (make-caseinfo (vector x) (list x v) #t)
+                                       (make-test* (if (record-type-sealed? rtd)
+                                                       (F 'eq? (F '$box-type (make-ref x)) (C rtd))
+                                                       (F '$record/fast? (make-ref x) (C rtd)))
+                                                   (F '$box-set! (make-ref x) (C k^) (make-ref v))
+                                                   (F 'raise-mutator-error (C rtd) (C k)
+                                                      (make-ref x) (make-ref v))
+                                                   'value env ec sc)))
+                                     '()
+                                     (C name)
+                                     (C source))))
+                     (cp0 proc ctxt env ec sc)))))]
+         [_ #f]))
+
+      ;; TODO: don't use together with eval
+      (($record? $record/fast?)
+       (match operand*
+         [(x^ (? const? rtd^))
+          (let ((rtd (const-value rtd^))
+                (rtd:parents-start 7)
+                (rtd:min-parents 4)
+                (type-checks (eq? '$record? (primref-name e))))
+            (let* ((x (fresh-residual-variable (symbol->variable 'x)))
+                   (t (fresh-residual-variable (symbol->variable 't)))
+                   (num-parents (let lp ((rtd (record-type-parent rtd)) (n 0))
+                                  (if (not rtd)
+                                      n
+                                      (lp (record-type-parent rtd) (fx+ n 1)))))
+                   (rtd-idx (fx+ num-parents rtd:parents-start)))
+              (make-bind
+               (list x)
+               (list x^)
+               (cond ((record-type-sealed? rtd)
+                      (make-test* (if type-checks (F '$box? (make-ref x)) (C #t))
+                                  (F 'eq? (F '$box-type (make-ref x)) (C rtd))
+                                  (C #f)
+                                  ctxt env ec sc))
+                     (else
+                      (decrement sc 1)
+                      (IF (if type-checks (F '$box? (make-ref x)) (C #t))
+                          (make-bind
+                           (list t)
+                           (list (F '$box-type (make-ref x)))
+                           (IF (F 'eq? (make-ref t) (C rtd))
+                               (C #t)
+                               (IF (if type-checks (F '$box? (make-ref t)) (C #t))
+                                   (IF (F '$box-header-type-eq? (F '$box-type (make-ref t)) (C 'rtd))
+                                       (IF (if (fx<=? num-parents rtd:min-parents)
+                                               (C #t)
+                                               (F 'fx<?
+                                                  (C rtd-idx)
+                                                  (F '$box-header-length (F '$box-type (make-ref t)))))
+                                           (F 'eq? (F '$box-ref (make-ref t) (C rtd-idx)) (C rtd))
+                                           (C #f))
+                                       (C #f))
+                                   (C #f))))
+                          (C #f)))))))]
+         [_ #f]))
+
+      (($record)
+       (match operand*
+         [((? const? rtd^) (? const? field*) ...)
+          ;; Attempt constant folding on records.
+          (and (record-type-descriptor? (const-value rtd^))
+               (let ((rtd (const-value rtd^)))
+                 (cond
+                   ((and (not (record-type-generative? rtd))
+                         (record-type-immutable? rtd))
+                    (let* ((rcd (make-record-constructor-descriptor rtd #f #f))
+                           (mk (record-constructor rcd)))
+                      (C (apply mk (map const-value field*)))))
+                   (else #f))))]
+         [_ #f]))
+
       (else #f))))
 
-(define (cp0-call e operand* source ctxt env ec sc)
+(define (cp0-call e operand* source ctxt^ env ec sc)
   (define (make-funcall* e operand* source ctxt)
     (cond
       ((eq? (app-convention ctxt) 'apply)
@@ -486,11 +870,11 @@
                          (cons e operand*)
                          #f source)))
       ((and (primref? e)
-            (maybe-handle-primitive e operand* source ctxt env ec sc)))
+            (maybe-handle-primitive e operand* source ctxt^ env ec sc)))
       (else
        (make-funcall e operand* #f source))))
   (define (f e operand* convention)
-    (let* ((ctxt (make-app operand* ctxt #f convention))
+    (let* ((ctxt (make-app operand* ctxt^ #f convention))
            (e (cp0 e ctxt env ec sc)))
       (if (app-inlined ctxt)
           (residualize-operand* operand* e sc)
@@ -556,7 +940,7 @@
   ;; Stuff goes here only if it can't raise an error, print stuff,
   ;; etc. Allocating memory is OK.
   (memq p '(cons
-            list vector cons*
+            list vector cons* $record
             not void eq? eqv? equal?
             fixnum? char? pair? bytevector? string? null? vector? symbol?
             boolean? eof-object? $immsym? condition?
@@ -600,15 +984,18 @@
               string->utf8 vector-length bytevector-length
               make-bytevector bytevector-u8-ref native-endianness
               fxlength div mod ceiling floor log
-              length string-length)))
+              length string-length
+              $record)))
 
 (define (result-boolean? p)
   (memq p '(not eq? eqv? equal?
                 fixnum? char? pair? bytevector? string? null? vector? symbol?
+                list?
+                string=?
                 boolean? eof-object? $immsym? condition?
                 < <= > >= =
                 fx<? fx<=? fx>? fx>=? fx=? fxeven? fxodd? even? odd?
-                fxnegative? fxpositive?
+                fxzero? fxnegative? fxpositive?
                 flonum? fl=? fl<? fl<=? fl>? fl>=?
                 flinteger? flzero? flpositive? flnegative?
                 flodd? fleven? flfinite? flinfinite? flnan?
@@ -664,6 +1051,10 @@
            (make-primref p)))))
 
 ;;; Procedures for inlining and construction of residual let bindings
+
+;; Inlining is performed like in the thesis, except it finds a
+;; matching case (from case-lambda), and also handles optional
+;; arguments by residualizing a call to list.
 
 (define (inline proc ctxt env ec sc)
   (define (match-formals op args)
@@ -794,22 +1185,18 @@
     (set-app-inlined! ctxt #t)
     e)
 
-  ;; Like in the thesis, except it finds a matching case (from
-  ;; case-lambda), and also handles optional arguments by
-  ;; residualizing a call to list.
   (let* ((operand* (app-operand* ctxt))
          (pc (case (app-convention ctxt)
-               ((apply)
-                (match-formals-apply proc operand*))
-               ((call)
-                (match-formals proc operand*)))))
+               ((apply) (match-formals-apply proc operand*))
+               ((call) (match-formals proc operand*)))))
     (cond
       ((not pc)
        ;; (when (= (length (proc-cases proc)) 1)
-       ;;   (display "WARNING: could not inline: ")
-       ;;   (display (record->sexpr proc))
-       ;;   (display " ")
-       ;;   (display (map record->sexpr (map operand-exp operand*)))
+       ;;   (display "WARNING: could not inline:\n")
+       ;;   (pretty-print (app-convention ctxt))
+       ;;   (pretty-print (record->sexpr proc))
+       ;;   (pretty-print (map record->sexpr (map operand-exp operand*)))
+       ;;   (write (proc-source proc)) (newline)
        ;;   (newline))
        (cp0 proc 'value env ec sc))
       (else
@@ -849,22 +1236,22 @@
                                             sc))))))))))
            ((apply)
             ;; Outermost will be a let-binding that takes care of
-            ;; everthing except the rest list. Then the rest list is
+            ;; everything except the rest list. Then the rest list is
             ;; picked apart.
-            ;; (display "yes\n")
-            ;; (write (map record->sexpr (map operand-exp operand*)))
-            ;; (newline)
-            (let* ((proper? (caseinfo-proper? info))
-                   (reqlen (fx- (length operand*) 1))
-                   (tmp (fresh-residual-variable (symbol->variable 't)))
+            ;; (display "Inlining apply:\n")
+            ;; (pretty-print (record->sexpr proc))
+            ;; (pretty-print (map record->sexpr (map operand-exp operand*)))
+            (let* ((reqlen (fx- (length operand*) 1))
                    (ctxt^ (make-app operand* (app-ctxt ctxt) #f 'call))
+                   (tmp0 (fresh-residual-variable (symbol->variable 't)))
                    (body^
                     (let f ((fml* (list-tail fml* reqlen))
-                            (tmp tmp))
+                            (tmp tmp0))
                       ;; (write (list 'fml* fml*))
                       ;; (newline)
                       (cond
-                        ((and (not proper?) (null? (cdr fml*)))
+                        ((and (not (caseinfo-proper? info))
+                              (null? (cdr fml*)))
                          ;; Bind rest args.
                          (make-bind `(,(car fml*))
                                     `(,(make-ref tmp))
@@ -880,9 +1267,8 @@
                                     (make-funcall
                                      (make-primref 'assertion-violation)
                                      (list (proc-name proc) ;XXX: bad symbol
-                                           (make-const "Too many arguments."
-                                                       #f)
-                                           (make-ref tmp))
+                                           (make-const "Expected fewer arguments" #f)
+                                           (make-ref tmp0))
                                      #f #f)))
                         (else
                          (let ((tmp^ (fresh-residual-variable tmp)))
@@ -893,25 +1279,24 @@
                                         ,(make-funcall
                                           (make-primref 'cdr)
                                           (list (make-ref tmp)) #f #f))
-                                      (f (cdr fml*) tmp^))))))))
-              ;; (display (record->sexpr body^)) (newline)
-              ;; (display `(,@(take fml* reqlen) ,tmp)) (newline)
-              ;; (display ctxt^) (newline)
-              (return
-               (cp0 (make-proc (proc-label proc)
+                                      (f (cdr fml*) tmp^)))))))
+                   (new-proc
+                    (make-proc (proc-label proc)
                                (proc-end-label proc)
                                (list
                                 (make-proccase
                                  (make-caseinfo
                                   #f
-                                  `(,@(take fml* reqlen) ,tmp)
+                                  `(,@(take fml* reqlen) ,tmp0)
                                   'proper)
                                  body^))
                                (proc-free proc)
                                (proc-name proc)
-                               (proc-source proc))
-                    ctxt^
-                    env ec sc))))
+                               (proc-source proc))))
+              ;; (display "After inlining:\n")
+              ;; (pretty-print (record->sexpr new-proc))
+              ;; (newline)
+              (return (cp0 new-proc ctxt^ env ec sc))))
            (else
             (error who "Internal error: bad app ctxt" (app-convention ctxt)))))))))
 
@@ -1063,6 +1448,18 @@
          (if (const-value (test-then expr))
              (make-test* (test-expr expr) then else ctxt env ec sc)
              (make-test* (test-expr expr) else then ctxt env ec sc)))
+        ((and (const? then) (boolean? (const-value then))
+              (const? else) (boolean? (const-value else))
+              (returns-boolean? expr))
+         (cond ((boolean=? (const-value then) (const-value else))
+                ;; (if e bool bool) => (begin e bool)
+                (make-seq expr then))
+               ((const-value then)
+                ;; (if e #t #f) => e
+                expr)
+               (else
+                ;; (if e #f #t) => (not e)
+                (make-funcall (make-primref 'not) (list expr) #f #f))))
         ((and (test? expr)
               (const? then)
               (const? else))
@@ -1088,6 +1485,14 @@
          expr)
         ((const? expr)
          (make-sequence expr (if (const-value expr) then else)))
+        ;; (if →(if e c0 c1)← e0 e1) => (if e (->bool c0) (->bool c1))
+        ((and (eq? ctxt 'test)
+              (or (and (const? then) (not (boolean? (const-value then))))
+                  (and (const? else) (not (boolean? (const-value else))))))
+         (make-test* expr
+                     (if (const? then) (make-const (and (const-value then) #t) #f) then)
+                     (if (const? else) (make-const (and (const-value else) #t) #f) else)
+                     ctxt env ec sc))
         (else
          (make-test expr then else))))
 
@@ -1107,6 +1512,14 @@
            (make-test* (test-expr expr) conseq altern ctxt env ec sc)))
         ((const? expr)
          (make-const (not (const-value expr)) #f))
+        ;; (not (not (predicate x))) => x
+        ((and (funcall? expr)
+              (primref? (funcall-operator expr))
+              (eq? 'not (primref-name (funcall-operator expr)))
+              (match (funcall-operand* expr)
+                [(x)
+                 (and (returns-boolean? x) x)]
+                [_ #f])))
         (else
          (make-funcall (make-primref 'not) (list expr) #f src))))
 
@@ -1234,7 +1647,14 @@
         ((primref? exp)
          (context-case ctxt
            ((app) (fold-prim (primref-name exp) ctxt sc))
-           ((value) (decrement sc 1) exp)
+           ((value)
+            (decrement sc 1)
+            (case (primref-name exp)
+              #;
+              ((&condition-rtd)
+               (make-const (record-type-descriptor &condition) #f))
+              (else
+               exp)))
            ((test effect) (make-const #t #f))))
         ((proc? exp)
          (context-case ctxt
@@ -1344,6 +1764,57 @@
   (pass x)
   x)
 
+;; Calls to make-record-type-descriptor at the top-level only run
+;; once, so they can be made nongenerative.
+(define (nongenerative-top-level-records x)
+  (define (pass x)
+    (cond ((fix? x)
+           (make-fix (fix-lhs* x)
+                     (map pass (fix-rhs* x))
+                     (pass (fix-body x))))
+          ((bind? x)
+           (make-bind (bind-lhs* x)
+                      (map pass (bind-rhs* x))
+                      (pass (bind-body x))))
+          ((seq? x)
+           (make-seq (pass (seq-e0 x))
+                     (pass (seq-e1 x))))
+          ((test? x)
+           (make-test (pass (test-expr x))
+                      (pass (test-then x))
+                      (pass (test-else x))))
+          ((funcall? x)
+           (cond ((and (primref? (funcall-operator x))
+                       (eq? (primref-name (funcall-operator x))
+                            'make-record-type-descriptor)
+                       (reasonable-make-rtd-operands? (funcall-operand* x)))
+                  (match (funcall-operand* x)
+                    [(name parent uid sealed? opaque? fields)
+                     ;; Use a different primitive so that the
+                     ;; primitive handler knows that this rtd can be
+                     ;; treated as nongenerative.
+                     (make-funcall (if (const-value uid)
+                                       (make-primref 'make-record-type-descriptor/nongenerative)
+                                       (make-primref 'make-record-type-descriptor/generative))
+                                   (list name parent uid sealed? opaque? fields)
+                                   (funcall-label x)
+                                   (funcall-source x))]))
+                 (else
+                  (make-funcall (pass (funcall-operator x))
+                                (map pass (funcall-operand* x))
+                                (funcall-label x)
+                                (funcall-source x)))))
+          ((mutate? x) x)
+          ((proc? x) x)
+          ((const? x) x)
+          ((ref? x) x)
+          ((primref? x) x)
+          (else
+           (error 'nongenerative-top-level-records
+                  "Unknown type" x))))
+  (pass x))
+
 (define (pass-cp0 x)
-  (clear-operands
-   (cp0 x 'value (new-env) (passive-counter) (passive-counter)))))
+  (let ((x (nongenerative-top-level-records x)))
+    (clear-operands
+     (cp0 x 'value (new-env) (passive-counter) (passive-counter))))))
