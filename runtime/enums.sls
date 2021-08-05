@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -40,10 +40,14 @@
     (only (loko) record-writer))
 
 (define-record-type enum-type
-  (opaque #t) (sealed #t)
+  (opaque #t)
+  (sealed #t)
+  (nongenerative)
   (fields symbols ht))
 
 (define-record-type enum-set
+  (sealed #t)
+  (nongenerative)
   (fields type v))
 
 (define (make-enumeration symbol-list)
@@ -130,8 +134,8 @@
         (v2 (enum-set-v enum-set2)))
     (if (eq? t1 t2)
         (make-enum-set t1 (bitwise-ior v1 v2))
-        (error 'enum-set-union "Expected enum-sets of the same type"
-               enum-set1 enum-set2))))
+        (assertion-violation 'enum-set-union "Expected enum-sets of the same type"
+                             enum-set1 enum-set2))))
 
 (define (enum-set-intersection enum-set1 enum-set2)
   (let ((t1 (enum-set-type enum-set1))
@@ -140,8 +144,8 @@
         (v2 (enum-set-v enum-set2)))
     (if (eq? t1 t2)
         (make-enum-set t1 (bitwise-and v1 v2))
-        (error 'enum-set-intersection "Expected enum-sets of the same type"
-               enum-set1 enum-set2))))
+        (assertion-violation 'enum-set-intersection "Expected enum-sets of the same type"
+                             enum-set1 enum-set2))))
 
 (define (enum-set-difference enum-set1 enum-set2)
   (let ((t1 (enum-set-type enum-set1))
@@ -150,8 +154,8 @@
         (v2 (enum-set-v enum-set2)))
     (if (eq? t1 t2)
         (make-enum-set t1 (bitwise-and v1 (bitwise-not v2)))
-        (error 'enum-set-difference "Expected enum-sets of the same type"
-               enum-set1 enum-set2))))
+        (assertion-violation 'enum-set-difference "Expected enum-sets of the same type"
+                             enum-set1 enum-set2))))
 
 (define (enum-set-complement enum-set)
   (let ((t (enum-set-type enum-set))
