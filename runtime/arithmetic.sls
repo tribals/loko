@@ -2267,7 +2267,7 @@
 (define (exact-integer-sqrt k)
   (define who 'exact-integer-sqrt)
   (unless (and (or (fixnum? k) (int? k))
-               (not (negative? k)))
+               (not (sys:negative? k)))
     (assertion-violation who "Expected a positive exact integer" k))
   (let lp ((k k)
            (bit (let lp ((p 0))
