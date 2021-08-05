@@ -124,7 +124,7 @@
     ;; The $copy-stack call returns multiple times.
     ;; The first time it returns a copy of the stack.
     ;; The following times it returns values via $restore-stack.
-    (cond (($box? k) (eq? ($box-type k) 'stack)
+    (cond ((and ($box? k) (eq? ($box-type k) 'stack))
            ;; Based on code from SLIB's dynwind.scm.
            ;;
            ;; Copyright (c) 1992, 1993 Aubrey Jaffer
