@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -352,7 +352,7 @@
   (case size
     ((1)
      (do ((i (fx- (bytevector-length bv) 1) (fx- i 1))
-          (ret '() (cons (bytevector-u8-ref bv i endian) ret)))
+          (ret '() (cons (bytevector-u8-ref bv i) ret)))
          ((fx<? i 0) ret)))
     ((2)
      (do ((i (fx- (bytevector-length bv) 2) (fx- i 2))
@@ -379,7 +379,7 @@
   (case size
     ((1)
      (do ((i (fx- (bytevector-length bv) 1) (fx- i 1))
-          (ret '() (cons (bytevector-s8-ref bv i endian) ret)))
+          (ret '() (cons (bytevector-s8-ref bv i) ret)))
          ((fx<? i 0) ret)))
     ((2)
      (do ((i (fx- (bytevector-length bv) 2) (fx- i 2))
