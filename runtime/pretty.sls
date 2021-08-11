@@ -255,7 +255,9 @@ All the bugs are mine. -- weinholt
 
     (define (style head)
       (case head
-        ((lambda let* letrec letrec* define when unless fix guard library define-library) pp-LAMBDA)
+        ((lambda let* letrec letrec* define when unless fix guard library define-library
+                 let-values let*-values)
+         pp-LAMBDA)
         ((if)                        pp-IF)
         ((set!)                      pp-SET!)
         ((cond)                      pp-COND)
