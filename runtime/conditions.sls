@@ -281,7 +281,7 @@
 
 (define-condition-type* &i/o-port &i/o
   make-i/o-port-error i/o-port-error?
-  (port i/o-error-port))
+  (pobj i/o-error-port))
 
 (define-condition-type* &i/o-decoding &i/o-port
    make-i/o-decoding-error i/o-decoding-error?)
