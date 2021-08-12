@@ -956,47 +956,53 @@
       (compnum? obj)))
 
 (define (complex? obj)
-  (or (real? obj) (compnum? obj)))
+  (or (real? obj)
+      (compnum? obj)))
 
 (define (real? obj)
-  (or (fixnum? obj) (int? obj) (ratnum? obj) (flonum? obj)))
+  (or (fixnum? obj)
+      (flonum? obj)
+      (int? obj)
+      (ratnum? obj)))
 
 (define (rational? obj)
-  (or (integer? obj) (ratnum? obj)))
+  (or (fixnum? obj)
+      (and (flonum? obj) (flfinite? obj))
+      (int? obj)
+      (ratnum? obj)))
 
 (define (integer? obj)
   (or (fixnum? obj)
-      (int? obj)
-      (and (flonum? obj) (flinteger? obj))))
+      (and (flonum? obj) (flinteger? obj))
+      (int? obj)))
 
 (define (real-valued? obj)
-  (cond ((compnum? obj)
-         (zero? (imag-part obj)))
-        (else
-         (number? obj))))
+  ;; #t if obj is = to some real
+  (or (fixnum? obj)
+      (flonum? obj)
+      (int? obj)
+      (ratnum? obj)
+      (and (compnum? obj)
+           (zero? (imag-part obj)))))
 
 (define (rational-valued? obj)
   ;; #t if obj is = to some rational
-  (cond
-    ((or (fixnum? obj) (int? obj) (ratnum? obj)))
-    ((compnum? obj)
-     (and (rational-valued? (real-part obj))
-          (zero? (imag-part obj))))
-    (else
-     (and (flonum? obj)
-          (flfinite? obj)))))
+  (or (fixnum? obj)
+      (and (flonum? obj) (flfinite? obj))
+      (int? obj)
+      (ratnum? obj)
+      (and (compnum? obj)
+           (and (zero? (imag-part obj))
+                (rational-valued? (real-part obj))))))
 
 (define (integer-valued? obj)
   ;; #t if obj is = to some integer
-  (cond
-    ((or (fixnum? obj) (int? obj)))
-    ((compnum? obj)
-     (and (integer-valued? (real-part obj))
-          (zero? (imag-part obj))))
-    ((ratnum? obj) #f)
-    (else
-     (and (flonum? obj)
-          (flinteger? obj)))))
+  (or (fixnum? obj)
+      (and (flonum? obj) (flinteger? obj))
+      (int? obj)
+      (and (compnum? obj)
+           (and (zero? (imag-part obj))
+                (integer-valued? (real-part obj))))))
 
 (define (exact? x)
   (cond ((or (fixnum? x) (int? x) (ratnum? x)) #t)
