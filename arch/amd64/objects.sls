@@ -54,6 +54,11 @@
 (define rtd:parents-start 7)            ;base offset of any parent rtds
 (define rtd:min-parents 4)              ;always store at least four parents
 
+(define number:exact?   #b00000001)
+(define number:real?    #b00000010)
+(define number:polar?   #b00000100)
+(define number:compnum? #b00001000)
+
 (define-const (amd64-fixnum-width)
   (- 64 (shift 'fixnum)))
 
@@ -133,6 +138,7 @@
          ((box-header:length) #xffffffff)
          ((box-header:refs?) #b1)
          ((box-header:type) #x7f)
+         ((box-header:type-number?) #x1)
          ((box-header:value) #xff)
          (else (syntax-violation 'mask "Unknown type for amd64" x)))))))
 
@@ -152,6 +158,7 @@
          ((singular) 8)
          ((box-header:length) 32)
          ((box-header:refs?) 31)
+         ((box-header:type-number?) 30)
          ((box-header:type) 24)
          ((box-header:value) 16)
          (else
@@ -159,11 +166,14 @@
 
 (define (btag type)
   (case type
-    ((bignum) #x01)
-    ((ratnum) #x02)
-    ((symbol) #x03)
-    ((port) #x04)
-    ((rtd) #x05)
+    ((symbol)   #x01)
+    ((port)     #x02)
+    ((rtd)      #x04)
+    ((bignum)   #x40)
+    ((ratnum)   #x43)
+    ((dflonum)  #x45)
+    ((pcompnum) #x46)
+    ((rcompnum) #x49)
     (else
      (error 'btag "Unknown type for box header type on amd64" type))))
 
@@ -191,14 +201,20 @@
 ;; Returns m and t suitable for (x&m)==t, optionally including a test
 ;; for the embedded value.
 (define (box-header-type-eq-mask type value-mask value-test)
-  (values (fxior (fxarithmetic-shift-left (mask 'box-header:type)
-                                          (shift 'box-header:type))
+  (values (fxior (if (eq? type 'number)
+                     (fxarithmetic-shift-left (mask 'box-header:type-number?)
+                                              (shift 'box-header:type-number?))
+                     (fxarithmetic-shift-left (mask 'box-header:type)
+                                              (shift 'box-header:type)))
                  (fxarithmetic-shift-left (fxand (mask 'box-header:value)
                                                  value-mask)
                                           (shift 'box-header:value))
                  (mask 'box-header))
-          (fxior (fxarithmetic-shift-left (btag type)
-                                          (shift 'box-header:type))
+          (fxior (if (eq? type 'number)
+                     (fxarithmetic-shift-left (mask 'box-header:type-number?)
+                                              (shift 'box-header:type-number?))
+                     (fxarithmetic-shift-left (btag type)
+                                              (shift 'box-header:type)))
                  (fxarithmetic-shift-left (fxand (mask 'box-header:value)
                                                  value-test)
                                           (shift 'box-header:value))
@@ -359,16 +375,10 @@
               (v (abs v) (bitwise-arithmetic-shift-right v (amd64-int-width)))
               (digits '() (cons (bitwise-and v (amd64-int-mask)) digits)))
              ((eqv? v 0)
-              (if #t
-                  (generate (tag 'box) v (box-header 'bignum #t 0 3)
-                            (immediate (length digits))
-                            (immediate sign)
-                            (encode (list->vector (reverse digits))))
-                  (apply generate (tag 'box) v
-                         (box-header 'bignum #t (if (eqv? sign 1) 0 1)
-                                     (fx+ 1 (length digits)))
-                         (immediate (length digits))
-                         (map immediate (reverse digits))))))))
+              (generate (tag 'box) v (box-header 'bignum #t (fxior number:exact? number:real?) 3)
+                        (immediate (length digits))
+                        (immediate sign)
+                        (encode (list->vector (reverse digits))))))))
 
       ((and (rational? v) (exact? v))
        (with-interning-table (objs v)
@@ -378,7 +388,7 @@
                   (encode (numerator v)))
                  ((and (rational? v) (exact? v))
                   (generate (tag 'box) v
-                            (box-header 'ratnum #t 0 2)
+                            (box-header 'ratnum #t (fxior number:real? number:exact?) 2)
                             (encode (numerator v))
                             (encode (denominator v))))
                  (else
@@ -388,7 +398,12 @@
        (with-interning-table (objs v)
          ;; TODO: when under self-hosting, make it check for complex
          ;; numbers in polar representation.
-         (generate (tag 'box) v (encode 'rcompnum) (immediate 2)
+         (generate (tag 'box) v
+                   (box-header 'rcompnum #t
+                               (if (exact? v)
+                                   (fxior number:compnum? number:exact?)
+                                   number:compnum?)
+                               2)
                    (encode (real-part v))
                    (encode (imag-part v)))))
 
@@ -436,15 +451,6 @@
                             (vector->list
                              (make-vector (fxmax 0 (fx- rtd:min-parents (length parents)))
                                           (immediate 0)))))))))
-
-      #;
-      ((arcd? v)
-       (with-interning-table (objs v)
-         (generate (tag 'box) v
-                   (encode (record-type-descriptor rcd))
-                   (encode (arcd-rtd v))
-                   (encode (arcd-parent-rcd v))
-                   (encode (arcd-protocol v)))))
 
       ((record? v)
        (with-interning-table (objs v)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- mode: python; coding: utf-8 -*-
-# Copyright © 2018, 2019 Göran Weinholt <goran@weinholt.se>
+# Copyright © 2018, 2019, 2021 Göran Weinholt <goran@weinholt.se>
 # SPDX-License-Identifier: MIT
 
 # Search for or prove Loko's type tagging and its properties.
@@ -59,28 +59,41 @@ masks = (
 # an optional value and a boolean that's true if the object contains
 # references.
 
-btag_symbol    = BitVec('btag-symbol', 64)
 btag_bignum    = BitVec('btag-bignum', 64)
 btag_ratnum    = BitVec('btag-ratnum', 64)
+btag_dflonum   = BitVec('btag-dflonum', 64)
 btag_pcompnum  = BitVec('btag-pcompnum', 64)
 btag_rcompnum  = BitVec('btag-rcompnum', 64)
+btag_symbol    = BitVec('btag-symbol', 64)
+btag_port      = BitVec('btag-port', 64)
 btag_rtd       = BitVec('btag-rtd', 64)
-btag_rcd       = BitVec('btag-rcd', 64)
 
 btags = (
-    btag_symbol,
     btag_bignum,
     btag_ratnum,
+    btag_dflonum,
     btag_pcompnum,
     btag_rcompnum,
+    btag_symbol,
+    btag_port,
     btag_rtd,
-    btag_rcd,
 )
+
+btags_numbers = (
+    btag_bignum,
+    btag_ratnum,
+    btag_dflonum,
+    btag_pcompnum,
+    btag_rcompnum,
+)
+btags_not_numbers = (btag for btag in btags if btag not in btags_numbers)
 
 mask_boxhdr_length = BitVec('mask-boxhdr-length', 64)
 mask_boxhdr_refs_p = BitVec('mask-boxhdr-refs-p', 64)
 mask_boxhdr_type   = BitVec('mask-boxhdr-type', 64)
 mask_boxhdr_value  = BitVec('mask-boxhdr-value', 64)
+
+mask_boxhdr_type_number_p = BitVec('mask-boxhdr-type-number?', 64)
 
 # Setup the solver with the tags and masks that are currently in use
 s = Solver()
@@ -105,9 +118,14 @@ s.add(tag_void       == 0b0000000000001111)
 s.add(tag_seek_mark  == 0b1000000000001111 | 1<<63)
 s.add(tag_box_header == 0b0100000000001111)
 
-s.add(btag_bignum  == 0x01000000)
-s.add(btag_ratnum  == 0x02000000)
-s.add(btag_symbol  == 0x03000000)
+s.add(btag_bignum   == 0x40000000)
+s.add(btag_ratnum   == 0x43000000)
+s.add(btag_dflonum  == 0x45000000)
+s.add(btag_pcompnum == 0x46000000)
+s.add(btag_rcompnum == 0x49000000)
+s.add(btag_symbol   == 0x01000000)
+s.add(btag_port     == 0x02000000)
+s.add(btag_rtd      == 0x04000000)
 
 # These are typechecked with byte/word registers
 s.add(mask_char         == 0xff)
@@ -118,10 +136,11 @@ s.add(mask_void       == 0xffff)
 s.add(mask_seek_mark  == 0xffff | 1<<63)
 s.add(mask_box_header == 0xffff)
 
-s.add(mask_boxhdr_length == 0xffffffff00000000)
-s.add(mask_boxhdr_refs_p == 0x0000000080000000)
-s.add(mask_boxhdr_type   == 0x000000007f000000)
-s.add(mask_boxhdr_value  == 0x0000000000ff0000)
+s.add(mask_boxhdr_length        == 0xffffffff00000000)
+s.add(mask_boxhdr_refs_p        == 0x0000000080000000)
+s.add(mask_boxhdr_type_number_p == 0x0000000040000000)
+s.add(mask_boxhdr_type          == 0x000000007f000000)
+s.add(mask_boxhdr_value         == 0x0000000000ff0000)
 
 # All immediates, except fixnums, have the same low three bits.
 imm_tag  = BitVecVal(0b111, 64)
@@ -154,6 +173,18 @@ s.add([(tag & mask_boxhdr_type) == tag for tag in btags])
 # Tags are distinct
 s.add(Distinct(tags))
 s.add(Distinct(btags))
+
+# number? on the boxhdr is a test
+s.add([(tag & mask_boxhdr_type_number_p) == mask_boxhdr_type_number_p for tag in btags_numbers])
+s.add([(tag & mask_boxhdr_type_number_p) != mask_boxhdr_type_number_p for tag in btags_not_numbers])
+s.add([(tag & mask_boxhdr_type_number_p) == 0 for tag in btags_not_numbers])
+
+# Bonus feature: Hamming distance between btags. Btags are distinct
+# even if there's a bitflip. Z3 doesn't even sweat.
+for btag1 in btags:
+    for btag2 in btags:
+        for bitflip in (2**n for n in range(64)):
+            s.add([btag1 ^ bitflip != btag2])
 
 def valid_pattern(x):
     return Or([((x & mask) == tag) for (mask, tag) in zip(masks, tags)])

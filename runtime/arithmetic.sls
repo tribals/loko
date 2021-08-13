@@ -30,6 +30,46 @@
 ;; On div0 and mod0:
 ;; http://srfi.schemers.org/srfi-77/mail-archive/msg00505.html
 
+#|
+
+These predicates on heap-allocated numbers should be easily open coded:
+
+  Standard:
+    number?
+    complex?
+    real?
+    exact? inexact?
+  Low level:
+    int?
+    ratnum?
+    (dflonum?)
+    compnum?
+    pcompnum?
+    rcompnum?
+
+All heap-allocated numbers are created with:
+
+   ($make-box ($make-box-header type refs? value length) length)
+
+The type field is one of .
+
+The value field encodes these predicates:
+
+   bit 0: exact?
+   bit 1: real?
+   bit 2: polar?
+   bit 3: compnum?
+   bit 4: (unused)
+   bit 5: (unused)
+   bit 6: (reserved for negative-is-defined?)
+   bit 7: (reserved for negative?)
+
+The predicates rational? and integer? depend on the numeric value, so
+encoding these as flags is not appropriate. All numbers satisfy
+complex?, so no flag is needed.
+
+|#
+
 (library (loko runtime arithmetic)
   (export
     number? complex? real? rational? integer?
@@ -102,6 +142,11 @@
           fxasl fxasr)                  ;for convenience
     (loko system $primitives))
 
+(define number:exact?   #b00000001)
+(define number:real?    #b00000010)
+(define number:polar?   #b00000100)
+(define number:compnum? #b00001000)
+
 (define (ratnum? obj)
   (and ($box? obj)
        ($box-header-type-eq? ($box-type obj) 'ratnum)))
@@ -113,7 +158,7 @@
   ;; you really need a ratnum).
   (when (eqv? d 0)
     (error 'make-ratnum "Attempt to make a ratnum with zero denominator" n d))
-  (let ((ret ($make-box ($make-box-header 'ratnum #t 0 2) 2)))
+  (let ((ret ($make-box ($make-box-header 'ratnum #t (fxior number:exact? number:real?) 2) 2)))
     ($box-set! ret 0 n)
     ($box-set! ret 1 d)
     ret))
@@ -122,7 +167,7 @@
   (unless (or (fixnum? num) (int? num))
     (error 'make-ratnum "Internal error: bad numerator" num den))
   (unless (or (fixnum? den) (int? den))
-    (error 'make-ratnum "Internal error: bad numerator" num den))
+    (error 'make-ratnum "Internal error: bad denominator" num den))
   (assert (not (eqv? den 0)))
   (if (eqv? den 1)
       num
@@ -144,43 +189,50 @@
                       (- (abs num*)))
                   (abs den*))))))))
 
-(define (rcompnum? obj)               ;rectangular complex number
-  (and ($box? obj) (eq? ($box-type obj) 'rcompnum)))
-(define (rcompnum-r x) (assert (rcompnum? x)) ($box-ref x 1))
-(define (rcompnum-i x) (assert (rcompnum? x)) ($box-ref x 2))
+(define (rcompnum? obj)                 ;rectangular complex number
+  (and ($box? obj)
+       ($box-header-type-eq? ($box-type obj) 'rcompnum)))
+(define (rcompnum-r x) (assert (rcompnum? x)) ($box-ref x 0))
+(define (rcompnum-i x) (assert (rcompnum? x)) ($box-ref x 1))
 
 (define (make-rcompnum r i)
   (cond
     ((eqv? i 0)
      r)
     (else
-     (unless (and (or (fixnum? r) (flonum? r) (int? r) (ratnum? r))
-                  (or (fixnum? i) (flonum? i) (int? i) (ratnum? i)))
-       (error 'make-rcompnum "Internal error: expected two reals" r i))
-     (let ((ret ($make-box 'rcompnum 3)))
-       ($box-set! ret 0 2)
-       ($box-set! ret 1 r)
-       ($box-set! ret 2 i)
-       (cond
-         ((flonum? r)
-          ($box-set! ret 2 (inexact i)))
-         ((flonum? i)
-          ($box-set! ret 1 (inexact r))))
-       ret))))
+     (assert (and (real? r) (real? i)))
+     (cond
+       ((or (flonum? r) (flonum? i))
+        (let ((ret ($make-box ($make-box-header 'rcompnum #t (fxior number:compnum?) 2) 2)))
+          (let ((r (inexact r))
+                (i (inexact i)))
+            ($box-set! ret 0 r)
+            ($box-set! ret 1 i)
+            ret)))
+       (else
+        (let ((ret ($make-box ($make-box-header 'rcompnum #t (fxior number:compnum? number:exact?) 2) 2)))
+          ($box-set! ret 0 r)
+          ($box-set! ret 1 i)
+          ret))))))
 
 (define (pcompnum? obj)               ;polar complex number
-  (and ($box? obj) (eq? ($box-type obj) 'pcompnum)))
-(define (pcompnum-m x) (assert (pcompnum? x)) ($box-ref x 1))
-(define (pcompnum-a x) (assert (pcompnum? x)) ($box-ref x 2))
+  (and ($box? obj)
+       ($box-header-type-eq? ($box-type obj) 'pcompnum)))
+(define (pcompnum-m x) (assert (pcompnum? x)) ($box-ref x 0))
+(define (pcompnum-a x) (assert (pcompnum? x)) ($box-ref x 1))
 
 (define (make-pcompnum m a)
   (assert (and (real? m) (real? a)))
   (let lp ((m m) (a a))
     (let ((p (lambda (m a)
-               (let ((ret ($make-box 'pcompnum 3)))
-                 ($box-set! ret 0 2)
-                 ($box-set! ret 1 m)
-                 ($box-set! ret 2 a)
+               (let ((ret ($make-box ($make-box-header 'pcompnum #t
+                                                       (if (flonum? m)
+                                                           number:compnum?
+                                                           (fxior number:compnum? number:exact?))
+                                                       2)
+                                     2)))
+                 ($box-set! ret 0 m)
+                 ($box-set! ret 1 a)
                  ret))))
       (cond ((eqv? a 0)
              m)
@@ -200,9 +252,7 @@
 
 (define (compnum? obj)
   (and ($box? obj)
-       (case ($box-type obj)
-         ((pcompnum rcompnum) #t)
-         (else #f))))
+       ($box-header-type-eq? ($box-type obj) 'number number:compnum? number:compnum?)))
 
 (define ($display-number n p)
   (define (display-fixnum10 n p)
@@ -951,25 +1001,20 @@
   ;; for must be handled by $display-number, too.
   (or (fixnum? obj)
       (flonum? obj)
-      (int? obj)
-      (ratnum? obj)
-      (compnum? obj)))
+      (and ($box? obj) ($box-header-type-eq? ($box-type obj) 'number))))
 
 (define (complex? obj)
-  (or (real? obj)
-      (compnum? obj)))
+  (number? obj))
 
 (define (real? obj)
   (or (fixnum? obj)
       (flonum? obj)
-      (int? obj)
-      (ratnum? obj)))
+      (and ($box? obj) ($box-header-type-eq? ($box-type obj) 'number number:real? number:real?))))
 
 (define (rational? obj)
   (or (fixnum? obj)
       (and (flonum? obj) (flfinite? obj))
-      (int? obj)
-      (ratnum? obj)))
+      (and ($box? obj) ($box-header-type-eq? ($box-type obj) 'number number:real? number:real?))))
 
 (define (integer? obj)
   (or (fixnum? obj)
@@ -980,20 +1025,20 @@
   ;; #t if obj is = to some real
   (or (fixnum? obj)
       (flonum? obj)
-      (int? obj)
-      (ratnum? obj)
-      (and (compnum? obj)
-           (zero? (imag-part obj)))))
+      (and ($box? obj)
+           (or ($box-header-type-eq? ($box-type obj) 'number number:real? number:real?)
+               (and (compnum? obj)
+                    (zero? (imag-part obj)))))))
 
 (define (rational-valued? obj)
   ;; #t if obj is = to some rational
   (or (fixnum? obj)
       (and (flonum? obj) (flfinite? obj))
-      (int? obj)
-      (ratnum? obj)
-      (and (compnum? obj)
-           (and (zero? (imag-part obj))
-                (rational-valued? (real-part obj))))))
+      (and ($box? obj)
+           (or ($box-header-type-eq? ($box-type obj) 'number number:real? number:real?)
+               (and (compnum? obj)
+                    (and (zero? (imag-part obj))
+                         (rational-valued? (real-part obj))))))))
 
 (define (integer-valued? obj)
   ;; #t if obj is = to some integer
@@ -1005,22 +1050,18 @@
                 (integer-valued? (real-part obj))))))
 
 (define (exact? x)
-  (cond ((or (fixnum? x) (int? x) (ratnum? x)) #t)
+  (cond ((fixnum? x) #t)
         ((flonum? x) #f)
-        ((rcompnum? x)
-         (not (flonum? (rcompnum-r x))))
-        ((pcompnum? x)
-         (not (flonum? (pcompnum-m x))))
+        ((and ($box? x) ($box-header-type-eq? ($box-type x) 'number))
+         ($box-header-type-eq? ($box-type x) 'number number:exact? number:exact?))
         (else
          (assertion-violation 'exact? "Expected a number" x))))
 
 (define (inexact? x)
-  (cond ((or (fixnum? x) (int? x) (ratnum? x)) #f)
+  (cond ((fixnum? x) #f)
         ((flonum? x) #t)
-        ((rcompnum? x)
-         (flonum? (rcompnum-r x)))
-        ((pcompnum? x)
-         (flonum? (pcompnum-m x)))
+        ((and ($box? x) ($box-header-type-eq? ($box-type x) 'number))
+         ($box-header-type-eq? ($box-type x) 'number number:exact? 0))
         (else
          (assertion-violation 'inexact? "Expected a number" x))))
 
@@ -1132,8 +1173,7 @@
                      (fl=? (fixnum->flonum a) b)))
                ((int? b) #f)
                ((ratnum? b) #f)
-               ((rcompnum? b) #f)
-               ((pcompnum? b) #f)
+               ((compnum? b) (= b a))
                (else (bad-arg b))))
         ((flonum? a)
          (cond ((flonum? b) (fl=? a b))
@@ -1149,15 +1189,15 @@
                      (= (inexact a) b)))
                ((int? b) (cmp= a b))
                ((ratnum? b) #f)
-               ((rcompnum? b) #f)
-               ((pcompnum? b) #f)
+               ((compnum? b) (= b a))
                (else (bad-arg b))))
         ((ratnum? a)
-         (cond ((or (fixnum? b) (int? b) (rcompnum? b) (pcompnum? b)) #f)
+         (cond ((or (fixnum? b) (int? b)) #f)
                ((flonum? b) (= (inexact a) b))
                ((ratnum? b)
                 (and (= (numerator a) (numerator b))
                      (= (denominator a) (denominator b))))
+               ((compnum? b) (= b a))
                (else (bad-arg b))))
         ((rcompnum? a)
          (cond ((or (fixnum? b) (int? b)) #f)
@@ -1404,7 +1444,7 @@
     ((a b c)
      (max (max a b) c))
     ((a b c . x)
-     (fold-left max (max a b c) x))
+     (fold-left sys:max (max a b c) x))
     ((a)
      (unless (real? a)
        (assertion-violation 'max "Expected a real number" a))
@@ -1431,7 +1471,7 @@
     ((a b c)
      (min (min a b) c))
     ((a b c . x)
-     (fold-left min (min a b c) x))
+     (fold-left sys:min (min a b c) x))
     ((a)
      (unless (real? a)
        (assertion-violation 'min "Expected a real number" a))
@@ -1499,7 +1539,7 @@
     (() 0)
     ((a) (assert (number? a)) a)
     ((a b c d . x)
-     (fold-left + (+ a b c d) x))))
+     (fold-left sys:+ (+ a b c d) x))))
 
 (define *
   (case-lambda
@@ -1571,7 +1611,7 @@
     ((a b c)
      (* (* a b) c))
     ((a b c . x)
-     (fold-left * (* a b c) x))))
+     (fold-left sys:* (* a b c) x))))
 
 (define -
   (case-lambda
@@ -1728,7 +1768,7 @@
     ((a b c)
      (/ (/ a b) c))
     ((a b c . x)
-     (fold-left / (/ (/ a b) c) x))))
+     (fold-left sys:/ (/ (/ a b) c) x))))
 
 (define (abs x)
   (cond ((fixnum? x)
@@ -1954,7 +1994,7 @@
     ((u v w)
      (gcd (gcd u v) w))
     ((u v w . x)
-     (fold-left gcd (gcd u v w) x))))
+     (fold-left sys:gcd (gcd u v w) x))))
 
 ;; from the bignum book
 (define lcm
@@ -1968,7 +2008,7 @@
            0
            (div t c))))
     ((a b . x)
-     (fold-left lcm (lcm a b) x))))
+     (fold-left sys:lcm (lcm a b) x))))
 
 (define (numerator x)
   (define (err x)
@@ -2359,7 +2399,8 @@
          (assertion-violation 'expt "Expected numbers" base exponent))))
 
 (define (make-rectangular r i)
-  (assert (and (real? r) (real? i)))
+  (unless (and (real? r) (real? i))
+    (assertion-violation 'make-polar "Expected real numbers" r i))
   (make-rcompnum r i))
 
 (define (make-polar m a)
@@ -2766,61 +2807,18 @@
                                                    (digit-width)))))
              body ...))))))
 
-#;
-(begin
-  ;; This representation allocates digits immediately after the box
-  ;; header
-  (define ø
-    ($make-box ($make-box-header 'bignum #f 0 1) 1))
-  (define (make-int len sign . _)
-    (let* ((sgn (if (eqv? sign 1) 0 1))
-           (hdr ($make-box-header 'bignum #f sgn (fx+ len 1)))
-           (x ($make-box hdr (fx+ len 1))))
-      ($box-set! x 0 len)
-      x))
-  (define (int? obj)
-    (and ($box? obj)
-         (let ((t ($box-type obj)))
-           (and ($box-header? t)
-                (eqv? 1 ($box-header-type t))))))
-  (define (int-used x)
-    ;; XXX: Deprecated. In the bnXYZ and bignumXYZ procedures this
-    ;; should be int-size. In the int-XYZ procedures this should not
-    ;; be used, but should be passed as arguments.
-    ($box-ref x 0))
-  (define (int-used-set! x v)
-    ;; (unless (fx<=? v (int-size v)))
-    ;; (unless (fx<=? v (int-used v)))
-    ($box-set! x 0 v))
-  (define (int-sign x)
-    (if (eqv? 0 ($box-header-value ($box-type x))) 1 -1))
-  (define (int-sign-set! x sign)
-    (let* ((ohdr ($box-type x))
-           (sgn (if (eqv? sign 1) 0 1))
-           (len ($box-header-length ohdr))
-           (hdr ($make-box-header 'bignum #f sgn len)))
-      ($box-type-set! x hdr)))
-  (define (int-digits x) x)
-  (define (int-size x) ($box-header-length ($box-type x)))
-  (define (int-sign=? x y)
-    (eq? ($box-header-value ($box-type x))
-         ($box-header-value ($box-type y))))
-  (define (digit-ref x i)
-    ($box-ref x (fx+ i 1)))
-  (define (digit-set! x i v)
-    ($box-set! x (fx+ i 1) v)))
-
 (begin
   ;; This representation has the digits in a vector
   (define make-int
     (case-lambda
       ((len sign . _)
-       (let ((i ($make-box ($make-box-header 'bignum #t 0 3) 3)))
+       (let ((i ($make-box ($make-box-header 'bignum #t
+                                             (fxior number:exact? number:real?)
+                                             3)
+                           3)))
          ($box-set! i 0 len)
          ($box-set! i 1 sign)
-         (if (eqv? len 0)
-             ($box-set! i 2 '#())
-             ($box-set! i 2 (make-vector len 0)))
+         ($box-set! i 2 (make-vector len 0))
          i))))
   (define ø (make-int 0 1))
   (define (int? obj)

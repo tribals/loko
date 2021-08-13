@@ -42,11 +42,11 @@ tag_void = 0b0000000000001111
 tag_seek_mark = 0b1000000000001111 | 1<<63
 tag_box_header = 0b0100000000001111
 
-btag_bignum = 0x01000000
-btag_ratnum = 0x02000000
-btag_symbol = 0x03000000
-btag_port = 0x04000000
-btag_rtd = 0x05000000
+btag_bignum = 0x40000000
+btag_ratnum = 0x43000000
+btag_symbol = 0x01000000
+btag_port   = 0x02000000
+btag_rtd    = 0x04000000
 
 mask_char  = 0xff
 mask_flonum = 0xff
