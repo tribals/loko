@@ -3012,8 +3012,11 @@
 
   (define (cg-closure x ctxt env)
     ;; Closures: label, info, free*.
-    ;; Info (box): 'info, length, # free vars, name, source,
-    ;; entry-label, end-label.
+    (define-record-type info
+      (sealed #t)
+      (nongenerative loko-procinfo-555bfd14-d155-420f-a058-8ccd8ab0301e)
+      (fields name (mutable free-length) source label end-label))
+    (define info-rtd (record-type-descriptor info))
     (when debug
       (display (if (combinator? x) "A COMBINATOR: " "A CLOSURE: "))
       (write (record->sexpr x)) (newline)
@@ -3022,15 +3025,12 @@
            (info (vector 'info (proc-label c)))
            (name (encode-const (proc-name c)))
            (source (encode-const (proc-source c))))
-      ;; TODO: remove "false" free variables from closures, e.g.
-      ;; references to procedures with known locations (or is it
-      ;; references to combinators?).
       (emit-data '(%align 16 0))
       (emit-data `(%label ,info))
-      (emit-data `(%u64 ,(immediate 'info)
-                        ,(immediate 6)
+      (emit-data `(%u64 ,(encode-const (make-const info-rtd #f))
+                        ,name
                         ,(immediate (length (closure-free* x)))
-                        ,name ,source
+                        ,source
                         (<< ,(proc-label c) ,(shift 'fixnum))
                         (<< ,(proc-end-label c) ,(shift 'fixnum))))
       (cond ((combinator? x)

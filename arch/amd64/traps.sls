@@ -149,11 +149,10 @@
 
 ;; See invoke-error in (loko arch amd64 lib).
 (define (raise-trap* category closure rip irritants)
-  (define (info? x) (and ($box? x) (eq? ($box-type x) 'info)))
-  (define (info-name x) ($box-ref x 2))
-  (define (info-source x) ($box-ref x 3))
-  (define (info-label x) ($box-ref x 4))
-  (define (info-end-label x) ($box-ref x 5))
+  (define-record-type info
+    (sealed #t)
+    (nongenerative loko-procinfo-555bfd14-d155-420f-a058-8ccd8ab0301e)
+    (fields name (mutable free-length) source label end-label))
   (define disasm-rip rip)
   (define (copy-inst addr)
     (and (fx<=? (* 2 1024 1024) addr (expt 2 32))

@@ -25,7 +25,7 @@
 (library (loko arch amd64 objects)
   (export
     car-offset cdr-offset
-    tag mask shift btag box-header-type-eq-mask
+    tag mask shift btag box-header-type-eq-mask box-header
     immediate
     encode-object
     amd64-fixnum-width

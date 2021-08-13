@@ -146,30 +146,25 @@
            (x (pass-values x)))
       (record->sexpr x))))
 
-(define PROCEDURE-INFO:NAME 2)
-(define PROCEDURE-INFO:SOURCE 3)
+(define-record-type info
+  (sealed #t)
+  (nongenerative loko-procinfo-555bfd14-d155-420f-a058-8ccd8ab0301e)
+  (fields name (mutable free-length) source label end-label))
 
 ;; Takes a proc record and creates a procedure-info object.
 (define (make-procedure-info proc)
-  (let ((ret ($make-box 'info 6)))
-    ($box-set! ret 0 5)
-    ($box-set! ret 1 #f)
-    ($box-set! ret PROCEDURE-INFO:NAME (const-value (proc-name proc)))
-    ($box-set! ret PROCEDURE-INFO:SOURCE (const-value (proc-source proc)))
-    ($box-set! ret 4 #f)
-    ($box-set! ret 5 #f)
-    ret))
+  (make-info (const-value (proc-name proc)) #f (const-value (proc-source proc)) #f #f))
 
 ;; Replace the existing procedure-info on proc with the given one.
 ;; This is a sensitive operation because the GC uses the info to
 ;; determine the size of the closure.
 (define ($procedure-info-set*! proc info)
-  (when (not ($box-ref info 1))
+  (when (not (info-free-length info))
     ;; record->eval-tree doesn't know how the size of the closure
     ;; created by eval-core, so setting it is delayed until now. This
     ;; means the same closure out of record->eval-tree must never we
     ;; handled by two different lambdas in eval-core.
-    ($box-set! info 1 ($box-ref ($procedure-info proc) 1)))
+    (info-free-length-set! info (info-free-length ($procedure-info proc))))
   ($procedure-info-set! proc info))
 
 ;; Replaces primitive references with procedures. Replaces variables
@@ -238,8 +233,8 @@
   (pass x))
 
 (define (arity-assertion info num-expect args)
-  (let ((name ($box-ref info PROCEDURE-INFO:NAME))
-        (source ($box-ref info PROCEDURE-INFO:SOURCE)))
+  (let ((name (info-name info))
+        (source (info-source info)))
     (raise
       (condition
        (make-assertion-violation)

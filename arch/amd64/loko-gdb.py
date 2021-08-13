@@ -252,9 +252,10 @@ class LokoProcedurePrinter(LokoPrinter):
         self.val = val
         self.entry = deref(self.val, 0)
         self.info = deref(self.val, 1)
-        self.freevars = deref(self.info, 2)
-        self.name = deref(self.info, 3)
-        self.source = deref(self.info, 4)
+
+        self.name = deref(self.info, 0+1)
+        self.freevars = deref(self.info, 1+1)
+        self.source = deref(self.info, 2+1)
 
     def to_string(self):
         if self.freevars != 0:
@@ -263,12 +264,14 @@ class LokoProcedurePrinter(LokoPrinter):
             return "#<procedure>"
 
     def children(self):
-        yield 'name', self.name
-        # FIXME: This should be returned as a linker symbol
-        yield 'entry', hex(self.entry)
-        yield 'source', self.source
-        yield 'num-free', self.freevars
-        # FIXME: get all free variables
+        yield 'entry', self.entry.cast(gdb.lookup_type("void").pointer())
+        yield 'info', self.info
+
+        # TODO: Enable this once top-level values are not part of
+        # closures. For now it's just too spammy.
+
+        # for i in range(self.freevars):
+        #     yield "free%i" % i, deref(self.val, 2+i)
 
 
 class LokoImmsymPrinter(LokoPrinter):
@@ -428,7 +431,7 @@ class LokoUnwinder(Unwinder):
 
 gdb.pretty_printers.append(loko_lookup_function)
 
-# For some reason gdb.lookup_global_symbol does not.
+# For some reason gdb.lookup_global_symbol does not work.
 table = gdb.parse_and_eval("&bootstrap_unwind_table")
 if table is None:
     print("Failed to get the address of bootstrap_unwind_table")
