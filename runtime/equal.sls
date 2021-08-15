@@ -34,28 +34,28 @@
     (only (loko runtime utils) bytevector-hash)
     (only (loko runtime arithmetic) int? ratnum? compnum? pcompnum? rcompnum?)
     (only (loko system $primitives) $immsym? $object->fixnum $void?
-          $box? $box-type))
+          $box? $box-type $box-header-type-eq?))
 
 (define (eq? x y) (sys:eq? x y))
 
 (define (eqv? x y)
   (cond ((sys:eq? x y))
-        (($box? x)
+        ((not ($box? x)) #f)
+        (else
          (cond
            ((not ($box? y)) #f)
-           #;
-           ((flonum? x)
-            (and (flonum? y)
-                 (eq? (flsign x) (flsign y))
-                 (fl=? x y)))
-           ((int? x) (and (int? y) (= x y)))
-           ((ratnum? x) (and (ratnum? y) (= x y)))
-           ((compnum? x)
-            (and (compnum? y)
-                 (if (exact? x) (exact? y) (not (exact? y)))
-                 (= x y)))
-           (else #f)))
-        (else #f)))
+           (else
+            (let ((tx ($box-type x)))
+              (cond ((not ($box-header-type-eq? tx 'number))
+                     #f)
+                    ;; The box type encodes exactness and the
+                    ;; numerical data type.
+                    ((not (eq? tx ($box-type y)))
+                     #f)
+                    (else
+                     ;; TODO: This generates an unnecessary open coded
+                     ;; fx=?.
+                     (= x y)))))))))
 
 (define (make-xorshift32 seed)
   ;; http://www.jstatsoft.org/v08/i14/paper
