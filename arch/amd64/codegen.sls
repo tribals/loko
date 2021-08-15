@@ -2422,7 +2422,11 @@
                  (preg (reg))
                  (chreg 'rcx) (chreg32 'ecx) (chreg8 'cl)
                  (buf (reg))
-                 (wpos (reg)))
+                 (wpos (reg))
+                 (port:buffer 1)
+                 (port:buffer-wpos 4)
+                 (port:buffer-wend 5)
+                 (port:nl 6))
             (emit `(mov ,preg ,(cg port 'value env #f)))
             (emit `(mov ,chreg ,(cg ch/byte 'value env #f)))
             (case name
@@ -2444,11 +2448,14 @@
                       `(and ,tmp ,test-mask)
                       `(cmp ,tmp ,test-tag)
                       `(jne ,fallback))))       ;test the port
-            (emit `(mov ,buf (mem64+ ,preg ,(fx- (tag 'box)) ,(* 8 1)))
-                  `(mov ,wpos (mem64+ ,preg ,(fx- (tag 'box)) ,(* 8 4)))
-                  `(cmp ,wpos (mem64+ ,preg ,(fx- (tag 'box)) ,(* 8 5)))
+            (emit `(mov ,buf (mem64+ ,preg ,(fx- (tag 'box)) ,(* 8 port:buffer)))
+                  `(mov ,wpos (mem64+ ,preg ,(fx- (tag 'box)) ,(* 8 port:buffer-wpos)))
+                  `(cmp ,wpos (mem64+ ,preg ,(fx- (tag 'box)) ,(* 8 port:buffer-wend)))
                   `(je ,fallback))        ;test: wpos != wend
-            (emit `(add (mem64+ ,preg ,(fx- (tag 'box)) ,(* 8 4)) ,(immediate 1)))
+            (when (eq? name 'put-char)
+              (emit `(cmp ,chreg (mem64+ ,preg ,(fx- (tag 'box)) ,(* 8 port:nl)))
+                    `(je ,fallback)))      ;newline?
+            (emit `(add (mem64+ ,preg ,(fx- (tag 'box)) ,(* 8 port:buffer-wpos)) ,(immediate 1)))
             (emit `(sar ,wpos ,(shift 'fixnum)))
             (case name
               ((put-u8)
@@ -2473,7 +2480,10 @@
                  (preg (reg))
                  (buf (reg))
                  (rpos (reg))
-                 (ret (reg)))
+                 (ret (reg))
+                 (port:buffer 1)
+                 (port:buffer-rpos 2)
+                 (port:buffer-rend 3))
             (let-values ([(test-mask test-tag)
                           (case name
                             ((get-char lookahead-char)
@@ -2486,13 +2496,13 @@
                       `(and ,tmp ,test-mask)
                       `(cmp ,tmp ,test-tag)
                       `(jne ,fallback)))       ;test the port
-              (emit `(mov ,buf (mem64+ ,preg ,(fx- (tag 'box)) 8))
-                    `(mov ,rpos (mem64+ ,preg ,(fx- (tag 'box)) 8 8))
-                    `(cmp ,rpos (mem64+ ,preg ,(fx- (tag 'box)) 8 8 8))
+              (emit `(mov ,buf (mem64+ ,preg ,(fx- (tag 'box)) ,(* 8 port:buffer)))
+                    `(mov ,rpos (mem64+ ,preg ,(fx- (tag 'box)) ,(* 8 port:buffer-rpos)))
+                    `(cmp ,rpos (mem64+ ,preg ,(fx- (tag 'box)) ,(* 8 port:buffer-rend)))
                     `(je ,fallback))        ;test: rpos != rend
               (case name
                 ((get-u8 get-char)
-                 (emit `(add (mem64+ ,preg ,(fx- (tag 'box)) 8 8) 8))))
+                 (emit `(add (mem64+ ,preg ,(fx- (tag 'box)) ,(* 8 port:buffer-rpos)) ,(immediate 1)))))
               (case name
                 ((get-u8 lookahead-u8)
                  (emit `(sar ,rpos ,(shift 'fixnum))

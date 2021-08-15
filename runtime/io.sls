@@ -324,6 +324,7 @@
    (mutable buffer-rend)
    (mutable buffer-wpos)
    (mutable buffer-wend)
+   (mutable nl)                         ;#\newline or #f
 
    ;; Hooks
    (mutable sink)
@@ -336,7 +337,6 @@
    id
    (mutable file-descriptor)            ;fd or #f
    transcoder
-   (mutable nl)                         ;#\newline or #f
    (mutable cvar)
    (mutable reader)
    (mutable at-eof))
@@ -365,9 +365,9 @@
                      #f))
              (reader #f)
              (at-eof #f))
-         (p flags buffer buffer-rpos buffer-rend buffer-wpos buffer-wend
+         (p flags buffer buffer-rpos buffer-rend buffer-wpos buffer-wend nl
             sink source getpos setpos closer extractor
-            id file-descriptor transcoder nl cvar reader at-eof))))))
+            id file-descriptor transcoder cvar reader at-eof))))))
 
 (define (port-buffer-mode p)
   (unless (port? p)
