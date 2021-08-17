@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -377,11 +377,14 @@
          ((fl<? xmag 1.0)
           ;; atan(x) = x - x³/3 + x⁵/5 - x⁷/7 + x⁹/9 + …, if |x| < 1
           (do ((xx (fl* x x))
-               (x^n x (fl* x^n xx))
+               (x^n xmag (fl* x^n xx))
                (n 1.0 (fl+ n 2.0))
                (sign 1.0 (fl- sign))
                (ret 0.0 (fl+ ret (fl* sign (fl/ x^n n)))))
-              ((fl<=? x^n 1e-20) ret)))
+              ((fl<=? x^n 1e-20)
+               (if (or (flnegative? x) (eqv? x -0.0))
+                   (fl- ret)
+                   ret))))
          ((fl=? x -inf.0) (fl- pi/2))
          ((flnan? x) x)
          ((fl=? xmag 1.0) (fl* x pi/4))
@@ -393,25 +396,30 @@
           (fl- pi/2 (flatan (fl/ 1.0 x)))))))
     ((y x)
      (cond
-       ((flnan? x) x)
-       ((flnan? y) y)
-       ((fl=? y +inf.0)
-        (cond ((fl=? x +inf.0) pi/4)
-              ((fl=? x -inf.0) (fl- pi pi/4))
-              (else pi/2)))
-       ((fl=? y -inf.0)
-        (cond ((fl=? x +inf.0) (fl- pi/4))
-              ((fl=? x -inf.0) (fl- pi/4 pi))
-              (else (fl- pi/2))))
+       ((not (flfinite? y))
+        (cond
+          ((flnan? x) x)
+          ((fl=? y +inf.0)
+           (cond ((fl=? x +inf.0) pi/4)
+                 ((fl=? x -inf.0) (fl- pi pi/4))
+                 (else pi/2)))
+          ((fl=? y -inf.0)
+           (cond ((fl=? x +inf.0) (fl- pi/4))
+                 ((fl=? x -inf.0) (fl- pi/4 pi))
+                 (else (fl- pi/2))))
+          (else #;+nan.0 y)))
        ((fl>? x 0.0)
         (flatan (fl/ y x)))
        ((or (fl<? x 0.0) (eqv? x -0.0))
         (cond
+          ((eqv? y 0.0) pi)
+          ((eqv? y -0.0) (- pi))
           ((or (fl>? y 0.0) (eqv? y 0.0))
            (fl+ (flatan (fl/ y x)) pi))
           (else
            (fl- (flatan (fl/ y x)) pi))))
-       ;; x is zero
+       ((flnan? x) x)
+       ;; x is +0.0
        ((eqv? y -0.0)
         -0.0)
        ((fl>? y 0.0)
