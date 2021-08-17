@@ -2253,25 +2253,20 @@ complex?, so no flag is needed.
        ((or (fixnum? z) (int? z) (ratnum? z))
         (flatan (inexact z)))
        ((or (eqv? z -i) (eqv? z +i))
-        ;; XXX: It could be anything or nothing?
-        -inf.0)
+        (assertion-violation 'atan "Undefined" z))
        (else
-        (* 1/2+i (log (/ (+ +i z)
-                         (- +i z)))))))
+        (let ((iz (* +i z)))
+          (/ (- (log (+ 1 iz))
+                (log (- 1 iz)))
+             +2i)))))
     ((y x)
+     (when (and (eqv? y 0) (eqv? x 0))
+       (assertion-violation 'atan "Undefined" y x))
      (unless (and (real? y) (real? x))
        (assertion-violation 'atan "Expected real numbers" y x))
-     (cond
-       ((eqv? y 0)
-        (cond
-          ((eqv? x 0)
-           (assertion-violation 'atan "Undefined" y x))
-          ((or (negative? x) (eqv? x -0.0))
-           pi)
-          (else
-           0.0)))
-       (else
-        (flatan (inexact y) (inexact x)))))))
+     ;; XXX: If compnums can be mixed exactness, then x=0, y=±0.0 is a
+     ;; special case.
+     (flatan (inexact y) (inexact x)))))
 
 (define (sqrt z)
   (cond ((and (flonum? z) (fl>=? z 0.0))
