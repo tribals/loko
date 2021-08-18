@@ -21,6 +21,7 @@ Sadly the Guile support in gdb was bit rotten when this was written.
 """
 
 import gdb
+import struct
 import re
 
 # Matches typetags.py and (loko arch amd64 objects)
@@ -42,11 +43,13 @@ tag_void = 0b0000000000001111
 tag_seek_mark = 0b1000000000001111 | 1<<63
 tag_box_header = 0b0100000000001111
 
-btag_bignum = 0x40000000
-btag_ratnum = 0x43000000
-btag_symbol = 0x01000000
-btag_port   = 0x02000000
-btag_rtd    = 0x04000000
+btag_bignum   = 0x40000000
+btag_ratnum   = 0x43000000
+btag_symbol   = 0x01000000
+btag_port     = 0x02000000
+btag_rtd      = 0x04000000
+btag_pcompnum = 0x46000000
+btag_rcompnum = 0x49000000
 
 mask_char  = 0xff
 mask_flonum = 0xff
@@ -67,6 +70,7 @@ shift_boolean = 8
 shift_singular = 8
 shift_void = 16
 shift_boxhdr_value = 16
+shift_flonum = 32
 
 value_false = tag_boolean
 
@@ -95,6 +99,10 @@ class LokoCharPrinter(LokoPrinter):
     def to_string(self):
         return "#\\%c" % (self.val >> shift_char)
 
+class LokoFlonumPrinter(LokoPrinter):
+    def to_string(self):
+        v, = struct.unpack("=f", struct.pack("=i", (self.val >> shift_flonum)))
+        return "%f" % v
 
 class LokoVoidPrinter(LokoPrinter):
     def to_string(self):
@@ -247,6 +255,19 @@ class LokoRtdPrinter(object):
             self.names, self.mutable)
 
 
+class LokoRcompnumPrinter(object):
+    def __init__(self, val, boxheader):
+        self.i = deref(val, 1)
+        self.r = deref(val, 2)
+
+    def display_hint(self):
+        return 'pcompnum'
+
+    def children(self):
+        yield "imag", self.i
+        yield "real", self.r
+
+
 class LokoProcedurePrinter(LokoPrinter):
     def __init__(self, val):
         self.val = val
@@ -351,6 +372,8 @@ def loko_lookup_function(val):
                     return LokoBignumPrinter(val, boxheader)
                 elif int(boxheader) & mask_boxhdr_type == btag_rtd:
                     return LokoRtdPrinter(val, boxheader)
+                elif int(boxheader) & mask_boxhdr_type == btag_rcompnum:
+                    return LokoRcompnumPrinter(val, boxheader)
 
             return LokoBoxPrinter(val, boxheader)
 
@@ -375,6 +398,8 @@ def loko_lookup_function(val):
                 return LokoSingularPrinter('#t')
         if tag8 == tag_char:
             return LokoCharPrinter(val)
+        if tag8 == tag_flonum:
+            return LokoFlonumPrinter(val)
 
         tag16 = int(val) & 0xffff
         if tag16 == tag_void:
