@@ -107,7 +107,7 @@ complex?, so no flag is needed.
     $display-number                     ;for the printer
     bitwise-lsr
     ;; For (loko runtime equal)
-    int? cmp= ratnum? compnum? pcompnum? rcompnum?)
+    int? ratnum? compnum? pcompnum? rcompnum? eqv=?)
   (import
     (except (rnrs)
             number? complex? real? rational? integer?
@@ -1159,6 +1159,22 @@ complex?, so no flag is needed.
                     ret
                     (lp (car e) (cdr e)
                         (and (CMP d (car e)) ret)))))))))))
+
+;; This is the fallthrough in eqv? for when it decides the numbers are
+;; similar enough in type that it should call =. But first this needs
+;; to distinguish between 0.0 and -0.0, which = does not do.
+(define (eqv=? a b)
+  (cond ((exact? a)
+         (= a b))
+        ((rcompnum? a)
+         (and (eqv? (rcompnum-r a) (rcompnum-r b))
+              (eqv? (rcompnum-i a) (rcompnum-i b))))
+        ((pcompnum? a)
+         (and (eqv? (pcompnum-m a) (pcompnum-m b))
+              (eqv? (pcompnum-a a) (pcompnum-a b))))
+        ;;((dflonum? a) )
+        (else
+         (= a b))))
 
 (define-comparator (= a b)
   (define (bad-arg x)

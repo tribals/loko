@@ -32,7 +32,7 @@
     (prefix (rnrs) sys:)
     (rnrs mutable-pairs)
     (only (loko runtime utils) bytevector-hash)
-    (only (loko runtime arithmetic) int? ratnum? compnum? pcompnum? rcompnum?)
+    (only (loko runtime arithmetic) int? ratnum? compnum? pcompnum? rcompnum? eqv=?)
     (only (loko system $primitives) $immsym? $object->fixnum $void?
           $box? $box-type $box-header-type-eq?))
 
@@ -53,9 +53,7 @@
                     ((not (eq? tx ($box-type y)))
                      #f)
                     (else
-                     ;; TODO: This generates an unnecessary open coded
-                     ;; fx=?.
-                     (= x y)))))))))
+                     (eqv=? x y)))))))))
 
 (define (make-xorshift32 seed)
   ;; http://www.jstatsoft.org/v08/i14/paper
