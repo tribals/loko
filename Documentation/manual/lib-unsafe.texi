@@ -1,6 +1,6 @@
 @c -*-texinfo-*-
 @c Loko Scheme Developer's Manual.
-@c Copyright © 2019 Göran Weinholt
+@c Copyright © 2019, 2021 Göran Weinholt
 @c See loko.texi for the license.
 
 @node Unsafe procedures
@@ -132,6 +132,23 @@ Returns unspecified values.
 Read @var{n} units of u8, u16 or u32, respectively, from I/O bus
 address @var{busaddr} and write them to memory starting at linear
 address @var{addr}.
+
+The address @var{addr} must be naturally aligned to the size of the
+writes. Otherwise an @code{&assertion} is raised.
+
+Returns unspecified values.
+@end deffn
+
+@deffn Procedure put-i/o-u8-n busaddr addr n
+@deffnx Procedure put-i/o-u16-n busaddr addr n
+@deffnx Procedure put-i/o-u32-n busaddr addr n
+
+Write @var{n} units of u8, u16 or u32, respectively, to I/O bus
+address @var{busaddr} while reading them from memory starting at
+linear address @var{addr}.
+
+The address @var{addr} must be naturally aligned to the size of the
+reads. Otherwise an @code{&assertion} is raised.
 
 Returns unspecified values.
 @end deffn

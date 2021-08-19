@@ -333,6 +333,27 @@
                      `(out dx ,eax)))))
       (cg-void ctxt)))
 
+  (define (cg-put-i/o-n mem+ operand* ctxt env)
+    ;; put-i/o-uXX-n port address count.
+    (match operand*
+      [(port address count)
+       (let ((Tcount (reg)) (Taddress (reg)))
+         (emit `(mov ,Tcount ,(cg count 'value env #f)))
+         (emit `(mov ,Taddress ,(cg address 'value env #f)))
+         (emit `(mov rdx ,(cg port 'value env #f))
+               `(sar edx ,(shift 'fixnum)))
+         ;; Load rcx with the number of uXX units to be written.
+         (emit `(mov rcx ,Tcount)
+               `(sar rcx ,(fx+ (shift 'fixnum)
+                               (case mem+
+                                 ((mem8+) 0)
+                                 ((mem16+) 1)
+                                 ((mem32+) 2))))
+               `(mov rsi ,Taddress)
+               `(sar rsi ,(shift 'fixnum)) ;address, in bytes
+               `(rep.outs dx (,mem+ rsi)))
+         (cg-void ctxt))]))
+
   (define (cg-get-mem mem+ movzx/sx reg operand* ctxt env)
     ;; (get-mem-uNN addr). addr must be aligned. XXX: make sure
     ;; that the optimizer never removes these loads.
@@ -2005,13 +2026,15 @@
       ((get-i/o-u8) (cg-get-i/o 'al operand* ctxt env))
       ((put-i/o-u8) (cg-put-i/o 'al operand* ctxt env))
       ((get-i/o-u8-n!) (cg-get-i/o-n! 'mem8+ operand* ctxt env))
+      ((put-i/o-u8-n) (cg-put-i/o-n 'mem8+ operand* ctxt env))
       ((get-i/o-u16) (cg-get-i/o 'ax operand* ctxt env))
       ((put-i/o-u16) (cg-put-i/o 'ax operand* ctxt env))
       ((get-i/o-u16-n!) (cg-get-i/o-n! 'mem16+ operand* ctxt env))
+      ((put-i/o-u16-n) (cg-put-i/o-n 'mem16+ operand* ctxt env))
       ((get-i/o-u32) (cg-get-i/o 'eax operand* ctxt env))
       ((put-i/o-u32) (cg-put-i/o 'eax operand* ctxt env))
       ((get-i/o-u32-n!) (cg-get-i/o-n! 'mem32+ operand* ctxt env))
-      ;; TODO: put-i/o-uNN-n
+      ((put-i/o-u32-n) (cg-put-i/o-n 'mem32+ operand* ctxt env))
       ((get-mem-u8) (cg-get-mem 'mem8+ 'movzx 'eax operand* ctxt env))
       ((get-mem-u16) (cg-get-mem 'mem16+ 'movzx 'eax operand* ctxt env))
       ((get-mem-u32) (cg-get-mem 'mem32+ 'mov 'eax operand* ctxt env))

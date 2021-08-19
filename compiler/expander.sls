@@ -1156,6 +1156,7 @@
     (get-i/o-u8    lsu) (get-i/o-u16    lsu) (get-i/o-u32    lsu)
     (put-i/o-u8    lsu) (put-i/o-u16    lsu) (put-i/o-u32    lsu)
     (get-i/o-u8-n! lsu) (get-i/o-u16-n! lsu) (get-i/o-u32-n! lsu)
+    (put-i/o-u8-n  lsu) (put-i/o-u16-n  lsu) (put-i/o-u32-n  lsu)
     (get-mem-u8    lsu) (get-mem-u16    lsu) (get-mem-u32    lsu) (get-mem-s61 lsu)
     (put-mem-u8    lsu) (put-mem-u16    lsu) (put-mem-u32    lsu) (put-mem-s61 lsu)
     (syscall       lsu)

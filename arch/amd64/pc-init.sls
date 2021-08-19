@@ -214,10 +214,10 @@
 (define (init-early-debug-console-driver)
   (define debugcon #xe9)
   (define (debug-put bv start count)
-    (do ((end (fx+ start count))
-         (i start (fx+ i 1)))
-        ((fx=? i end) count)
-      (put-i/o-u8 debugcon (bytevector-u8-ref bv i))))
+    (put-i/o-u8-n debugcon
+                  (fx+ (bytevector-address bv) start)
+                  count)
+    count)
   ($init-standard-ports (lambda _ 0) debug-put debug-put
                         (buffer-mode none) (eol-style crlf)))
 

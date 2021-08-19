@@ -741,6 +741,12 @@
                (bitwise-ior rdi
                             (operand (caddr inst))
                             (register 'rcx)))))
+    ((rep.outs)
+     (values 'store
+             (bitwise-ior (register 'rsi) (register 'rcx))
+             (bitwise-ior (register 'dx)
+                          (register 'rsi)
+                          (register 'rcx))))
     ((push)
      (values 'push (register 'rsp)
              (bitwise-ior (register 'rsp) (operand (cadr inst)))))
