@@ -1,3 +1,57 @@
+# Version 0.9.0
+
+This version fixes bugs, improves performance and adds features.
+Some notable changes follow. See git for a full list of changes.
+
+## Compiler
+
+* Fixed an edge case in the code generation for (fx<=? a x b).
+
+* Fixed the inlining of `memq` for constant lists of length one.
+
+* R6RS record optimizations have been implemented. They are not yet
+  completely optimized. Notably, custom prototypes and constructors
+  for inherited record are not yet as efficient as they could be.
+  See <https://weinholt.se/articles/record-type-representation-trick/>
+  for details on the record representation.
+
+## Architecture support (amd64)
+
+* Various performance improvements, including: open coding of char/u8
+  port operations, open coding of all c{a,d}r procedures, and open
+  coding of the base record constructor and `vector`.
+
+## Runtime & libraries
+
+* Fixed `textual-port?` and `binary-port?` in `(scheme base)`. They
+  now handle any type of object, not just ports.
+
+* Fixed `bytevector->{uint,sint}-list` for size 1.
+
+* Fixed `rational?` for flonums.
+
+* Fixed `flatan` edge cases.
+
+* New primitives for use in drivers: `put-i/o-u8-n`, `put-i/o-u16-n`
+  and `put-i/o-u32-n`. These provide access to the repeated I/O port
+  write operation in the CPU.
+
+* Hashtables are now faster and no longer leak memory for deleted keys.
+
+* Transcoded ports are faster after some leftover debug code was
+  removed.
+
+* `eqv?` is significantly faster because of faster type comparisons.
+  It also no longer allocates memory.
+
+* The standard hash procedures are now faster, with hopefully O(1)
+  time complexity, even for larger objects. To accomplish this, not
+  all bits of information in the input are used.
+
+## Samples
+
+* Added a sample that shows how to use KVM virtualization on Linux.
+
 # Version 0.8.0
 
 This version fixes bugs, improves performance and adds features.
