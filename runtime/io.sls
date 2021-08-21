@@ -132,7 +132,8 @@
     (only (loko runtime symbols) $gensym-generate-names!)
     (only (loko runtime records) record-writer)
     (only (loko system fibers) make-cvar signal-cvar! wait)
-    (only (loko) make-parameter parameterize)
+    (only (loko) make-parameter parameterize
+          string-truncate! bytevector-truncate!)
     (loko system $primitives)
     (loko compiler compat)
     (loko system fibers))
@@ -771,14 +772,6 @@
      ($input-port-ready? p))
     (() (u8-ready? (current-input-port*)))))
 
-(define (bytevector-shrink! src n)
-  ;; TODO: do this without copying
-  (if (fx=? n (bytevector-length src))
-      src
-      (let ((dst (make-bytevector n)))
-        (bytevector-copy! src 0 dst 0 n)
-        dst)))
-
 (define (get-bytevector-n p n)
   (unless (fx>=? n 0)
     (assertion-violation 'get-bytevector-n
@@ -810,7 +803,7 @@
                    (if (eqv? bytes 0)   ;early eof
                        (if (eqv? i 0)
                            (eof-object)
-                           (bytevector-shrink! dst i))
+                           (bytevector-truncate! dst i))
                        (lp (fx+ i bytes) (fx- remaining bytes))))))))))))
 
 (define (get-bytevector-n! p dst start n)
@@ -862,7 +855,7 @@
           ((eqv? rpos 0)
            (port-buffer-set! p (make-bytevector (bytevector-length buf)))
            (port-buffer-rpos-set! p rend)
-           (bytevector-shrink! buf rend))
+           (bytevector-truncate! buf rend))
           (else
            (let* ((n (fx- rend rpos))
                   (bv (make-bytevector n)))
@@ -1029,7 +1022,7 @@
          (set! buf #vu8())
          (set! pos 0)
          (trace "extracting " position " bytes from " buffer)
-         (bytevector-shrink! buffer position)))
+         (bytevector-truncate! buffer position)))
      (define (write! bv start count)
        (trace "-write! bv=" bv " start=" start " count=" count " buf=" buf)
        (grow! (fx+ pos count))
@@ -1079,20 +1072,13 @@
            (set! buf new))
         (string-set! new i (string-ref buf i)))))
   (define (string-extractor)
-    ;; TODO: the buffer could actually be shrunk by the GC
     (flush-output-port port)
     (let ((buffer buf)
           (position pos))
       (set! buf "")
       (set! pos 0)
       (trace "extracting " position " chars from '" buffer "'")
-      (if (fx=? (string-length buffer) position)
-          buffer
-          (do ((ret (make-string position))
-               (i 0 (fx+ i 1)))
-              ((fx=? i position)
-               ret)
-            (string-set! ret i (string-ref buffer i))))))
+      (string-truncate! buffer position)))
   (define (write! str start count)
     (trace "-write! string=" str " start=" start " count=" count " buf='" buf "'")
     (grow! (fx+ pos count))

@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -25,7 +25,9 @@
     string=? string<? string>? string<=? string>=?
     substring string-append string->list list->string
     string-for-each string-copy
-    string-fill! string-set!)
+    string-fill! string-set!
+
+    string-truncate!)
   (import
     (except (rnrs)
             string? make-string string string-length string-ref
@@ -202,4 +204,13 @@
   (do ((len (string-length s))
        (i 0 (fx+ i 1)))
       ((fx=? i len))
-    (string-set! s i c))))
+    (string-set! s i c)))
+
+;; (loko)
+
+(define (string-truncate! str n)
+  (cond ((eqv? n 0)
+         "")
+        (else
+         (assert (fx<=? 0 n (string-length str)))
+         ($string-truncate! str n)))))

@@ -1565,6 +1565,25 @@
                  `(or ,req ,seek-tag)
                  `(mov (mem64+ ,ret 8 ,(fx- (tag 'bytevector))) ,req)))
          ret))
+      (($bytevector-truncate!)              ;UNSAFE
+       (match operand*
+         [(bv^ n^)
+          (let ((bv (reg)) (len (reg)) (req (reg)))
+            (emit `(mov ,bv ,(cg bv^ 'value env #f)))
+            (emit `(mov ,len ,(cg n^ 'value env #f))
+                  `(mov ,req ,len)
+                  `(shr ,req ,(shift 'fixnum))
+                  `(add ,req ,(+ 8 8 15))
+                  `(and ,req -16))
+            (emit `(mov (mem64+ ,bv ,(fx- (tag 'bytevector))) ,len))
+            (let ((seek-tag (reg)))
+              ;; Update the seek mark
+              (emit `(sub ,req 8)        ;length field not included
+                    `(mov ,seek-tag ,(tag 'seek-mark)) ;the tag is quite large
+                    `(shl ,req ,(shift 'seek-mark))
+                    `(or ,req ,seek-tag)
+                    `(mov (mem64+ ,bv 8 ,(fx- (tag 'bytevector))) ,req)))
+            bv)]))
       ((bytevector-u8-set!)
        (cg-bytevector-native-set! 'mem8+ 'dl 'u 8 operand* ctxt env))
       ((bytevector-s8-set!)
@@ -1831,6 +1850,14 @@
                `(lea ,ret (mem+ ,%alloc ,(tag 'string)))
                `(add ,%alloc ,req))
          ret))
+      (($string-truncate!)              ;UNSAFE
+       (match operand*
+         [(str^ n^)
+          (let ((str (reg)) (n (reg)))
+            (emit `(mov ,str ,(cg str^ 'value env #f)))
+            (emit `(mov ,n ,(cg n^ 'value env #f)))
+            (emit `(mov (mem64+ ,str ,(fx- (tag 'string))) ,n))
+            str)]))
       ((string-ref)
        (let ((str (reg)) (idx (reg)))
          (emit `(mov ,str ,(cg (car operand*) 'value env #f)))

@@ -50,7 +50,8 @@
     string->utf8 string->utf16 string->utf32
     utf8->string utf16->string utf32->string
 
-    bytevector-address)
+    bytevector-address
+    bytevector-truncate!)
   (import
     (except (rnrs)
             native-endianness bytevector? make-bytevector bytevector-length
@@ -847,4 +848,11 @@
                      (lp i^ rem^)))))))))))))
 
 (define (bytevector-address bv)
-  (sys:bytevector-address bv)))
+  (sys:bytevector-address bv))
+
+(define (bytevector-truncate! bv n)
+  (cond ((eqv? n 0)
+         #vu8())
+        (else
+         (assert (fx<=? 0 n (bytevector-length bv)))
+         ($bytevector-truncate! bv n)))))

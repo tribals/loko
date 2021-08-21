@@ -1107,6 +1107,8 @@
     (load-program              ^)       ;Chez compatible (one argument)
     (case-sensitive            ^)       ;almost Chez compatible (should be fixed)
     (print-dialects            ^)
+    (string-truncate!          ^)       ;Chez compatible
+    (bytevector-truncate!      ^)       ;Chez compatible
 
     ;; Procedures that cp0 can emit calls to
     (bitwise-lsr)
@@ -1306,6 +1308,8 @@
     ($syscall/carry!          $p)     ;FIXME: should use multiple values instead
     ($disable-interrupts      $p)
     ($enable-interrupts       $p)
+    ($string-truncate!        $p)
+    ($bytevector-truncate!    $p)
 
     ))
 
