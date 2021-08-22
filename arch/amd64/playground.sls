@@ -187,8 +187,10 @@
 ;; predicates. It should translate memory references.
 (define (disassemble proc)
   (define (print . x) (for-each display x) (newline))
-  (define (info-label x) ($box-ref x 4))
-  (define (info-end-label x) ($box-ref x 5))
+  (define-record-type info
+    (sealed #t)
+    (nongenerative loko-procinfo-555bfd14-d155-420f-a058-8ccd8ab0301e)
+    (fields name (mutable free-length) source label end-label))
   (define (copy-code x)
     (let* ((info ($procedure-info x))
            (label (info-label info))
