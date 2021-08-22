@@ -32,6 +32,7 @@
     (loko runtime context)
     (loko config)
     (rnrs)
+    (rnrs r5rs)
     (machine-code assembler elf)
     (machine-code format elf))
 
@@ -56,12 +57,15 @@
          gnu-stack
          ,@(if (support-netbsd?) '(netbsd-note) '())))
 
-(define sections
-  (make-string-table
-   `("" ".text" ".data" ".bss"
-     ".shstrtab" ".note.ABI-tag" ".strtab" ".symtab"
-     ".debug_gdb_scripts"
-     ,@(if (support-netbsd?) '(".note.netbsd.ident") '()))))
+(define sections-promise
+  (delay
+   (make-string-table
+    `("" ".text" ".data" ".bss"
+      ".shstrtab" ".note.ABI-tag" ".strtab" ".symtab"
+      ".debug_gdb_scripts"
+      ,@(if (support-netbsd?) '(".note.netbsd.ident") '())))))
+
+(define-syntax sections (identifier-syntax (force sections-promise)))
 
 (define (elf64-header entry)
   ;; This header must be at the very start of the image.
