@@ -921,7 +921,7 @@
               ((eof-object? c)
                (if (eqv? i 0)
                    (eof-object)
-                   (substring buf 0 i)))
+                   (string-truncate! buf i)))
               (else
                (string-set! buf i c)
                (lp (fx+ i 1)))))))))
