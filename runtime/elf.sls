@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2020 Göran Weinholt
+;; Copyright © 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -24,7 +24,8 @@
     elf-parse-stack-data)
   (import
     (rnrs (6))
-    (only (loko system unsafe) get-mem-s61 get-mem-u8))
+    (only (loko system unsafe) get-mem-s61 get-mem-u8)
+    (only (loko runtime utils) string-index))
 
 ;; Handle data placed on the stack by execve. The initial stack
 ;; pointer set by the kernel is passed as stk-loc.
@@ -46,12 +47,6 @@
               (len (fx- len 1) (fx- len 1)))
              ((fx<=? len -1) ret)
            (bytevector-u8-set! ret len (get-mem-u8 i))))))
-  (define (string-index s c)
-    (let lp ((i 0))
-      (and (not (fx=? i (string-length s)))
-           (if (eqv? c (string-ref s i))
-               i
-               (lp (fx+ i 1))))))
   (define (stk-ref i)
     (get-mem-s61 (fx+ stk-loc (fx* i 8))))
   (let ((argc (stk-ref field-argc)))

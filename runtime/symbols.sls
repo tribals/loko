@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -34,7 +34,7 @@
     (except (rnrs) symbol? symbol->string symbol=? string->symbol symbol-hash)
     (prefix (rnrs) sys:)
     (rnrs mutable-strings)
-    (only (loko runtime utils) string-hash*)
+    (only (loko runtime utils) string-hash* string-index)
     (loko runtime context)
     (loko system $primitives))
 
@@ -139,13 +139,6 @@
           [(#\=) 29]
           [(#\>) 30]
           [else #f])))
-  (define (string-index s c)
-    (let lp ((i 0))
-      (and (not (fx=? i (string-length s)))
-           (let ((c* (string-ref s i)))
-             (if (eq? c c*)
-                 i
-                 (lp (fx+ i 1)))))))
   (define (immsym-encode s)
     (let ((len (string-length s)))
       (and (fx<=? 1 len 12)

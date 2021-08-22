@@ -33,7 +33,7 @@
     amd64-greatest-fixnum)
   (import
     (rnrs (6))
-    (only (loko runtime utils) map-in-order string-hash*)
+    (only (loko runtime utils) map-in-order string-hash* string-index)
     (only (loko compiler recordize) const?
           const-value const-ref set-const-ref!
 
@@ -497,13 +497,6 @@
 (define end-alphabet "acdefghklmnopqrstvxy!*+-/08<=>?")
 
 (define (encode-immsym s)
-  (define (string-index s c)
-    (let lp ((i 0))
-      (and (not (fx=? i (string-length s)))
-           (let ((c* (string-ref s i)))
-             (if (eq? c c*)
-                 i
-                 (lp (fx+ i 1)))))))
   (define (list->immsym l)
     ;; Takes a list of up to 12 5-bit integers and encodes it as a
     ;; 64-bit integer. The lower four bits are left as zero. If the list

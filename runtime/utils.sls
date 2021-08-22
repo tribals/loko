@@ -30,7 +30,8 @@
     take
     strip-akku-prefix
     bytevector-hash
-    string-hash*)
+    string-hash*
+    string-index)
   (import
     (rnrs))
 
@@ -166,4 +167,13 @@
                      (i 8 (fx+ i skip))
                      (d d (FNV-combine d (char->integer (string-ref s i)))))
                     ((fx>=? i len)
-                     (FNV-combine d len)))))))))))
+                     (FNV-combine d len))))))))))
+
+(define (string-index s c)
+  (let ((len (string-length s)))
+    (let lp ((i 0))
+      (and (not (fx=? i len))
+           (let ((c* (string-ref s i)))
+             (if (eq? c c*)             ;XXX: not portable
+                 i
+                 (lp (fx+ i 1)))))))))

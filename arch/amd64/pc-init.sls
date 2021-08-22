@@ -51,7 +51,8 @@
     (loko system $primitives)
     (only (loko) loko-version)
     (loko system logging)
-    (loko runtime time))
+    (loko runtime time)
+    (only (loko runtime utils) string-index))
 
 ;; Boot modules.
 ;; (("filename" (args ...) base-address length) ...)
@@ -144,12 +145,6 @@
 ;; => (("repl" . "no") ("x" . ""))
 ;;    ("./loko" "arg1" "arg2")
 (define (pc-init-parse-command-line cmdline)
-  (define (string-index s c)
-    (let lp ((i 0))
-      (and (not (fx=? i (string-length s)))
-           (if (eqv? c (string-ref s i))
-               i
-               (lp (fx+ i 1))))))
   (define (get-word p)
     (call-with-string-output-port
       (lambda (outp)
