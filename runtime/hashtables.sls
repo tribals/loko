@@ -69,14 +69,28 @@
 
 (define-record-type hashtable
   (sealed #t)
-  (nongenerative loko:ht)
+  (nongenerative loko-ht-20959f3b-b6c9-47a7-8ad7-e970231ca229)
   (fields (mutable vals)
           (mutable size)
           (mutable gc-count)            ;#f or fixnum
           (immutable cmp*)
           (immutable hash*)
           (mutable mutable?)            ;#t or #f only
-          (immutable gc-sensitive?)))   ;TODO: would be better if this was not all-or-nothing
+          (immutable gc-sensitive?) ;TODO: would be better if this was not all-or-nothing
+          ;; Watermarks for deciding when to resize the vals vector
+          (mutable low-watermark)
+          (mutable high-watermark)))
+
+(define (update-watermarks! ht)
+  (let ((num-buckets (vector-length (hashtable-vals ht))))
+    (let ((low (round (* #e0.50 num-buckets)))
+          (high (round (* #e0.75 num-buckets))))
+      (assert (fx<? low high))
+      ;; When the hashtable size is relatively small, don't care about
+      ;; shrinking it to save memory (rehashing also has a cost).
+      (hashtable-low-watermark-set! ht (if (fx<? low 32) 0 low))
+      (hashtable-high-watermark-set! ht high)
+      ht)))
 
 (define make-eq-hashtable
   (case-lambda
@@ -84,7 +98,8 @@
      (sys:make-eq-hashtable INITIAL-SIZE))
     ((k)
      (assert (and (integer? k) (exact? k) (not (negative? k))))
-     (make-hashtable (make-vector (ht-initial-size k) 0) 0 #f 'eq? 'eq-hash #t #t))))
+     (update-watermarks!
+      (make-hashtable (make-vector (ht-initial-size k) 0) 0 #f 'eq? 'eq-hash #t #t 0 0)))))
 
 (define make-eqv-hashtable
   (case-lambda
@@ -92,7 +107,8 @@
      (sys:make-eqv-hashtable INITIAL-SIZE))
     ((k)
      (assert (and (integer? k) (exact? k) (not (negative? k))))
-     (make-hashtable (make-vector (ht-initial-size k) 0) 0 #f 'eqv? 'eqv-hash #t #f))))
+     (update-watermarks!
+      (make-hashtable (make-vector (ht-initial-size k) 0) 0 #f 'eqv? 'eqv-hash #t #f 0 0)))))
 
 (define make-general-hashtable
   (case-lambda
@@ -102,7 +118,8 @@
      (assert (and (integer? k) (exact? k) (not (negative? k))))
      (let ((hash* (if (eq? hash-function equal-hash) 'equal-hash hash-function))
            (cmp* (if (eq? equiv equal?) 'equal? equiv)))
-       (make-hashtable (make-vector (ht-initial-size k) 0) 0 #f cmp* hash* #t #f)))))
+       (update-watermarks!
+        (make-hashtable (make-vector (ht-initial-size k) 0) 0 #f cmp* hash* #t #f 0 0))))))
 
 (define (hashtable-cmp ht)
   (let ((cmp (hashtable-cmp* ht)))
@@ -242,7 +259,7 @@
            (idx (hashmod (hash key) len)))
       (cond ((and gc (not (eq? gc (collections))))
              ;; The hashes have been changed by the GC.
-             (print ";;; Must rehash on set! due to GC")
+             (print ";;; Must rehash on delete! due to GC")
              (rehash! ht 0 vals (make-vector len 0))
              (lp))
             (else
@@ -261,9 +278,11 @@
                         (when (and (not gc) (hashtable-gc-sensitive? ht)
                                    (not (immobile? key)))
                           (hashtable-gc-count-set! ht start-gc))
-                        (when (and (fx>? len INITIAL-SIZE)
-                                   (fl<? (hashtable-load-factor ht) 0.5))
-                          (rehash! ht 0 vals (make-vector (fxmax INITIAL-SIZE (fxdiv len 2)) 0)))
+                        (when (fx<? len (hashtable-low-watermark ht))
+                          (rehash! ht 0 vals (make-vector (fxmax (ht-initial-size INITIAL-SIZE)
+                                                                 (fxdiv len 2))
+                                                          0))
+                          (update-watermarks! ht))
                         (values))
                        (else
                         (lp bucket (cdr bucket)))))))))))
@@ -309,8 +328,9 @@
                (when (and (not gc) (hashtable-gc-sensitive? ht)
                           (not (immobile? key)))
                  (hashtable-gc-count-set! ht start-gc))
-               (when (fl>? (hashtable-load-factor ht) 0.75)
-                 (rehash! ht 0 vals (make-vector (fx* len 2) 0)))
+               (when (fx>? (hashtable-size ht) (hashtable-high-watermark ht))
+                 (rehash! ht 0 vals (make-vector (fx* len 2) 0))
+                 (update-watermarks! ht))
                (print "hashtable-update done.")))))))
 
 (define (hashtable-update! ht key proc default)
@@ -352,7 +372,9 @@
                                     (hashtable-cmp* ht)
                                     (hashtable-hash* ht)
                                     (not (not mutable?))
-                                    (hashtable-gc-sensitive? ht))))
+                                    (hashtable-gc-sensitive? ht)
+                                    (hashtable-low-watermark ht)
+                                    (hashtable-high-watermark ht))))
        ;; Copy the buckets as they are.
        (do ((i 0 (fx+ i 1)))
            ((fx=? i (vector-length old-vals))
