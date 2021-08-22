@@ -82,6 +82,8 @@
        (assvio "The given vector index is out of range (or not a fixnum)"))
       ([('cmp reg ('mem64+ _ -4)) ((? BOUND?) . _) . _]
        (assvio "The given string index is out of range"))
+      ([('cmp reg ('mem64+ _ -5)) ((? BOUND?) . _) . _]
+       (assvio "The given bytevector index is out of range"))
       ;; Unicode scalar value.
       ;; #x3ff8 = immediate (- #xDFFF #xD800)
       ([('cmp reg #x3ff8) ((? BOUND?) . _) . _]
@@ -237,7 +239,7 @@
                 (cond ((fx=? (fx+ disasm-rip disp) rip)
                        (return (or (recover-explicit-condition rip #f (reverse (cons instr window)))
                                    (condition
-                                    (make-error)
+                                    (make-assertion-violation)
                                     (make-message-condition "An unrecognized error was trapped")
                                     (make-irritants-condition window)
                                     (make-program-counter-condition rip)))))
