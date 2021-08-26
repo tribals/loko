@@ -260,9 +260,11 @@
 
   (define (constant-s31? op)
     (and (constant? op)
-         (let ((c (constant-value op)))
-           (and (fixnum? c)
-                (<= (- (expt 2 31)) c (- (expt 2 31) 1))))))
+         (s31? (constant-value op))))
+
+  (define (s31? v)
+    (and (fixnum? v)
+         (<= (- (expt 2 31)) v (- (expt 2 31) 1))))
 
   (define compile-time-random-u16
     (and use-branch-instrumentation (make-random-u16-maker)))
@@ -795,7 +797,7 @@
        (if (and (eq? name 'fx<=?)
                 (constant-fixnum? a)
                 (constant-s31? b)
-                (constant-s31? (- (constant-value a)))
+                (s31? (- (constant-value a)))
                 (fx<=? (constant-value a) (constant-value b)))
            ;; Hacker's Delight 4-1. a ≤ x ≤ b  ==>  x-a ≤u b-a
            (let ((a^ (constant-value a))
