@@ -260,12 +260,10 @@
             (lp (fx+ c 1) (fxand v (fx- v 1)))))))
 
 (define (fxlength x)
-  (assert (fixnum? x))
-  ($fxlength x))
+  (sys:fxlength x))
 
 (define (fxfirst-bit-set x)
-  (assert (fixnum? x))
-  ($fxfirst-bit-set x))
+  (sys:fxfirst-bit-set x))
 
 (define (fxbit-set? n k)
   (assert (fx>=? k 0))
@@ -297,26 +295,19 @@
           to)))
 
 (define (fxarithmetic-shift n k)
-  (if (fxpositive? k)
-      (sys:fxarithmetic-shift-left n k)
-      (sys:fxarithmetic-shift-right n (fx- k))))
+  (unless (sys:fx<=? (sys:fx- 1 (fixnum-width)) k (sys:fx- (fixnum-width) 1))
+    (assertion-violation 'fxarithmetic-shift
+                         "The given integer is not a valid shift count"
+                         n k))
+  (if (fxnegative? k)
+      (fxarithmetic-shift-right n (fx- k))
+      (fxarithmetic-shift-left n k)))
 
 (define (fxarithmetic-shift-left x y)
-  (define who 'fxarithmetic-shift-left)
-  (assert (and (fixnum? x) (fixnum? y)))
-  (or ($fxasl/false x y)
-      (if (fx<? -1 y (fixnum-width))
-          (implementation-restriction who "The result is not a fixnum" x y)
-          (assertion-violation who
-                               "The shift amount must be non-negative and less than fixnum-width"
-                               x y))))
+  (sys:fxarithmetic-shift-left x y))
 
 (define (fxarithmetic-shift-right x y)
-  (assert (and (fixnum? x) (fixnum? y)))
-  (or ($fxasr/false x y)
-      (assertion-violation 'fxarithmetic-shift-right
-                           "The shift amount must be non-negative and less than fixnum-width"
-                           x y)))
+  (sys:fxarithmetic-shift-right x y))
 
 (define (fxrotate-bit-field n start end count)
   (let ((width (sys:fx- end start)))

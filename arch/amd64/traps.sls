@@ -65,7 +65,7 @@
       ([('sub . _) ((? OVERFLOW?) . _) . _]
        (impvio "Overflow in fx-"))
       ([('imul . _) ((? OVERFLOW?) . _) . _]
-       (impvio "Overflow in fx*"))
+       (impvio "Overflow in fx* or fxarithmetic-shift-left"))
       ([('shl . _) ((? OVERFLOW?) . _) . _]
        (impvio "Overflow in fxarithmetic-shift-left or (fx* 2 ...)"))
       ;; Type checks
@@ -91,6 +91,9 @@
       ;; #x87FFF8 = immediate #x10FFFF
       ([('cmp reg #x87FFF8) ((? BOUND?) . _) . _]
        (assvio "The given integer is not a Unicode scalar value"))
+      ;; Fixnum width
+      ([('cmp cl 61) . _]
+       (assvio "The given integer is not a valid shift count"))
       ([_ . rest] (lp rest))
       ([] #f))))
 
@@ -99,9 +102,6 @@
   ;; what it was doing. TODO: use live-data to
   ;; to find the irritants
   ;; TODO: locate the source of the call
-  (define (ret msg)
-    (condition (make-assertion-violation)
-               (make-message-condition msg)))
   (define (disp->type disp)
     (case (fx- 8 (bitwise-and disp #b111))
       ((#b001) "boxed object")

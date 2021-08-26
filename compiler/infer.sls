@@ -156,7 +156,8 @@
                          fxcopy-bit fxbit-field fxcopy-bit-field
                          fxarithmetic-shift fxarithmetic-shift-left
                          fxarithmetic-shift-right
-                         fxrotate-bit-field fxreverse-bit-field)
+                         fxrotate-bit-field fxreverse-bit-field
+                         fxfirst-bit-set fxlength)
                   (infer x^ 'fixnum))
                  ((real->flonum flmax flmin fl+ fl* fl- fl/ flabs fldiv flmod
                                 fldiv0 flmod0 flnumerator fldenominator
@@ -178,8 +179,7 @@
                       x^))
                  ;; Loko stuff.
                  ((syscall bytevector-address
-                           $fxlength
-                           $fxfirst-bit-set $immsym->fixnum
+                           $immsym->fixnum
                            $void->fixnum
                            get-random-u8
                            $box-header-length

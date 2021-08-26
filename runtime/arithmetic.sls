@@ -2580,7 +2580,7 @@ complex?, so no flag is needed.
                               "Expected an exact integer" n))))
 
 (define (bitwise-first-bit-set n)
-  (cond ((fixnum? n) ($fxfirst-bit-set n))
+  (cond ((fixnum? n) (fxfirst-bit-set n))
         ((int? n) (bnfirst-bit-set n))
         (else
          (assertion-violation 'bitwise-first-bit-set
@@ -2672,7 +2672,8 @@ complex?, so no flag is needed.
   (cond ((fixnum? a)
          (assert (not (fxnegative? a)))
          (cond ((fixnum? n)
-                (or ($fxasr/false n a)
+                (if (fx<=? 0 a (fx- (fixnum-width) 1))
+                    (fxarithmetic-shift-right n a)
                     (if (fxnegative? n) -1 0)))
                ((int? n)
                 (cond ((int-negative? n)
@@ -3283,7 +3284,7 @@ complex?, so no flag is needed.
           (let ((d (digit-ref int* i)))
             (if (eqv? d 0)
                 (lp (fx+ i 1))
-                (fx+ ($fxfirst-bit-set d)
+                (fx+ (fxfirst-bit-set d)
                      (fx* i (digit-width)))))))))
 
 ;; Quick bitwise-bit-set? for non-negative m
