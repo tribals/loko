@@ -2760,7 +2760,7 @@ complex?, so no flag is needed.
 
 ;;; R5RS compatibility
 
-;; TODO: use the real quotient and remainder procedures
+;; TODO: use the real quotient and remainder procedures for bignums
 
 (define (sign n)                      ;helper
   (cond
@@ -2769,10 +2769,24 @@ complex?, so no flag is needed.
     (else 0)))
 
 (define (quotient n1 n2)
-  (* (sign n1) (sign n2) (div (abs n1) (abs n2))))
+  (cond ((and (fixnum? n1) (fixnum? n2))
+         (if (and (eqv? n1 (least-fixnum))
+                  (eqv? n2 -1))
+             (+ (greatest-fixnum) 1)
+             (let-values ([(q _r) ($fxquo+rem n1 n2)])
+               q)))
+        (else
+         (* (fx* (sign n1) (sign n2)) (div (abs n1) (abs n2))))))
 
 (define (remainder n1 n2)
-  (* (sign n1) (mod (abs n1) (abs n2))))
+  (cond ((and (fixnum? n1) (fixnum? n2))
+         (if (and (eqv? n1 (least-fixnum))
+                  (eqv? n2 -1))
+             0
+             (let-values ([(_q r) ($fxquo+rem n1 n2)])
+               r)))
+        (else
+         (* (sign n1) (mod (abs n1) (abs n2))))))
 
 (define (modulo n1 n2)
   (* (sign n2) (mod (* (sign n2) n1) (abs n2))))
