@@ -1373,7 +1373,7 @@
     ;; of the output port!
     (let ((v (char->integer c)))
       (or (fx<? v (char->integer #\space))
-          (fx<? #x7e v #xA0))))
+          (fx<=? #x7f v #x9f))))
   (define chars
     '#("nul" #f #f #f #f #f #f "alarm" "backspace" "tab"
        "linefeed" "vtab" "page" "return" #f #f #f #f #f #f #f #f

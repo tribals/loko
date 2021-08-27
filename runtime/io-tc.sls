@@ -161,7 +161,7 @@
                                         (fxasl (fxand #b00111111 b2) 12)
                                         (fxasl (fxand #b00111111 b3) 6)
                                         (fxand #b00111111 b4))))
-                         (cond ((or (fx<? v #x10000) (fx>? v #x10FFFF))
+                         (cond ((not (fx<=? #x10000 v #x10FFFF))
                                 (err 1))
                                ((not (tail? b2))
                                 (err 1))
