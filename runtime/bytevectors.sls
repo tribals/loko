@@ -83,7 +83,9 @@
             utf8->string utf16->string utf32->string)
     (prefix (rnrs) sys:)
     (prefix (only (loko system unsafe) bytevector-address) sys:)
-    (loko system $primitives))
+    (loko system $primitives)
+    (rnrs mutable-strings)
+    (only (loko) string-truncate!))
 
 ;; Answers the question: are the
 ;; bytevector-{s,u}{8,16,32}-{native-,}{ref,set!} procedures
@@ -746,11 +748,75 @@
           (assertion-violation 'string->utf32 "Unsupported endianness" x endian)))
        ret))))
 
-(define (utf8->string x)
-  ;; XXX: assumes the native transcoder uses: utf-8-codec, none, replace
-  (let ((str (get-string-all (transcoded-port (open-bytevector-input-port x)
-                                              (native-transcoder)))))
-    (if (eof-object? str) "" str)))
+(define (utf8->string! str bv)
+  ;; See http://bjoern.hoehrmann.de/utf-8/decoder/dfa/ for details.
+  ;; Based on C code which carried this copyright:
+  ;; Copyright (c) 2008-2010 Bjoern Hoehrmann <bjoern@hoehrmann.de>
+  ;;
+  ;; Permission is hereby granted, free of charge, to any person
+  ;; obtaining a copy of this software and associated documentation files
+  ;; (the "Software"), to deal in the Software without restriction,
+  ;; including without limitation the rights to use, copy, modify, merge,
+  ;; publish, distribute, sublicense, and/or sell copies of the Software,
+  ;; and to permit persons to whom the Software is furnished to do so,
+  ;; subject to the following conditions:
+  ;;
+  ;; The above copyright notice and this permission notice shall be
+  ;; included in all copies or substantial portions of the Software.
+  ;;
+  ;; THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+  ;; EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+  ;; MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+  ;; NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS
+  ;; BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+  ;; ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+  ;; CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  ;; SOFTWARE.
+  (define UTF8_ACCEPT 0)
+  (define UTF8_REJECT 12)
+  ;; The first part of the table maps bytes to character classes to
+  ;; reduce the size of the transition table and create bitmasks.
+  (define utf8d
+    #vu8( 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0   0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+          0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0   0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+          0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0   0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+          0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0   0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+          1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1   9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9
+          7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7   7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7
+          8 8 2 2 2 2 2 2 2 2 2 2 2 2 2 2   2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2
+         10 3 3 3 3 3 3 3 3 3 3 3 3 4 3 3  11 6 6 6 5 8 8 8 8 8 8 8 8 8 8 8))
+  ;; The second part is a transition table that maps a combination
+  ;; of a state of the automaton and a character class to a state.
+  (define utf8t
+    #vu8( 0 12 24 36 60 96 84 12 12 12 48 72  12 12 12 12 12 12 12 12 12 12 12 12
+         12  0 12 12 12 12 12  0 12  0 12 12  12 24 12 12 12 12 12 24 12 24 12 12
+         12 12 12 12 12 12 12 24 12 12 12 12  12 24 12 12 12 12 12 12 12 24 12 12
+         12 12 12 12 12 12 12 36 12 36 12 12  12 36 12 12 12 12 12 36 12 36 12 12
+         12 36 12 12 12 12 12 12 12 12 12 12))
+  (let lp ((i 0) (j 0))
+    (if (fx=? i (bytevector-length bv))
+        j
+        (let lp* ((i i) (j j) (state UTF8_ACCEPT) (codep 0))
+          (let* ((byte (sys:bytevector-u8-ref bv i))
+                 (type (sys:bytevector-u8-ref utf8d byte))
+                 (codep (if (not (eqv? state UTF8_ACCEPT))
+                            (fxior (fxand byte #x3f)
+                                   (fxarithmetic-shift-left codep 6))
+                            (fxand (fxarithmetic-shift-right #xff type)
+                                   byte)))
+                 (state (sys:bytevector-u8-ref utf8t (fx+ state type))))
+            (cond ((eqv? state UTF8_ACCEPT)
+                   (string-set! str j (integer->char codep))
+                   (lp (fx+ i 1) (fx+ j 1)))
+                  ((eqv? state UTF8_REJECT)
+                   (string-set! str j #\xfffd)
+                   (lp (fx+ i 1) (fx+ j 1)))
+                  (else
+                   (lp* (fx+ i 1) j state codep))))))))
+
+(define (utf8->string bv)
+  (let ((str (make-string (bytevector-length bv))))
+    (string-truncate! str (utf8->string! str bv))))
 
 (define utf16->string
   (case-lambda
