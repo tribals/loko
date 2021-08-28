@@ -137,7 +137,6 @@
                                          n d)
              (values (fx- n) 0)))
         (else
-         ;; TODO: a single idiv is enough
          (let-values ([(q r) ($fxquo+rem n d)])
            (if (fx>=? r 0)
                (values q r)

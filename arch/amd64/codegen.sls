@@ -264,7 +264,7 @@
 
   (define (s31? v)
     (and (fixnum? v)
-         (<= (- (expt 2 31)) v (- (expt 2 31) 1))))
+         (fx<=? (- (expt 2 31)) v (- (expt 2 31) 1))))
 
   (define compile-time-random-u16
     (and use-branch-instrumentation (make-random-u16-maker)))
@@ -711,17 +711,13 @@
          (emit `(,setcc ah)))
        'rax]))
 
-  (define (cg-fxdiv-and-mod operand* ctxt env tail?)
-    ;; TODO: can the magic constants do the Eucliedan adjustment
-    ;; automatically? TODO: is it actually any faster than IDIV?
-    (let ((d (constant-value (cadr operand*))))
-      ;; TODO: 64?
-      (let-values (((M s) (division-magic d 64)))
-        (let ((n-reg (reg)) (M-reg (reg)) (r (reg)))
-          (emit `(mov ,n-reg ,(cg (car operand*) ctxt env tail?)))
-          (cg-check-fixnum? n-reg (car operand*))
-          (emit `(sar ,n-reg ,(shift 'fixnum)))
-          (emit `(mov ,r ,n-reg))
+  (define (cg-fxdiv-and-mod n-reg d euclidean?)
+    ;; TODO: Can the magic constants do the Eucliedan adjustments?
+    (let-values ([(M s) (division-magic d 64)])
+      (let* ((M-reg (reg)) (r (reg)))
+        (emit `(sar ,n-reg ,(shift 'fixnum)))
+        (emit `(mov ,r ,n-reg))
+        (when euclidean?
           ;; if    d<0 && n<0: n = n + d + 1
           ;; elif: d>0 && n<0: n = n - d + 1
           (cond ((negative? d)
@@ -742,37 +738,36 @@
                          `(jns ,skip))
                    (emit `(mov ,c-reg ,(+ (- d) 1))
                          `(add ,n-reg ,c-reg))
-                   (emit `(%label ,skip)))))
-          ;; TODO: would it make sense to swap around the args to IMUL?
-          (emit `(mov ,M-reg ,M))
-          (emit `(mov rax ,n-reg))
-          (emit `(imul ,M-reg))       ;rdx:rax <- rax * M-reg
-          (cond ((and (> d 0) (< M 0))
-                 (emit `(add rdx ,n-reg)))
-                ((and (< d 0) (> M 0))
-                 (emit `(sub rdx ,n-reg))))
-          (unless (eqv? s 0)
-            (emit `(sar rdx ,s)))
-          ;; The quotient is now in rdx. TODO: does this just undo
-          ;; the previous adjustment? Add one to rdx if rdx < 0.
-          (let ((t (reg)))
-            (emit `(mov ,t rdx)
-                  `(shr ,t ,(- 64 1))
-                  `(add rdx ,t)))
-          ;; The remainder ends up in r.
-          (let ((t (reg)))
-            ;; TODO: adjust rdx before? maybe copy unadjusted n into r, too?
-            (cond ((<= (- (expt 2 31)) d (- (expt 2 31) 1))
-                   (emit `(imul ,t rdx ,d)))
-                  (else
-                   (let ((d-reg (reg)))
-                     (emit `(mov ,t rdx)
-                           `(mov ,d-reg ,d)
-                           `(imul ,t ,d-reg)))))
-            (emit `(sub ,r ,t)))
-          (emit `(sal rdx ,(shift 'fixnum))
-                `(sal ,r ,(shift 'fixnum)))
-          (values 'rdx r)))))
+                   (emit `(%label ,skip))))))
+        ;; TODO: would it make sense to swap around the args to IMUL?
+        (emit `(mov ,M-reg ,M))
+        (emit `(mov rax ,n-reg))
+        (emit `(imul ,M-reg))       ;rdx:rax <- rax * M-reg
+        (cond ((and (> d 0) (< M 0))
+               (emit `(add rdx ,n-reg)))
+              ((and (< d 0) (> M 0))
+               (emit `(sub rdx ,n-reg))))
+        (unless (eqv? s 0)
+          (emit `(sar rdx ,s)))
+        ;; The quotient is now in rdx. Add one to rdx if rdx < 0.
+        (let ((t (reg)))
+          (emit `(mov ,t rdx)
+                `(shr ,t ,(- 64 1))
+                `(add rdx ,t)))
+        ;; The remainder ends up in r.
+        (let ((t (reg)))
+          ;; TODO: adjust rdx before? maybe copy unadjusted n into r, too?
+          (cond ((s31? d)
+                 (emit `(imul ,t rdx ,d)))
+                (else
+                 (let ((d-reg (reg)))
+                   (emit `(mov ,t rdx)
+                         `(mov ,d-reg ,d)
+                         `(imul ,t ,d-reg)))))
+          (emit `(sub ,r ,t)))
+        (emit `(sal rdx ,(shift 'fixnum))
+              `(sal ,r ,(shift 'fixnum)))
+        (values 'rdx r))))
 
   (define (cg-fxcmp-predicate label name operand* ctxt env tail?)
     ;; Generates code for fx=?, fx<?, etc.
@@ -1354,11 +1349,13 @@
          ((and (eqv? (length operand*) 2)
                (constant-fixnum? (cadr operand*))
                ;; Forbidden: (least-fixnum), -1, 0, 1
-               (fx<=? 2 (abs (constant-value (cadr operand*)))
-                      (amd64-greatest-fixnum)))
+               (<= 2 (abs (constant-value (cadr operand*))) (amd64-greatest-fixnum)))
           ;; fxdiv with a known good divisor.
-          (let-values (((d m) (cg-fxdiv-and-mod operand* ctxt env tail?)))
-            d))
+          (let ((n-reg (reg)))
+            (emit `(mov ,n-reg ,(cg (car operand*) 'value env #f)))
+            (cg-check-fixnum? n-reg (car operand*))
+            (let-values ([(d m) (cg-fxdiv-and-mod n-reg (constant-value (cadr operand*)) #t)])
+              d)))
          (else
           (cg-primcall-proc label name operand* ctxt env tail?))))
       ((fxmod)
@@ -1368,11 +1365,13 @@
          ((and (= (length operand*) 2)
                (constant-fixnum? (cadr operand*))
                ;; Forbidden: (least-fixnum), -1, 0, 1
-               (fx<=? 2 (abs (constant-value (cadr operand*)))
-                      (amd64-greatest-fixnum)))
+               (<= 2 (abs (constant-value (cadr operand*))) (amd64-greatest-fixnum)))
           ;; fxmod with a known good divisor.
-          (let-values (((d m) (cg-fxdiv-and-mod operand* ctxt env tail?)))
-            m))
+          (let ((n-reg (reg)))
+            (emit `(mov ,n-reg ,(cg (car operand*) 'value env #f)))
+            (cg-check-fixnum? n-reg (car operand*))
+            (let-values ([(d m) (cg-fxdiv-and-mod n-reg (constant-value (cadr operand*)) #t)])
+              m)))
          (else
           (cg-primcall-proc label name operand* ctxt env tail?))))
       ((fxdiv-and-mod)
@@ -1380,13 +1379,15 @@
          ((and (= (length operand*) 2)
                (constant-fixnum? (cadr operand*))
                ;; Forbidden: (least-fixnum), -1, 0, 1
-               (fx<=? 2 (abs (constant-value (cadr operand*)))
-                      (amd64-greatest-fixnum)))
+               (<= 2 (abs (constant-value (cadr operand*))) (amd64-greatest-fixnum)))
           ;; fxdiv with a known good divisor.
-          (let-values (((d m) (cg-fxdiv-and-mod operand* ctxt env tail?)))
-            (emit `(mov ,(car %ret-reg*) ,d)
-                  `(mov ,(cadr %ret-reg*) ,m))
-            (cg-mv-return 2 ctxt env tail?)))
+          (let ((n-reg (reg)))
+            (emit `(mov ,n-reg ,(cg (car operand*) 'value env #f)))
+            (cg-check-fixnum? n-reg (car operand*))
+            (let-values ([(d m) (cg-fxdiv-and-mod n-reg (constant-value (cadr operand*)) #t)])
+              (emit `(mov ,(car %ret-reg*) ,d)
+                    `(mov ,(cadr %ret-reg*) ,m))
+              (cg-mv-return 2 ctxt env tail?))))
          (else
           (cg-primcall-proc label name operand* ctxt env tail?))))
 
@@ -2352,7 +2353,7 @@
          [_ (cg-primcall-proc label name operand* ctxt env tail?)]))
 
       ;; Generic arithmetic specialized for fixnums
-      ((+ - *)
+      ((+ - * quotient remainder div mod)
        (match operand*
          [(a b)
           (if (or (inferred-as? a 'flonum) (inferred-as? b 'flonum))
@@ -2365,20 +2366,67 @@
                   (cg-check-fixnum* op0 a op1 b fallback)
                   (emit `(mov ,ret ,op0))
                   (case name
-                    ((+) (emit `(add ,ret ,op1)))
-                    ((-) (emit `(sub ,ret ,op1)))
+                    ((+) (emit `(add ,ret ,op1) `(jo ,fallback)))
+                    ((-) (emit `(sub ,ret ,op1) `(jo ,fallback)))
                     ((*)
                      (let lp ((a a) (b b) (op0 op0) (op1 op1))
                        (cond
                          ((and (constant? a) (not (constant? b)))
                           (lp b a op1 op0))
                          ((constant-s31? b)
-                          (emit `(imul ,ret ,op0 ,(constant-value b))))
+                          (emit `(imul ,ret ,op0 ,(constant-value b))
+                                `(jo ,fallback)))
                          (else
                           (emit `(mov ,ret ,op0) ;do not clobber op0
                                 `(sar ,ret ,(shift 'fixnum))
-                                `(imul ,ret ,op1)))))))
-                  (emit `(jo ,fallback))
+                                `(imul ,ret ,op1)
+                                `(jo ,fallback))))))
+                    ((quotient remainder div mod)
+                     (cond
+                       ((and (memq name '(quotient div))
+                             (constant-fixnum? b)
+                             (let ((d (constant-value b)))
+                               (or (eqv? 1 (bitwise-bit-count d))
+                                   (and (fx<? d -1)
+                                        (eqv? 1 (bitwise-bit-count (- d)))))))
+                        (let* ((n (constant-value b))
+                               (k (bitwise-first-bit-set (abs n)))
+                               (skip (mklabel 'quotient)))
+                          (emit `(mov ,ret ,op0))
+                          (when (eq? name 'quotient)
+                            (emit `(test ,ret ,ret)
+                                  `(jge ,skip))
+                            (let ((t (reg)))
+                              (emit `(mov ,t ,(immediate (- (expt 2 k) 1)))
+                                    `(add ,ret ,t)))
+                            (emit `(%label ,skip)))
+                          (emit `(sar ,ret ,k)
+                                `(and ,ret ,(fxnot (mask 'fixnum))))
+                          (when (negative? n)
+                            (emit `(neg ,ret)))))
+
+                       ((and (constant-fixnum? b)
+                             (<= 2 (abs (constant-value b)) (greatest-fixnum)))
+                        (let-values ([(q r) (cg-fxdiv-and-mod op0 (constant-value b)
+                                                              (memq name '(div mod)))])
+                          (emit `(mov ,ret ,(if (memq name '(quotient div)) q r)))))
+
+                       ((memq name '(div mod)) ;TODO: do the adjustment
+                        (emit `(jmp ,fallback)))
+
+                       (else
+                        (let ((r (if (eq? name 'quotient) 'rax 'rdx))
+                              (tmp (reg)))
+                          (emit `(mov rax ,op0)
+                                `(sar rax ,(shift 'fixnum))
+                                `(mov ,tmp ,op1)
+                                `(sar ,tmp ,(shift 'fixnum))
+                                `(cqo)
+                                `(idiv #;rdx:rax ,tmp)
+                                `(mov ,ret ,r)
+                                `(sal ,ret ,(fx- (shift 'fixnum) 1))
+                                `(sal ,ret 1)
+                                `(jo ,fallback)))))))
                   (emit `(jmp ,proceed))
                   (emit `(%label ,fallback))
                   (emit `(%comment unlikely))
