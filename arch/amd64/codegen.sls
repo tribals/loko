@@ -2079,8 +2079,8 @@
 
       ((apply)
        (match operand*
-         [(op . opnd*)
-          (cg-apply op opnd* ctxt env tail?)]
+         [(op opnd . opnd*)
+          (cg-apply op (cons opnd opnd*) ctxt env tail?)]
          [_
           (cg-primcall-proc label name operand* ctxt env tail?)]))
 
