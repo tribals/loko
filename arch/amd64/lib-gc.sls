@@ -207,11 +207,14 @@
 
 (define (lib-gc-gc-loop)
   (define seek '#(gc loop seek))
+  (define boxseek '#(gc loop boxseek))
   (define exit '#(gc loop exit))
-  (define fake '#(gc loop fake))
+  (define ignore '#(gc loop ignore))
   (define panic '#(gc loop panic))
   (assert (eqv? (bitwise-bit-field (mask 'seek-mark) 0 60) #xffff))
   (assert (eqv? (mask 'box-header) #xffff))
+  (assert (eqv? (shift 'box-header:refs?) 31))
+  (assert (eqv? (mask 'box-header:length) #xffffffff))
   `((%align 16)
     (%label gc-loop gc-object-size)
     ;; This routine treats the new heap as a queue. scan points to the
@@ -221,29 +224,49 @@
     (je ,exit)
     (mov rax (mem+ r12))
     (cmp ax ,(bitwise-and (tag 'seek-mark) #xffffffff))
-    (je ,seek)                    ;seek mark?
+    (je ,seek)                          ;seek mark?
+    ;; FIXME: Enable, after making these distinguishable from return addresses
+    ;;(cmp ax ,(tag 'box-header))
+    ;;(je ,boxseek)                       ;box header?
     (call relocate)
     (mov (mem+ r12) rax)
     (add r12 8)
     (jmp gc-loop)
+
     (%label ,seek)
     ;; The object under the scan pointer looks like a seek mark. It
     ;; could be a return address from a stack copied to the heap, so
     ;; seek marks are also tagged with high bits so that they are
     ;; non-canonical.
     (shl rax 1)
-    (jnc ,fake)
+    (jnc ,ignore)
     (shr rax ,(+ (shift 'seek-mark) 1))
+
     (add r12 rax)                 ;seek over non-references
     (cmp r12 ,%alloc)
     (ja ,panic)                   ;scan > free?
     (jne gc-loop)
+
     (%label ,exit)
     (ret)
-    (%label ,fake)
+
+    ;; Box headers might have refs?=0, which lets the object contain
+    ;; random bits.
+    ;; FIXME: what about return addresses that look like this?                  move refs? bit
+    (%label ,boxseek)
+    (test eax eax)
+    (js ,ignore)                        ;box-header:refs?
+    (shr rax ,(shift 'box-header:length))
+    (lea r12 (mem+ r12 (* 8 rax) 8))
+    (cmp r12 ,%alloc)
+    (ja ,panic)                         ;scan > free?
+    (jmp gc-loop)
+
+    (%label ,ignore)
     ;; It can't be a real seek mark, so ignore it.
     (add r12 8)
     (jmp gc-loop)
+
     (%label ,panic)
     ;; The scan pointer is above the free pointer. Caused by an
     ;; invalid seek mark.

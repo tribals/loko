@@ -380,6 +380,13 @@
                         (immediate sign)
                         (encode (list->vector (reverse digits))))))))
 
+      ((and (real? v) (inexact? v))
+       (with-interning-table (objs v)
+         (let ((bv (make-bytevector 8)))
+           (bytevector-ieee-double-set! bv 0 v (endianness little))
+           (generate (tag 'box) v (box-header 'dflonum #f number:real? 1)
+                     (bytevector-u64-ref bv 0 (endianness little))))))
+
       ((and (rational? v) (exact? v))
        (with-interning-table (objs v)
          ;; workaround for Ikarus bug #831582
