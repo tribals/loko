@@ -1070,14 +1070,16 @@ complex?, so no flag is needed.
          (fixnum->flonum x))
         ((flonum? x)
          x)
+        ((and ($box? x)
+              ($box-header-type-eq? ($box-type x) 'number number:exact? 0))
+         ;; Already inexact
+         x)
         ((rcompnum? x)
          (make-rcompnum (inexact (rcompnum-r x))
                         (inexact (rcompnum-i x))))
         ((pcompnum? x)
-         (if (flonum? (pcompnum-m x))
-             x
-             (make-rcompnum (inexact (real-part x))
-                            (inexact (imag-part x)))))
+         (make-rcompnum (inexact (real-part x))
+                        (inexact (imag-part x))))
         ((ratnum? x)
          (fl/ (inexact (ratnum-n x))
               (inexact (ratnum-d x))))
@@ -1096,8 +1098,10 @@ complex?, so no flag is needed.
 
 (define (exact x)
   (cond ((fixnum? x) x)
-        ((int? x) x)
-        ((ratnum? x) x)
+        ((and ($box? x)
+              ($box-header-type-eq? ($box-type x) 'number number:exact? number:exact?))
+         ;; Already exact
+         x)
         ((flonum? x)
          (letrec ((ieee-single-exact
                    (lambda (bits)
@@ -1132,10 +1136,8 @@ complex?, so no flag is needed.
          (make-rcompnum (exact (rcompnum-r x))
                         (exact (rcompnum-i x))))
         ((pcompnum? x)
-         (if (not (flonum? (pcompnum-m x)))
-             x
-             (make-rectangular (exact (real-part x))
-                               (exact (imag-part x)))))
+         (make-rectangular (exact (real-part x))
+                           (exact (imag-part x))))
         (else
          (assertion-violation 'exact "Expected a number" x))))
 
