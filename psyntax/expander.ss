@@ -1,7 +1,7 @@
 ;;; Copyright (c) 2006, 2007  Abdulaziz Ghuloum and Kent Dybvig
 ;;; Copyright (c) 2008, 2009  Abdulaziz Ghuloum
 ;;; Copyright (c) 2007-2015  Llewellyn Pritchard
-;;; Copyright (c) 2020        Göran Weinholt
+;;; Copyright (c) 2020, 2021        Göran Weinholt
 ;;;
 ;;; Permission is hereby granted, free of charge, to any person obtaining a
 ;;; copy of this software and associated documentation files (the "Software"),
@@ -1183,8 +1183,8 @@
              `(if (eqv? t ',(car d*)) (begin ,e . ,e*) ,k)
              `(if (memv t ',d*) (begin ,e . ,e*) ,k)))))
       (syntax-match e ()
-        ((_ expr)
-         (bless `(let ((t ,expr)) (if #f #f))))
+        ;; ((_ expr)
+        ;;  (bless `(let ((t ,expr)) (if #f #f))))
         ((_ expr cls cls* ...)
          (bless
            `(let ((t ,expr))
