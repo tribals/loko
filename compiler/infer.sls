@@ -100,7 +100,9 @@
                  (proc-cases x))
             (proc-free x)
             (proc-name x)
-            (proc-source x)))
+            (proc-source x)
+            (cond ((proc-tag x) => (lambda (x) (pass x env)))
+                  (else #f))))
 
           ((seq? x)
            (let ((e1^ (pass (seq-e1 x) env)))

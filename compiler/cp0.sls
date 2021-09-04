@@ -605,7 +605,7 @@
                                       (make-proccase
                                        (make-caseinfo (gensym name) args #t)
                                        (apply F '$record (C rtd) (map make-ref args))))
-                                     '() (C name) src))))
+                                     '() (C name) src #f))))
                      (default-protocol
                       (lambda (rtd)
                         (let ((p (->var 'p))
@@ -628,14 +628,14 @@
                                                    (make-caseinfo (gensym name) (append v* x*) #t)
                                                    (apply F (apply F (make-ref p) (map make-ref v*))
                                                           (map make-ref x*))))
-                                                 '() (C name) src)))
-                                    '() (C name) src)))
+                                                 '() (C name) src #f)))
+                                    '() (C name) src #f)))
                                 (else
                                  (make-proc (gensym name) (gensym name)
                                             (list (make-proccase
                                                    (make-caseinfo (gensym name) (list p) #t)
                                                    (make-ref p)))
-                                            '() (C name) src))))))
+                                            '() (C name) src #f))))))
                      (make-make-seeder
                       (lambda (real-rtd for-desc)
                         (let recur ((for-desc for-desc))
@@ -668,9 +668,9 @@
                                                                                 `(,@(map make-ref for-rtd-values)
                                                                                   ,(make-ref extension-values))))
                                                                (make-ref parent-protocol-args))))
-                                                          '() (C name) src)))
-                                             '() (C name) src)))
-                                          '() (C name) src)))))
+                                                          '() (C name) src #f)))
+                                             '() (C name) src #f)))
+                                          '() (C name) src #f)))))
                                   (else
                                    (let ((extension-values (->var 'extension-values))
                                          (for-rtd-values
@@ -687,8 +687,8 @@
                                                                (apply F 'apply (base-record-constructor real-rtd)
                                                                       `(,@(map make-ref for-rtd-values)
                                                                         ,(make-ref extension-values)))))
-                                                             '() (C name) src)))
-                                                '() (C name) src))))))))
+                                                             '() (C name) src #f)))
+                                                '() (C name) src #f))))))))
                      (rcd-protocol* (lambda (rcd)
                                       (assert (not (rcd-protocol rcd)))
                                       (default-protocol (rcd-rtd rcd)))))
@@ -715,9 +715,7 @@
                                       (make-proccase
                                        (make-caseinfo (vector x) (list x) #t)
                                        (F '$record? (make-ref x) (C rtd))))
-                                     '()
-                                     (C name)
-                                     (C source))))
+                                     '() (C name) (C source) #f)))
                      (cp0 proc ctxt env ec sc)))))]
          [_ #f]))
 
@@ -746,9 +744,7 @@
                                                    (F '$box-ref (make-ref x) (C k^))
                                                    (F 'raise-accessor-error (C rtd) (C k) (make-ref x))
                                                    'value env ec sc)))
-                                     '()
-                                     (C name)
-                                     (C source))))
+                                     '() (C name) (C source) #f)))
                      (cp0 proc ctxt env ec sc)))))]
          [_ #f]))
 
@@ -780,9 +776,7 @@
                                                    (F 'raise-mutator-error (C rtd) (C k)
                                                       (make-ref x) (make-ref v))
                                                    'value env ec sc)))
-                                     '()
-                                     (C name)
-                                     (C source))))
+                                     '() (C name) (C source) #f)))
                      (cp0 proc ctxt env ec sc)))))]
          [_ #f]))
 
@@ -932,6 +926,7 @@
             not void eq? eqv? equal?
             fixnum? char? pair? bytevector? string? null? vector? symbol?
             boolean? eof-object? $immsym? condition?
+            procedure? procedure/tag?
             fixnum-width greatest-fixnum least-fixnum
             native-endianness make-eq-hashtable)))
 
@@ -978,6 +973,7 @@
 (define (result-boolean? p)
   (memq p '(not eq? eqv? equal?
                 fixnum? char? pair? bytevector? string? null? vector? symbol?
+                procedure? procedure/tag?
                 list?
                 string=?
                 boolean? eof-object? $immsym? condition?
@@ -1280,7 +1276,8 @@
                                  body^))
                                (proc-free proc)
                                (proc-name proc)
-                               (proc-source proc))))
+                               (proc-source proc)
+                               (proc-tag proc))))
               ;; (display "After inlining:\n")
               ;; (pretty-print (record->sexpr new-proc))
               ;; (newline)
@@ -1520,7 +1517,7 @@
                                                  (vector lhs*)
                                                  lhs* #t)
                                                 body))
-                                '() #f #f)
+                                '() #f #f #f)
                      rhs* #f #f)
        ctxt env ec sc))
 
@@ -1661,7 +1658,11 @@
                               (proc-cases exp))
                          (proc-free exp)
                          (proc-name exp)
-                         (proc-source exp))))
+                         (proc-source exp)
+                         (cond ((proc-tag exp) =>
+                                (lambda (tag-expr)
+                                  (cp0 tag-expr 'value env ec sc)))
+                               (else #f)))))
            ((test effect) (make-const #t #f))))
         ((fix? exp)
          (cp0-fix exp ctxt env ec sc))
@@ -1726,6 +1727,7 @@
            (for-each pass (rec-rhs* x))
            (pass (rec-body x)))
           ((proc? x)
+           (cond ((proc-tag x) => pass))
            (for-each (lambda (x)
                        (pass (proccase-body x)))
                      (proc-cases x)))

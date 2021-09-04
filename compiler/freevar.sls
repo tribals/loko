@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -51,8 +51,9 @@
              (append (append-map find (fix-rhs* x))
                      (find (fix-body x))))
             ((proc? x)
-             (append-map (lambda (x) (find (proccase-body x)))
-                         (proc-cases x)))
+             (append (cond ((proc-tag x) => find) (else '()))
+                     (append-map (lambda (x) (find (proccase-body x)))
+                                 (proc-cases x))))
             ((seq? x)
              (append (find (seq-e0 x))
                      (find (seq-e1 x))))
@@ -106,7 +107,9 @@
                         cases
                         (delete-duplicates free)
                         (proc-name x)
-                        (proc-source x))))
+                        (proc-source x)
+                        (cond ((proc-tag x) => (lambda (x) (pass x env)))
+                              (else #f)))))
           ((seq? x)
            (make-seq (pass (seq-e0 x) env)
                      (pass (seq-e1 x) env)))

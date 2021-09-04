@@ -36,7 +36,11 @@
     assertion-error
     undefined-variable
     current-winders
-    $values)
+    $values
+
+    ;; SRFI 229
+    procedure/tag?
+    procedure-tag)
   (import
     (except (rnrs)
             procedure?
@@ -392,4 +396,23 @@
                   result
                   (begin (set! result-ready? #t)
                          (set! result x)
-                         result)))))))))
+                         result))))))))
+
+;;; SRFI 229
+
+(define-record-type info
+  (sealed #t)
+  (nongenerative loko-procinfo-ddc1207f-5bba-4ce4-8415-0f2129658640)
+  (fields name (mutable free-length) source label end-label tag?))
+
+(define (procedure/tag? proc)
+  (let ((info ($procedure-info proc)))
+    (and (info-tag? info) #t)))
+
+(define (procedure-tag proc)
+  (let ((info ($procedure-info proc)))
+    (cond ((eqv? (info-tag? info) #t)
+           ($procedure-ref proc (fx- (info-free-length info) 1)))
+          (else
+           (assertion-violation 'procedure-tag
+                                "Expected a tagged procedure" proc))))))

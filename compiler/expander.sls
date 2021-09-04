@@ -89,6 +89,8 @@
     (qq                  (core-macro . qq))
     (record-type-descriptor (core-macro . record-type-descriptor))
     (record-constructor-descriptor (core-macro . record-constructor-descriptor))
+    (case-lambda/tag       (core-macro . case-lambda/tag))
+    (lambda/tag            (core-macro . lambda/tag))
     (define-struct       (macro . define-struct))
     (include             (macro . include))
     (include/resolve     (macro . include/resolve))
@@ -226,6 +228,8 @@
     (srfi215     (srfi :215 logging)                   #t    #t)
     (s215        (srfi :215)                           #t    #t)
     (log         (loko system logging)                 #t    #t)
+
+    (srfi229     (srfi :229)                           #t    #t)
 
     (time        (loko system time)                    #t    #t)
     (lsu         (loko system unsafe)                  #t    #t)
@@ -1217,6 +1221,12 @@
     (NOTICE                   log srfi215 s215)
     (INFO                     log srfi215 s215)
     (DEBUG                    log srfi215 s215)
+
+    ;; (srfi :229)
+    (case-lambda/tag          srfi229)
+    (lambda/tag               srfi229)
+    (procedure/tag?           srfi229)
+    (procedure-tag            srfi229)
 
     (cpuid                    $x86)
     (rdtsc                    $x86)

@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -136,9 +136,11 @@
                        (fix-rhs* x))
                (free-variable? lhs (fix-body x))))
           ((proc? x)
-           (exists (lambda (x)
-                     (free-variable? lhs (proccase-body x)))
-                   (proc-cases x)))
+           (or (exists (lambda (x)
+                         (free-variable? lhs (proccase-body x)))
+                       (proc-cases x))
+               (cond ((proc-tag x) => (lambda (x) (free-variable? lhs x)))
+                     (else #f))))
           ((seq? x)
            (or (free-variable? lhs (seq-e0 x))
                (free-variable? lhs (seq-e1 x))))
@@ -179,7 +181,8 @@
            (or (exists P (fix-rhs* x))
                (P (fix-body x))))
           ((proc? x)
-           #f)
+           (cond ((proc-tag x) => P)
+                 (else #f)))
           ((seq? x)
            (or (P (seq-e0 x))
                (P (seq-e1 x))))
@@ -206,7 +209,9 @@
   (define (returns-once? x)
     (cond
       ((const? x))
-      ((proc? x))
+      ((proc? x)
+       (cond ((proc-tag x) => returns-once?)
+             (else #t)))
       ((ref? x))
       ((primref? x))
       ((and (funcall? x)
@@ -286,7 +291,9 @@
                              (proc-cases x))
                         (proc-free x)
                         (proc-name x)
-                        (proc-source x)))
+                        (proc-source x)
+                        (cond ((proc-tag x) => pass)
+                              (else #f))))
             ((seq? x)
              (make-seq (pass (seq-e0 x))
                        (pass (seq-e1 x))))
@@ -364,7 +371,9 @@
                            (proc-cases x))
                       (proc-free x)
                       (proc-name x)
-                      (proc-source x)))
+                      (proc-source x)
+                      (cond ((proc-tag x) => pass)
+                            (else #f))))
           ((seq? x)
            (make-seq (pass (seq-e0 x))
                      (pass (seq-e1 x))))
@@ -532,7 +541,9 @@
                            (proc-cases x))
                       (proc-free x)
                       (proc-name x)
-                      (proc-source x)))
+                      (proc-source x)
+                      (cond ((proc-tag x) => pass)
+                            (else #f))))
           ((seq? x)
            (make-seq (pass (seq-e0 x))
                      (pass (seq-e1 x))))

@@ -153,8 +153,8 @@
 (define (raise-trap* category closure rip irritants)
   (define-record-type info
     (sealed #t)
-    (nongenerative loko-procinfo-555bfd14-d155-420f-a058-8ccd8ab0301e)
-    (fields name (mutable free-length) source label end-label))
+    (nongenerative loko-procinfo-ddc1207f-5bba-4ce4-8415-0f2129658640)
+    (fields name (mutable free-length) source label end-label tag?))
   (define disasm-rip rip)
   (define (copy-inst addr)
     (and (fx<=? (* 2 1024 1024) addr (expt 2 32))

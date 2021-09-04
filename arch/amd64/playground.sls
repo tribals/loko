@@ -189,8 +189,8 @@
   (define (print . x) (for-each display x) (newline))
   (define-record-type info
     (sealed #t)
-    (nongenerative loko-procinfo-555bfd14-d155-420f-a058-8ccd8ab0301e)
-    (fields name (mutable free-length) source label end-label))
+    (nongenerative loko-procinfo-ddc1207f-5bba-4ce4-8415-0f2129658640)
+    (fields name (mutable free-length) source label end-label tag?))
   (define (copy-code x)
     (let* ((info ($procedure-info x))
            (label (info-label info))

@@ -25,7 +25,8 @@
     build-case-lambda build-let build-primref build-foreign-call
     build-data build-sequence build-void build-letrec build-letrec*
     build-global-define build-library-letrec*
-    build-qq)
+    build-qq
+    build-case-lambda/tag build-lambda/tag)
   (import (rnrs) (psyntax compat) (psyntax config))
 
   (define (build-global-define ae x)
@@ -165,4 +166,10 @@
     (lambda (ae exp)
       (if-wants-qq
        `(qq ,exp)
-       exp))))
+       exp)))
+  (define build-lambda/tag
+    (lambda (ae expr vars exp)
+      (build-case-lambda/tag ae expr (list vars) (list exp))))
+  (define build-case-lambda/tag
+    (lambda (ae expr vars* exp*)
+      `(case-lambda/tag ,ae ,expr . ,(map list vars* exp*)))))

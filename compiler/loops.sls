@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -73,8 +73,10 @@
            (or (exists (lambda (x) (misused? x #f name formal*)) (fix-rhs* x))
                (misused? (fix-body x) tail? name formal*)))
           ((proc? x)
-           (exists (lambda (x) (misused? (proccase-body x) #t name formal*))
-                   (proc-cases x)))
+           (or (exists (lambda (x) (misused? (proccase-body x) #t name formal*))
+                       (proc-cases x))
+               (cond ((proc-tag x) => (lambda (x) (misused? x #f name formal*)))
+                     (else #f))))
           ((seq? x)
            (or (misused? (seq-e0 x) #f name formal*)
                (misused? (seq-e1 x) tail? name formal*)))
@@ -127,8 +129,10 @@
            (or (exists (lambda (x) (captured? x in-lambda? name)) (fix-rhs* x))
                (captured? (fix-body x) in-lambda? name)))
           ((proc? x)
-           (exists (lambda (x) (captured? (proccase-body x) #t name))
-                   (proc-cases x)))
+           (or (exists (lambda (x) (captured? (proccase-body x) #t name))
+                       (proc-cases x))
+               (cond ((proc-tag x) => (lambda (x) (captured? x in-lambda? name)))
+                     (else #f))))
           ((seq? x)
            (or (captured? (seq-e0 x) in-lambda? name)
                (captured? (seq-e1 x) in-lambda? name)))
@@ -225,7 +229,9 @@
                            (proc-cases x))
                       (proc-free x)
                       (proc-name x)
-                      (proc-source x)))
+                      (proc-source x)
+                      (cond ((proc-tag x) => rewrite)
+                            (else #f))))
           ((seq? x)
            (make-seq (rewrite (seq-e0 x))
                      (rewrite (seq-e1 x))))
@@ -322,7 +328,9 @@
                            (proc-cases x))
                       (proc-free x)
                       (proc-name x)
-                      (proc-source x)))
+                      (proc-source x)
+                      (cond ((proc-tag x) => pass)
+                            (else #f))))
           ((seq? x)
            (make-seq (pass (seq-e0 x))
                      (pass (seq-e1 x))))

@@ -32,6 +32,7 @@
   (import
     (except (rnrs) map)
     (rnrs mutable-pairs)
+    (srfi :229)
 
     (only (psyntax internal) current-primitive-locations)
     (only (psyntax expander) core-expand interaction-environment
@@ -148,19 +149,21 @@
 
 (define-record-type info
   (sealed #t)
-  (nongenerative loko-procinfo-555bfd14-d155-420f-a058-8ccd8ab0301e)
-  (fields name (mutable free-length) source label end-label))
+  (nongenerative loko-procinfo-ddc1207f-5bba-4ce4-8415-0f2129658640)
+  (fields name (mutable free-length) source label end-label tag?))
 
 ;; Takes a proc record and creates a procedure-info object.
 (define (make-procedure-info proc)
-  (make-info (const-value (proc-name proc)) #f (const-value (proc-source proc)) #f #f))
+  (make-info (const-value (proc-name proc)) #f
+             (const-value (proc-source proc)) #f #f
+             (and (proc-tag proc) #t)))
 
 ;; Replace the existing procedure-info on proc with the given one.
 ;; This is a sensitive operation because the GC uses the info to
 ;; determine the size of the closure.
 (define ($procedure-info-set*! proc info)
   (when (not (info-free-length info))
-    ;; record->eval-tree doesn't know how the size of the closure
+    ;; record->eval-tree doesn't know the size of the closure
     ;; created by eval-core, so setting it is delayed until now. This
     ;; means the same closure out of record->eval-tree must never we
     ;; handled by two different lambdas in eval-core.
@@ -188,24 +191,31 @@
           ((proc? x)
            (let ((cases (proc-cases x))
                  (procedure-info (make-procedure-info x)))
+             (unless (or (not (proc-tag x))
+                         (record? (proc-tag x)))
+               (write (proc-tag x)) (newline)
+               (write x) (newline))
              (if (and (pair? cases) (null? (cdr cases))
-                      (caseinfo-proper? (proccase-info (car cases))))
+                      (caseinfo-proper? (proccase-info (car cases)))
+                      (not (proc-tag x)))
                  (let* ((case0 (car cases))
                         (info0 (proccase-info case0)))
                    ;; Special-case easy lambdas
                    `(lambda ,(map variable-name (caseinfo-formals info0))
                       ,procedure-info
                       ,(pass (proccase-body case0))))
-                 `(clam ,procedure-info
-                        ,@(map (lambda (x)
-                                 (let ((info (proccase-info x)))
-                                   (make-proccase
-                                    (make-caseinfo #f
-                                                   (map variable-name
-                                                        (caseinfo-formals info))
-                                                   (caseinfo-proper? info))
-                                    (pass (proccase-body x)))))
-                               (proc-cases x))))))
+                 (let ((cases (map (lambda (x)
+                                     (let ((info (proccase-info x)))
+                                       (make-proccase
+                                        (make-caseinfo #f
+                                                       (map variable-name
+                                                            (caseinfo-formals info))
+                                                       (caseinfo-proper? info))
+                                        (pass (proccase-body x)))))
+                                   (proc-cases x))))
+                   (if (proc-tag x)
+                       `(clam/tag ,procedure-info ,(pass (proc-tag x)) ,@cases)
+                       `(clam ,procedure-info ,@cases))))))
           ((seq? x)
            `(begin ,(pass (seq-e0 x))
                    ,(pass (seq-e1 x))))
@@ -341,6 +351,46 @@
                    (cases (cdr x*))
                    (proc
                     (lambda args
+                      (let ((arglen (length args)))
+                        (let lp ((cases cases))
+                          (if (null? cases)
+                              (arity-assertion info #f args)
+                              (let* ((info (proccase-info (car cases)))
+                                     (fml* (caseinfo-formals info)))
+                                (cond ((caseinfo-proper? info)
+                                       (if (fx=? (length fml*) arglen)
+                                           (eval (proccase-body (car cases))
+                                                 (append (map (lambda (fml arg)
+                                                                (cons fml arg))
+                                                              fml* args)
+                                                         env))
+                                           (lp (cdr cases))))
+                                      (else
+                                       (if (fx<=? (fx- (length fml*) 1) arglen)
+                                           (let lp ((args args)
+                                                    (fml* fml*)
+                                                    (env env))
+                                             (cond ((null? (cdr fml*))
+                                                    (eval
+                                                     (proccase-body (car cases))
+                                                     (cons (cons (car fml*) args)
+                                                           env)))
+                                                   (else
+                                                    (lp (cdr args) (cdr fml*)
+                                                        (cons (cons (car fml*)
+                                                                    (car args))
+                                                              env)))))
+                                           (lp (cdr cases))))))))))))
+              ($procedure-info-set*! proc info)
+              proc))
+           ((clam/tag)
+            (let* ((info (car x*))
+                   (tag (cadr x*))
+                   (cases (cddr x*))
+                   (proc
+                    ;; XXX: This is wrong. It should not be tagged
+                    ;; unless there is a tag.
+                    (lambda/tag (and tag (eval tag env)) args
                       (let ((arglen (length args)))
                         (let lp ((cases cases))
                           (if (null? cases)

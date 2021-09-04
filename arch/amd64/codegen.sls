@@ -238,7 +238,8 @@
 
   (define (combinator? x)
     (and (closure? x)
-         (null? (closure-free* x))))
+         (null? (closure-free* x))
+         (const? (closure-tag x))))
 
   (define (constant? x)
     (or (const? x)
@@ -1970,17 +1971,17 @@
        (emit `(mov rax (mem64+ boot-loader-data)))
        'rax)
 
-      (($procedure-info)
+      (($procedure-info)                ;UNSAFE
        (emit `(mov rax ,(cg (car operand*) 'value env #f))
              `(mov rax (mem64+ rax ,(fx- 8 (tag 'procedure)))))
        'rax)
-      (($procedure-info-set!)
+      (($procedure-info-set!)           ;UNSAFE
        (let* ((proc (reg)) (info (reg)))
          (emit `(mov ,proc ,(cg (car operand*) 'value env #f)))
          (emit `(mov ,info ,(cg (cadr operand*) 'value env #f)))
          (emit `(mov (mem64+ ,proc ,(fx- 8 (tag 'procedure))) ,info))
          (cg-void ctxt)))
-      (($procedure-ref)
+      (($procedure-ref)                 ;UNSAFE
        (let* ((proc (reg)) (info (reg)) (idx (reg)) (ret (reg)))
          (emit `(mov ,proc ,(cg (car operand*) 'value env #f)))
          (emit `(mov ,idx ,(cg (cadr operand*) 'value env #f)))
@@ -3152,15 +3153,17 @@
     (if (combinator? c)
         0
         (fxand (fx+ (fx* 8 (length (closure-free* c)))
-                    (fx+ 16 15))
+                    (fx+ (if (proc-tag (closure-code c)) 8 0)
+                         (fx+ 16 15)))
                -16)))
 
   (define (cg-closure x ctxt env)
     ;; Closures: label, info, free*.
     (define-record-type info
       (sealed #t)
-      (nongenerative loko-procinfo-555bfd14-d155-420f-a058-8ccd8ab0301e)
-      (fields name (mutable free-length) source label end-label))
+      (nongenerative loko-procinfo-ddc1207f-5bba-4ce4-8415-0f2129658640)
+      ;; XXX: Note that free-length is 1 extra if tag? is #t
+      (fields name (mutable free-length) source label end-label tag?))
     (define info-rtd (record-type-descriptor info))
     (when debug
       (display (if (combinator? x) "A COMBINATOR: " "A CLOSURE: "))
@@ -3174,10 +3177,12 @@
       (emit-data `(%label ,info))
       (emit-data `(%u64 ,(encode-const (make-const info-rtd #f))
                         ,name
-                        ,(immediate (length (closure-free* x)))
+                        ,(immediate (fx+ (length (closure-free* x))
+                                         (if (proc-tag c) 1 0)))
                         ,source
                         (<< ,(proc-label c) ,(shift 'fixnum))
-                        (<< ,(proc-end-label c) ,(shift 'fixnum))))
+                        (<< ,(proc-end-label c) ,(shift 'fixnum))
+                        ,(immediate (proc-tag c))))
       (cond ((combinator? x)
              ;; There are no free variables, so all the necessary
              ;; information is available at compile time.
@@ -3187,6 +3192,7 @@
                (emit-data `(%label ,ret))
                (emit-data `(%u64 ,(proc-label c)
                                  (+ ,info ,(tag 'box))))
+               (emit-data `(%u64 ,(encode-const (closure-tag x))))
                `(+ ,ret ,(tag 'procedure))))
             (else
              (unless (eq? ctxt 'fix)
@@ -3197,7 +3203,13 @@
              ;; Store the free variables.
              (do ((free* (closure-free* x) (cdr free*))
                   (offset (* 2 8) (fx+ offset 8)))
-                 ((null? free*))
+                 ((null? free*)
+                  (cond
+                    ((closure-tag x) =>
+                     (lambda (tag)
+                       (let ((t (reg)))
+                         (emit `(mov ,t ,(cg tag 'value env #f)))
+                         (emit `(mov (mem64+ ,%alloc ,offset) ,t)))))))
                (let ((t (reg)))
                  (emit `(mov ,t ,(lookup (car free*) env)))
                  (emit `(mov (mem64+ ,%alloc ,offset) ,t))))

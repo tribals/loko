@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2020 Göran Weinholt
+;; Copyright © 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -81,7 +81,9 @@
                            (proc-cases x))
                       (proc-free x)
                       (proc-name x)
-                      (proc-source x)))
+                      (proc-source x)
+                      (cond ((proc-tag x) => pass)
+                            (else #f))))
           ((seq? x)
            (make-seq (pass (seq-e0 x))
                      (pass (seq-e1 x))))

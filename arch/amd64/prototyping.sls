@@ -116,4 +116,5 @@
   (sys:$procedure-ref proc idx))
 
 (define ($procedure-length proc)
+  ;; FIXME: This is in the info record
   ($box-ref (sys:$procedure-info proc) 1)))
