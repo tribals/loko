@@ -108,6 +108,7 @@
         ,@(if (memq 'main options)
               '("loko/runtime/main")
               '())
+        "loko/runtime/mmap"
         "loko/runtime/unsafe"
         "loko/runtime/buddy"
         "loko/runtime/scheduler"

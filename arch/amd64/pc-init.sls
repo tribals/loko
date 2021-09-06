@@ -34,7 +34,6 @@
   (export)
   (import
     (rnrs)
-    (rnrs mutable-pairs)
     (srfi :98 os-environment-variables)
     (only (loko runtime init) init-set!)
     (loko system unsafe)
@@ -45,6 +44,7 @@
           CPU-VECTOR:LAST-INTERRUPT-CODE CPU-VECTOR:LAST-FAULTING-ADDRESS)
     (only (loko runtime io) $init-standard-ports)
     (only (loko runtime control) print-condition)
+    (loko runtime mmap)
     (loko runtime buddy)
     (loko system $x86)
     (except (loko system $host) $process-start)
@@ -1014,90 +1014,43 @@
   (define flags (mbi-ref field-flags))
   (define (set? flag) (not (fxzero? (fxand flag flags))))
 
+  ;; Physical memory map
+  (define *physmap* (make-mmap (- (expt 2 43) 1)))
+  (define-record-type meminfo
+    (sealed #t)
+    (fields start length type))
   (define (fmt-addr x) (and x (number->string x 16)))
-  (define (area-base x) (car x))
-  (define (area-top x) (cadr x))
-  (define (area-info x) (caddr x))
-  (define (area-type x) (info-type (area-info x)))
-  (define (set-area-base! x y) (set-car! x y))
-  (define (info-start x) (car x))
-  (define (info-length x) (cadr x))
-  (define (info-type x) (caddr x))
   (define (print-area x)
     (let ((i (area-info x)))
       (print " [" (fmt-addr (area-base x)) "," (fmt-addr (area-top x)) ") "
-             ;; "(" (fxarithmetic-shift-right (fx- (area-top x) (area-base x)) 12) " pages) "
-             (fmt-human-readable-bytes (fx- (area-top x) (area-base x)))
-             " {" (fmt-addr (info-start i)) "+" (fmt-addr (info-length i)) "}: "
-             (info-type i))))
+             (fmt-human-readable-bytes (area-size x))
+             ;; " {" (fmt-addr (meminfo-start i)) "+" (fmt-addr (meminfo-length i)) "}: "
+             ": "(area-type x))))
+  (define (page-align-down x) (fxand x -4096))
+  (define (page-align-up x) (fxand (fx+ x 4095) -4096))
 
-  (define areas '())
-  (define (mark-area start len type)
-    (define (page-align-down x) (fxand x -4096))
-    (define (page-align-up x) (fxand (fx+ x 4095) -4096))
-    ;; The types `usable' and `nothing' are special and everything
-    ;; else means the memory is not available for allocation. An area
-    ;; marked `nothing' will have a lower priority than anything, and
-    ;; `usable' will have lower priority than everything else.
-    (let ((base (if (eq? type 'usable)
-                    (page-align-up start)
-                    (page-align-down start)))
-          (top (if (eq? type 'usable)
-                   (page-align-down (fx+ start len))
-                   (page-align-up (fx+ start len)))))
-      (let ((area (list base top (list start len type))))
-        ;; (print-area area)
-        (set! areas (cons area areas)))))
+  ;; Usable areas are rounded up to the next page size, and the top of
+  ;; the area is rounded down because half pages are not usable.
+  (define (mark-usable base len type)
+    (let ((base (page-align-up base))
+          (top (page-align-down (+ base len))))
+      (let ((len (- top base)))
+        (when (>= len 4096)
+          (mmap-mark! *physmap* base len 0 type #f)))))
 
-  (define (find-usable a)
-    ;; Find the usable areas and remove those parts that have been
-    ;; marked as unusable. Stupid but simple algorithm.
-    (define (fix-overlaps usable reserved)
-      (if (null? usable)
-          '()
-          (let ((U (car usable)))
-            (let lp ((res reserved))
-              (if (null? res)
-                  (cons U (fix-overlaps (cdr usable) reserved))
-                  (let ((R (car res)))
-                    (cond ((and (fx<=? (area-base R) (area-base U))
-                                (fx>=? (area-top R) (area-top U)))
-                           ;; if R completely overlaps U, remove U
-                           (fix-overlaps (cdr usable) reserved))
-                          ((and (fx<=? (area-base R) (area-base U))
-                                (fx>? (area-top R) (area-base U)))
-                           ;; if R overlaps the start of U, remove
-                           ;; that part of U
-                           (cons (list (area-top R) (area-top U) (area-info U))
-                                 (fix-overlaps (cdr usable) reserved)))
-                          ((and (fx<? (area-base R) (area-top U))
-                                (fx>=? (area-base R) (area-top U)))
-                           ;; if R overlaps the end of U, remove that
-                           ;; part of U
-                           (cons (list (area-base U) (area-base R) (area-info U))
-                                 (fix-overlaps (cdr usable) reserved)))
-                          ((and (fx>=? (area-base R) (area-base U))
-                                (fx<=? (area-top R) (area-top U)))
-                           ;; if R overlaps the middle of U, remove
-                           ;; that part of U
-                           (cons (list (area-base U) (area-base R) (area-info U))
-                                 (cons (list (area-top R) (area-top U) (area-info U))
-                                       (fix-overlaps (cdr usable) reserved))))
-                          (else
-                           ;; no overlap, try the next reserved area
-                           (lp (cdr res))))))))))
-    (define (split a usable reserved)
-      (cond ((null? a)
-             (let lp ((usable usable))
-               (let ((usable* (fix-overlaps usable reserved)))
-                 (if (equal? usable usable*)
-                     usable
-                     (lp usable*)))))
-            ((eq? (area-type (car a)) 'usable)
-             (split (cdr a) (cons (car a) usable) reserved))
-            (else
-             (split (cdr a) usable (cons (car a) reserved)))))
-    (split a '() '()))
+  ;; Reserved areas are rounded down to make the whole page reserved,
+  ;; and the top is rounded up for the same reason.
+  (define (mark-reserved base len type)
+    (let ((base (page-align-down base))
+          (top (page-align-up (+ base len))))
+      (let ((len (- top base)))
+        (when (> len 0)
+          (mmap-mark! *physmap* base len 0 type #f)))))
+
+  (define (find-usable)
+    (mmap-filter->list (lambda (area)
+                         (eq? (area-type area) 'usable))
+                       *physmap*))
 
 ;;; Paging
 
@@ -1420,48 +1373,52 @@
     (log/emergency "Loko can't run because the system does not support #AC")
     (exit 70))
 
-  ;; ;; Copy the BIOS data area.
-  ;; (do ((bv (make-bytevector #x100))
-  ;;      (addr #x400 (fx+ addr 4))
-  ;;      (i 0 (fx+ i 4)))
-  ;;     ((fx=? i #x100)
-  ;;      (set! bios-data bv))
-  ;;   (bytevector-u32-native-set! bv i (get-mem-u32 addr)))
+  ;; We need a memory map. Can't guess this sort of stuff.
+  (unless (set? flag-mmap)
+    (error 'system "The boot-loader did not pass a memory map"))
 
   (when (set? flag-boot-loader-name)
     (init-set! 'environment-variables
                (cons (cons "BOOT_LOADER_NAME"
                            (utf8->string (copy-utf8z (mbi-ref field-boot-loader-name))))
                      (get-environment-variables))))
-  ;; Parse the memory map
-  (unless (set? flag-mmap)
-    (error 'system "The boot-loader did not pass a memory map"))
-  ;; Find all usable memory.
+
+  ;; Parse the memory map.
   (let* ((len (mbi-ref field-mmap-length))
          (start (mbi-ref field-mmap-addr))
          (end (fx+ start len)))
     (define (size addr) (get-mem-u32 addr))
     (define (base addr)
-      ;; XXX: maybe bitwise-operators instead.
-      (fxior (get-mem-u32 addr)
-             (fxarithmetic-shift-left (get-mem-u32 (fx+ addr 4)) 32)))
+      (bitwise-ior (get-mem-u32 addr)
+                   (bitwise-arithmetic-shift-left (get-mem-u32 (fx+ addr 4)) 32)))
     (define (len addr)
-      (fxior (get-mem-u32 (fx+ addr 8))
-             (fxarithmetic-shift-left (get-mem-u32 (fx+ addr 12)) 32)))
+      (bitwise-ior (get-mem-u32 (fx+ addr 8))
+                   (bitwise-arithmetic-shift-left (get-mem-u32 (fx+ addr 12)) 32)))
     (define (type addr) (get-mem-u32 (fx+ addr 16)))
+    ;; Mark all usable memory.
     (do ((addr start (fx+ addr (fx+ (size addr) 4))))
         ((fx>=? addr end))
       (let* ((saddr (fx+ addr 4))
              (type (type saddr)))
-        (mark-area (base saddr) (len saddr)
-                   (case type
-                     ((1) 'usable) ((2) 'reserved)
-                     ((3) 'acpi-data) ((4) 'acpi-nvs)
-                     (else (cons 'e820 type)))))))
+        (when (eq? type 1)
+          (mark-usable (base saddr) (len saddr) 'usable))))
+    ;; And now mark all non-usable memory.
+    (do ((addr start (fx+ addr (fx+ (size addr) 4))))
+        ((fx>=? addr end))
+      (let* ((saddr (fx+ addr 4))
+             (type (type saddr)))
+        (unless (eq? type 1)
+          (mark-reserved (base saddr) (len saddr)
+                         (case type
+                           ((2) 'reserved)
+                           ((3) 'acpi-data)
+                           ((4) 'acpi-nvs)
+                           (else (cons 'e820 type))))))))
+
   ;; Mark the kernel's own memory
   (let ((load-addr ($linker-address 'image-address-zero))
         (bss-end-addr ($linker-address 'bss-end)))
-    (mark-area load-addr (fx- bss-end-addr load-addr) 'kernel))
+    (mark-reserved load-addr (fx- bss-end-addr load-addr) 'kernel))
 
   ;; Modules contain Scheme code to run in pid 1.
   (when (set? flag-mods)
@@ -1473,7 +1430,7 @@
             (end (get-mem-u32 (fx+ addr 4)))
             (str (utf8->string (copy-utf8z (get-mem-u32 (fx+ addr 8))))))
         ;; Mark the code so we don't accidentally overwrite it.
-        (mark-area start (fx- end start) (cons 'module str))
+        (mark-reserved start (fx- end start) (cons 'module str))
         ;; TODO: free the pages used by the modules after using them
         (let-values ([(_env cmdline) (pc-init-parse-command-line str)])
           (set! *boot-modules* (cons (list (car cmdline) (cdr cmdline)
@@ -1481,19 +1438,16 @@
                                      *boot-modules*))))))
 
   ;; BIOS data area + some extra for good measure, VGA, EBDA, ROMs.
-  (mark-area 0 #x3000 'bios)
-  (mark-area #x3000 #x1000 'scratch)    ;scratch area for AP boot
-  (mark-area #xA0000 #x20000 'vga)
-  (mark-area #xC0000 #x40000 'bios)
+  (mark-reserved 0 #x3000 'bios)
+  (mark-reserved #x3000 #x1000 'scratch)    ;scratch area for AP boot
+  (mark-reserved #xA0000 #x20000 'vga)
+  (mark-reserved #xC0000 #x40000 'bios)
+  (print "Physical memory map:")
+  (mmap-for-each print-area *physmap*)
 
   ;; Alright... at this point all reserved memory has been marked as
   ;; such. The multiboot info will be clobbered and all available
   ;; RAM will be identity-mapped.
-  ;; (print "RAM areas:")
-  ;; (for-each print-area
-  ;;           (list-sort (lambda (a b)
-  ;;                        (< (area-base a) (area-base b)))
-  ;;                      areas))
   ;; Put 1MB last, 1MB-4GB second, 4GB+ first. Only the first 4GB is
   ;; identity mapped when we get here from the boot loader, so that
   ;; memory is needed for page table. And it's better to not waste the
@@ -1506,14 +1460,13 @@
                                      ((fx<? b (* 1024 1024)) #t)
                                      (else
                                       (fx<? a b)))))
-                           (find-usable areas))))
+                           (find-usable))))
     (define (make-area-buddy area)
-      (make-buddy (area-base area) (- (area-top area) (area-base area)) 12))
+      (make-buddy (area-base area) (area-size area) 12))
     ;; (for-each print-area usable)
     (log/info "Free RAM: "
               (fmt-human-readable-bytes
-               (fold-left (lambda (acc area)
-                            (+ acc (- (area-top area) (area-base area))))
+               (fold-left (lambda (acc area) (+ acc (area-size area)))
                           0 usable)))
     ;; Make buddy allocators for low areas first, identity map the
     ;; high RAM using these, and then make buddy allocators for the
@@ -1524,10 +1477,12 @@
                                     (fx<? (area-top area) early-limit)))
                              usable)])
       (set! *buddies* (map make-area-buddy usable-low))
-      (for-each (lambda (area)
-                  (longmode-mmap (area-base area)
-                                 (fx- (area-top area) (area-base area)) 'identity))
-                usable-high)
+      ;; Identity map all RAM, even that marked unusable, as it might
+      ;; contain memory-mapped registers or some other useful things.
+      (mmap-for-each
+       (lambda (area)
+         (longmode-mmap (area-base area) (area-size area) 'identity))
+       *physmap*)
       (set! *buddies* (append (map make-area-buddy usable-high) *buddies*))
       (log/info "Buddy allocators:")
       (for-each (lambda (buddy)
