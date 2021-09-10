@@ -858,14 +858,18 @@
           (emit `(%comment source ,source))))))
 
   (define (unlikely-procedure? x)
+    (or (memq x '(raise-continuable))
+        (never-returns? x)))
+
+  (define (never-returns? x)
     (memq x '(error
               assertion-violation
               assertion-error
               undefined-variable
               raise
-              raise-continuable
               raise-accessor-error
-              raise-mutator-error)))
+              raise-mutator-error
+              implementation-restriction)))
 
   (define (cg-primcall-proc label name operand* ctxt env tail?)
     ;; TODO: do this in a separate pass! also see the primref
@@ -879,7 +883,7 @@
                          (make-funcall (make-primref '$global-ref)
                                        (list (make-const location #f))
                                        #f #f)
-                         operand* ctxt env tail?)))
+                         operand* ctxt env (or tail? (never-returns? name)))))
           (else
            (error who "Missing primitive" name))))
 
@@ -892,7 +896,7 @@
                           (make-funcall (make-primref '$global-ref)
                                         (list (make-const location #f))
                                         #f #f)
-                          loc* ctxt env tail?)))
+                          loc* ctxt env (or tail? (never-returns? name)))))
           (else
            (error who "Missing primitive" name))))
 
