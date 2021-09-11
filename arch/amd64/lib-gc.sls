@@ -380,11 +380,11 @@
   `((%align 8)
     (%label string-sizer bytevector-sizer)
     (mov rcx (mem+ rax ,(fx- (tag 'string))))
-    (shr rcx ,(shift 'fixnum))          ;rcx = number of u32s
-    (add rcx 1)                         ;even number of u32s
-    ;; (and rcx -2)                     ;rcx = even number of u32s (not needed)
-    (shr rcx 1)                         ;number of u64s
-    (add rcx 2)                         ;+ length field + alignment trick
+    (shr rcx ,(shift 'fixnum))          ;rcx = number of u8s
+    (add rcx 7)
+    ;;(and rcx -8)                        ;rcx aligned to u64s (not needed)
+    (shr rcx 3)                         ;number of u64s
+    (add rcx 4)                         ;length + high bv + seek mark + alignment trick
     (and rcx -2)                        ;aligned to 16 bytes
     (ret)))
 

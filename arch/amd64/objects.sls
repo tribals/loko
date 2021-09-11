@@ -25,6 +25,7 @@
 (library (loko arch amd64 objects)
   (export
     car-offset cdr-offset
+    string-bytes-offset
     tag mask shift btag box-header-type-eq-mask box-header
     immediate
     encode-object
@@ -50,6 +51,10 @@
 (define-const (car-offset) 0)
 
 (define-const (cdr-offset) 8)
+
+(define-const (string-bytes-offset)
+  ;; The slots are: length, high bytevector, seek mark
+  24)
 
 (define rtd:parents-start 7)            ;base offset of any parent rtds
 (define rtd:min-parents 4)              ;always store at least four parents
@@ -337,10 +342,27 @@
                    v)))
       ((string? v)
        (with-interning-table (strings v)
-         (generate (tag 'string) v (immediate (string-length v))
-                   (uint-list->bytevector
-                    (map immediate (string->list v))
-                    (endianness little) 4))))
+         (let ((only-lows
+                (let lp ((i 0))
+                  (cond ((fx=? i (string-length v)) #t)
+                        ((fx>? (char->integer (string-ref v i)) #xff) #f)
+                        (else (lp (fx+ i 1)))))))
+           (cond (only-lows
+                  (generate (tag 'string) v (immediate (string-length v))
+                            (immediate #f)
+                            (seek-mark (string-length v))
+                            (u8-list->bytevector (map char->integer (string->list v)))))
+                 (else
+                  (generate (tag 'string) v (immediate (string-length v))
+                            (encode
+                             (uint-list->bytevector
+                              (map (lambda (c) (fxarithmetic-shift-right (char->integer c) 8))
+                                   (string->list v))
+                              (endianness little) 2))
+                            (seek-mark (string-length v))
+                            (u8-list->bytevector
+                             (map (lambda (c) (fxand (char->integer c) #xff))
+                                  (string->list v)))))))))
 
       ((gensym? v)
        ;; Gensyms retain their identity and their unique string.

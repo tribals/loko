@@ -1036,6 +1036,61 @@
                    (lp op^ (cdr operations)))))))]
       [_ (cg-primcall-proc label name operand* ctxt env tail?)]))
 
+  (define (cg-bytevector-truncate!* bv len)
+    (let ((req (reg)))
+      (emit `(mov ,req ,len)
+            `(shr ,req ,(shift 'fixnum))
+            `(add ,req ,(+ 8 8 15))
+            `(and ,req -16))
+      (emit `(mov (mem64+ ,bv ,(fx- (tag 'bytevector))) ,len))
+      (let ((seek-tag (reg)))
+        ;; Update the seek mark
+        (emit `(sub ,req 8)        ;length field not included
+              `(mov ,seek-tag ,(tag 'seek-mark)) ;the tag is quite large
+              `(shl ,req ,(shift 'seek-mark))
+              `(or ,req ,seek-tag)
+              `(mov (mem64+ ,bv 8 ,(fx- (tag 'bytevector))) ,req)))
+      bv))
+
+  ;; XXX: The character is always in rcx!
+  (define (cg-string-set!* str idx)
+    (let ((char64 'rcx) (char32 'ecx) (char16 'cx) (char8 'cl))
+      ;; Write the low 8 bits
+      (emit `(sar ,idx ,(shift 'fixnum)))
+      (emit `(shr ,char64 ,(shift 'char)))
+      (emit `(mov (mem8+ ,str ,idx ,(fx- (string-bytes-offset) (tag 'string))) ,char8))
+
+      ;; Write the high 16 bits if there is a high bytevector. The
+      ;; full string-set! does a range check on the character.
+      (let ((skip-high-write (mklabel 'skip-high-write))
+            (high (reg)))
+        (emit `(mov ,high (mem64+ ,str ,(fx- 8 (tag 'string)))))
+        (emit `(cmp ,high ,(immediate #f)))
+        (emit `(je ,skip-high-write))
+        (emit `(%comment unlikely))
+        (emit `(shr ,char32 8))
+        (emit `(mov (mem16+ ,high (* ,idx 2) ,(fx- 16 (tag 'bytevector))) ,char16))
+        (emit `(%label ,skip-high-write)))))
+
+  (define (cg-string-ref* str idx)
+    (let ((ret (reg))
+          (high (reg))
+          (skip (mklabel 'skip)))
+      (emit `(shr ,idx ,(shift 'fixnum)))
+      (emit `(mov ,high (mem64+ ,str ,(fx- 8 (tag 'string)))))
+      (emit `(movzx ,ret (mem8+ ,str ,idx ,(fx- (string-bytes-offset) (tag 'string)))))
+      (emit `(shl ,ret ,(shift 'char)))
+      (emit `(or ,ret ,(tag 'char)))
+      (emit `(cmp ,high ,(immediate #f)))
+      (emit `(je ,skip))
+      (let ((tmp (reg)))
+        (emit `(%comment unlikely))
+        (emit `(movzx ,tmp (mem16+ ,high (* ,idx 2) ,(fx- 16 (tag 'bytevector)))))
+        (emit `(shl ,tmp ,(fx+ 8 (shift 'char))))
+        (emit `(or ,ret ,tmp)))
+      (emit `(%label ,skip))
+      ret))
+
   ;; Create a procedure that dispatches on the its first argument.
   ;; This is mostly about about making a procedure that's small
   ;; enough that the optimizer doesn't choke on it.
@@ -1610,21 +1665,10 @@
       (($bytevector-truncate!)              ;UNSAFE
        (match operand*
          [(bv^ n^)
-          (let ((bv (reg)) (len (reg)) (req (reg)))
+          (let ((bv (reg)) (len (reg)))
             (emit `(mov ,bv ,(cg bv^ 'value env #f)))
-            (emit `(mov ,len ,(cg n^ 'value env #f))
-                  `(mov ,req ,len)
-                  `(shr ,req ,(shift 'fixnum))
-                  `(add ,req ,(+ 8 8 15))
-                  `(and ,req -16))
-            (emit `(mov (mem64+ ,bv ,(fx- (tag 'bytevector))) ,len))
-            (let ((seek-tag (reg)))
-              ;; Update the seek mark
-              (emit `(sub ,req 8)        ;length field not included
-                    `(mov ,seek-tag ,(tag 'seek-mark)) ;the tag is quite large
-                    `(shl ,req ,(shift 'seek-mark))
-                    `(or ,req ,seek-tag)
-                    `(mov (mem64+ ,bv 8 ,(fx- (tag 'bytevector))) ,req)))
+            (emit `(mov ,len ,(cg n^ 'value env #f)))
+            (cg-bytevector-truncate!* bv len)
             bv)]))
       ((bytevector-u8-set!)
        (cg-bytevector-native-set! 'mem8+ 'dl 'u 8 operand* ctxt env))
@@ -1884,21 +1928,49 @@
        (let ((size (reg)) (req (reg)) (ret (reg)))
          (emit `(mov ,size ,(cg (car operand*) 'value env #f))
                `(mov ,req ,size)
-               `(shr ,req ,(fx- (shift 'fixnum) 2)) ;32-bit slots
-               `(lea ,req (mem64+ 8 ,req 15))
+               `(shr ,req ,(shift 'fixnum)) ;8-bit slots
+               `(lea ,req (mem64+ ,(string-bytes-offset) ,req 15))
                `(and ,req -16))
          (cg-allocation req)
          (emit `(mov (mem64+ ,%alloc) ,size)
+               `(mov (mem64+ ,%alloc 8) ,(immediate #f))
                `(lea ,ret (mem+ ,%alloc ,(tag 'string)))
                `(add ,%alloc ,req))
+         (let ((seek-tag (reg)))
+           ;; Create the seek mark
+           (emit `(sub ,req 16)         ;length + high field not included
+                 `(mov ,seek-tag ,(tag 'seek-mark))
+                 `(shl ,req ,(shift 'seek-mark))
+                 `(or ,req ,seek-tag)
+                 `(mov (mem64+ ,ret 16 ,(fx- (tag 'string))) ,req)))
          ret))
       (($string-truncate!)              ;UNSAFE
        (match operand*
          [(str^ n^)
-          (let ((str (reg)) (n (reg)))
+          (let ((str (reg)) (n (reg)) (req (reg)))
             (emit `(mov ,str ,(cg str^ 'value env #f)))
             (emit `(mov ,n ,(cg n^ 'value env #f)))
+            (emit `(mov ,req ,n)
+                  `(shr ,req ,(shift 'fixnum))
+                  `(add ,req ,(+ (string-bytes-offset) 15))
+                  `(and ,req -16))
+            ;; Update the length and the seek mark.
             (emit `(mov (mem64+ ,str ,(fx- (tag 'string))) ,n))
+            (let ((seek-tag (reg)))
+              (emit `(%comment unlikely))
+              (emit `(sub ,req 16)        ;length + high fields not included
+                    `(mov ,seek-tag ,(tag 'seek-mark)) ;the tag is quite large
+                    `(shl ,req ,(shift 'seek-mark))
+                    `(or ,req ,seek-tag)
+                    `(mov (mem64+ ,str 16 ,(fx- (tag 'string))) ,req)))
+            ;; If there's a high bytevector, then truncate that as well.
+            (let ((high (reg)) (skip (mklabel 'skip)))
+              (emit `(mov ,high (mem64+ ,str ,(fx- 8 (tag 'string)))))
+              (emit `(cmp ,high ,(immediate #f)))
+              (emit `(je ,skip))
+              (emit `(shl ,n 1))
+              (cg-bytevector-truncate!* high n)
+              (emit `(%label ,skip)))
             str)]))
       ((string-ref)
        (let ((str (reg)) (idx (reg)))
@@ -1908,15 +1980,10 @@
          (with-restart-handler (index proceed)
            (emit `(cmp ,idx (mem64+ ,str ,(fx- (tag 'string))))
                  `(jb ,proceed)))
-         (assert (eqv? (shift 'fixnum) 3))
-         (emit `(shr ,idx 1))
-         (emit `(mov eax (mem32+ ,str ,idx 8 ,(fx- (tag 'string)))))
-         ;; (emit `(shr ,idx ,(shift 'fixnum)))
-         ;; (emit `(mov eax (mem32+ ,str (* ,idx 4) 8 ,(fx- (tag 'string)))))
-         (emit `(or eax ,(tag 'char)))
-         'rax))
+         (cg-string-ref* str idx)))
       ((string-set!)
-       (let ((str (reg)) (idx (reg)) (chtmp (reg)) (char64 'rcx) (char32 'ecx) (char8 'cl))
+       (let ((str (reg)) (idx (reg)) (chtmp (reg))
+             (char64 'rcx) (char32 'ecx) (char16 'cx) (char8 'cl))
          (emit `(mov ,str ,(cg (car operand*) 'value env #f)))
          (emit `(mov ,chtmp ,(cg (caddr operand*) 'value env #f)))
          (emit `(mov ,idx ,(cg (cadr operand*) 'value env #f)))
@@ -1932,8 +1999,30 @@
              (assert (eqv? (mask 'char) #xff))
              (emit `(cmp ,char8 ,(tag 'char))
                    `(je ,proceed))))
-         (emit `(sar ,idx 1))
-         (emit `(mov (mem32+ ,str ,idx 8 ,(fx- (tag 'string))) ,char32))
+
+         ;; If the character is above #\xff then allocate the high
+         ;; bytevector, if not already done.
+         (let ((skip-high-alloc (mklabel 'skip-high-alloc))
+               (len (reg))
+               (high (reg)))
+           (emit `(cmp ,char64 ,(immediate #\xff)))
+           (emit `(jbe ,skip-high-alloc))
+           (emit `(%comment unlikely))
+           (emit `(cmp (mem64+ ,str ,(fx- 8 (tag 'string))) ,(immediate #f)))
+           (emit `(jne ,skip-high-alloc))   ;already allocated
+           (emit `(%comment unlikely))
+           (emit `(mov ,len (mem64+ ,str ,(fx- (tag 'string)))))
+           (emit `(sal ,len 1))         ;need one u16 per char
+           ;; XXX: There's no label for make-bytevector here. Would be
+           ;; better to generate this call at some higher level?
+           (emit `(mov ,high ,(cg-primcall-proc* #f 'make-bytevector (list len) 'value env #f)))
+           (emit `(mov (mem64+ ,str ,(fx- 8 (tag 'string))) ,high))
+           (emit `(mov ,char64 ,chtmp))
+           (emit `(%label ,skip-high-alloc)
+                 `(%comment likely)))
+
+         (cg-string-set!* str idx)
+
          (cg-void ctxt)))
 
       (($debug-display)
@@ -2559,7 +2648,7 @@
           (let* ((fallback (mklabel 'fallback))
                  (proceed (mklabel 'proceed))
                  (preg (reg))
-                 (chreg 'rcx) (chreg32 'ecx) (chreg8 'cl)
+                 (chreg 'rcx) (chreg8 'cl)
                  (buf (reg))
                  (wpos (reg))
                  (port:buffer 1)
@@ -2594,14 +2683,25 @@
             (when (eq? name 'put-char)
               (emit `(cmp ,chreg (mem64+ ,preg ,(fx- (tag 'box)) ,(* 8 port:nl)))
                     `(je ,fallback)))      ;newline?
+            (case name
+              ((put-char)
+               (let ((skip-high-alloc (mklabel 'skip-high-alloc))
+                     (high (reg)))
+                 (emit `(cmp ,chreg ,(immediate #\xff)))
+                 (emit `(jbe ,skip-high-alloc))
+                 (emit `(%comment unlikely))
+                 (emit `(cmp (mem64+ ,buf ,(fx- 8 (tag 'string))) ,(immediate #f)))
+                 (emit `(je ,fallback)) ;need help to allocate the high bytevector
+                 (emit `(%label ,skip-high-alloc)
+                       `(%comment likely)))))
             (emit `(add (mem64+ ,preg ,(fx- (tag 'box)) ,(* 8 port:buffer-wpos)) ,(immediate 1)))
-            (emit `(sar ,wpos ,(shift 'fixnum)))
             (case name
               ((put-u8)
+               (emit `(sar ,wpos ,(shift 'fixnum)))
                (emit `(sar ,chreg ,(shift 'fixnum))
                      `(mov (mem8+ ,buf ,wpos 8 8 ,(fx- (tag 'bytevector))) ,chreg8)))
               (else
-               (emit `(mov (mem32+ ,buf (* 4 ,wpos) 8 ,(fx- (tag 'string))) ,chreg32))))
+               (cg-string-set!* buf wpos)))
             (emit `(jmp ,proceed)
                   `(%label ,fallback))
             (emit `(%comment unlikely))
@@ -2648,10 +2748,7 @@
                        `(movzx ,ret (mem8+ ,buf ,rpos 8 8 ,(fx- (tag 'bytevector))))
                        `(sal ,ret ,(shift 'fixnum))))
                 (else
-                 (emit `(shr ,rpos 1)
-                       `(mov eax (mem32+ ,buf ,rpos 8 ,(fx- (tag 'string))))
-                       `(or eax ,(tag 'char))
-                       `(mov ,ret rax))))
+                 (emit `(mov ,ret ,(cg-string-ref* buf rpos)))))
               (emit `(jmp ,proceed)
                     `(%label ,fallback))
               (emit `(%comment unlikely))
