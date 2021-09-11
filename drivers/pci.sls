@@ -1,11 +1,9 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019, 2020 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2020, 2021 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
 ;;; PCI bus enumeration
-
-;; BIG FIXME: add identity mappings for all the memory regions
 
 (library (loko drivers pci)
   (export
@@ -33,6 +31,12 @@
     ;; Higher-level accessors can go here
     pcidev-header-layout
     pcidev-multifunction?
+
+    ;; Get the capabilities list
+    pcidev-get-capabilities
+    pcicap?
+    pcicap-id
+    pcicap-reg
 
     ;; Offsets in PCI configuration space
     PCI-CFG-VENDOR-ID
@@ -248,6 +252,28 @@
 
 (define (device-header-layout sel)
   (fxbit-field (get-conf-u8 sel PCI-CFG-HEADER-TYPE) 0 7))
+
+;;; Capabilities
+
+(define-record-type pcicap
+  (nongenerative pcicap-1f83c972-0911-492a-a60f-ec50b4a81973)
+  (sealed #t)
+  (fields id                            ;capability id
+          reg))                         ;base register (use pci-get/put-*)
+
+(define (pcidev-get-capabilities dev)
+  (define seen (make-eqv-hashtable))
+  (let lp ((ptr (pci-get-u8 dev PCI-CFG-00-CAPABILITIES-POINTER))
+           (caps '()))
+    (if (or (eqv? ptr 0)
+            (not (eqv? 0 (fxand ptr #b11)))
+            (hashtable-ref seen ptr #f))
+        (reverse caps)
+        (let* ((cap (pci-get-u32 dev ptr))
+               (next (fxbit-field cap 8 16))
+               (cid (fxbit-field cap 0 8)))
+          (hashtable-set! seen ptr #t)
+          (lp next (cons (make-pcicap cid ptr) caps))))))
 
 ;;; Base Address Registers (BARs)
 
