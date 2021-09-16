@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019, 2020 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2020, 2021 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
@@ -27,7 +27,7 @@
             (call-with-string-output-port
               (lambda (p)
                 (for-each (lambda (x) (display x p)) x*)))
-            'SUBSYSTEM 'usb-core))
+            'SUBSYSTEM 'ata-ide))
 
 (define (log/error . x*)
   (log/x ERROR x*))
