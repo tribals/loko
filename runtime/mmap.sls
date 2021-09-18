@@ -75,6 +75,7 @@
 
 (define (mmap-mark! mmap base size protection type info)
   (assert (fx<=? 0 base (fx- (mmap-top mmap) 1)))
+  (assert (fx>? size 0))
   (let ((top (fx+ base (fx- size 1))))
     (assert (fx<=? 0 top (mmap-top mmap)))
     (let ((A (make-area base top protection type info)))
@@ -89,6 +90,10 @@
              (cond
                ((fx>? (area-base A) (area-top B))
                 (lp areas (cdr areas)))
+
+               ((fx<? (area-top A) (area-base B))
+                ;; A does not overlap with B, insert it
+                (insert-area-link! mmap prev (cons A areas)))
 
                ((and (fx<=? (area-base A) (area-base B))
                      (fx>=? (area-top A) (area-top B)))
