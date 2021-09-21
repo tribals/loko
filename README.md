@@ -1,26 +1,49 @@
 # Loko Scheme
 
 Loko Scheme is an implementation of the algorithmic language Scheme.
-It runs on Linux/amd64, NetBSD/amd64 and on bare amd64 hardware.
-Both the R6RS and the R7RS standards are supported.
+It runs on Linux/amd64, NetBSD/amd64 and on bare amd64 hardware. Both
+the R6RS and the R7RS standards are supported.
 
 Loko Scheme is intended to be a platform for application and operating
-system development. It is written purely in Scheme and some assembler
-(i.e. no C code at the bottom).
+system development. It is written purely in Scheme and some assembler.
+There's no C code at the bottom; Loko is the last turtle.
+
+Loko starts quickly. The Loko REPL currently starts in 1.2 ms ± 0.2 ms
+on an AMD 3950X according to [Hyperfine][hyperfine]. Loko does fairly
+well in the [R7RS benchmarks][r7rs-benchmarks].
+
+ [hyperfine]: https://github.com/sharkdp/hyperfine
+ [r7rs-benchmarks]: https://ecraven.github.io/r7rs-benchmarks/
 
 ## Current status
 
-Loko fails just a single test from Racket's R6RS test suite. A handful
-of tests from Chibi's R7RS test suite fail, mostly having to do with
-floating point. R7RS support is newer and less well tested.
+Loko Scheme generally works well enough to be used in applications,
+and is being used in at least one application the author knows about.
 
-Memory management is limited. Processes can use at most 1 GB of RAM
-(half of which is usable). The limit can be increased, but the memory
-manager needs some arbitrary limit.
+It passes almost everything in Racket's R6RS test suite and Chibi's
+R7RS test suites. Any deviations from the reports is considered to be
+a bug.
 
-The packages in [Akku](https://akkuscm.org) work for the most part,
-but Loko is still new and packages using non-standard features are
-less likely to have been ported yet.
+The current limitations compared to other popular Scheme
+implementations are:
+
+* The memory allocator uses a fixed heap size, which can be controlled
+  at start with the `LOKO_HEAP` variable.
+
+* There is no foreign function interface.
+
+* There is no support for architectures other than AMD64.
+
+* Inexact numbers use only IEEE single precision.
+
+* The compiler is not invoked by `eval`. Compilation is only
+  ahead-of-time, giving statically linked binaries.
+
+(None of the limitations are beyond fixing).
+
+The packages in [Akku](https://akkuscm.org) work for the most part.
+Packages that use require implementation-specific extensions are
+generally not yet ported to Loko.
 
 ## Documentation
 
