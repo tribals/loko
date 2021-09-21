@@ -1,3 +1,26 @@
+# Version 0.10.0
+
+This version fixes bugs, improves performance and adds features.
+Some notable changes follow. See git for a full list of changes.
+
+## Runtime & libraries
+
+* New `string-truncate!` and `bytevector-truncate!` procedures in the
+  `(loko)` library.
+* Fix an edge case where calling `set-port-position!` after
+  encountering an eof would not remove the pending eof.
+
+## Compiler
+
+* Disable the non-standard `(case expr)` syntax.
+
+## Architecture support (amd64)
+
+* Fix `disassemble`. Thanks to Curtis Dunham for reporting that this
+  procedure broke in 0.9.0.
+* Fix compilation of a special case for `fx<=?`.
+* Fix a crash when compiling calls to `apply` with too few arguments.
+
 # Version 0.9.0
 
 This version fixes bugs, improves performance and adds features.
