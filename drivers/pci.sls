@@ -18,6 +18,7 @@
     pcidev-irq
     pcidev-BARs
     pcidev-ROM-size
+    pcidev-bridge
 
     ;; pcidev-BARs is a vector of these things
     pcibar? pcibar-reg pcibar-base pcibar-size
@@ -38,6 +39,16 @@
     pcicap-id
     pcicap-reg
 
+    ;; PCI-to-PCI bridges
+    pcibridge?
+    pcibridge-i/o
+    pcibridge-i/o-32bit?
+    pcibridge-memory
+    pcibridge-memory-set!
+    with-pcibridge-memory
+    pcibridge-prefetchable
+    pcibridge-prefetchable-64bit?
+
     ;; Offsets in PCI configuration space
     PCI-CFG-VENDOR-ID
     PCI-CFG-DEVICE-ID
@@ -52,7 +63,7 @@
     PCI-CFG-HEADER-TYPE
     PCI-CFG-BIST
 
-    ;; Further offsets with layout 0
+    ;; Further offsets within layout 0
     PCI-CFG-00-BASE-ADDRESS-REGISTER-0
     PCI-CFG-00-BASE-ADDRESS-REGISTER-1
     PCI-CFG-00-BASE-ADDRESS-REGISTER-2
@@ -69,6 +80,30 @@
     PCI-CFG-00-MIN-GNT
     PCI-CFG-00-MAX-LAT
 
+    ;; Further offsets within layout 1
+    PCI-CFG-01-BASE-ADDRESS-REGISTER-0
+    PCI-CFG-01-BASE-ADDRESS-REGISTER-1
+    PCI-CFG-01-PRIMARY-BUS
+    PCI-CFG-01-SECONDARY-BUS
+    PCI-CFG-01-SUBORDINATE-BUS
+    PCI-CFG-01-SECONDARY-LATENCY-TIMER
+    PCI-CFG-01-I/O-BASE
+    PCI-CFG-01-I/O-LIMIT
+    PCI-CFG-01-SECONDARY-STATUS
+    PCI-CFG-01-MEMORY-BASE
+    PCI-CFG-01-MEMORY-LIMIT
+    PCI-CFG-01-PREFETCHABLE-BASE
+    PCI-CFG-01-PREFETCHABLE-LIMIT
+    PCI-CFG-01-PREFETCHABLE-BASE-UPPER-32
+    PCI-CFG-01-PREFETCHABLE-LIMIT-UPPER-32
+    PCI-CFG-01-I/O-BASE-UPPER-16
+    PCI-CFG-01-I/O-LIMIT-UPPER-16
+    PCI-CFG-01-CAPABILITIES-POINTER
+    PCI-CFG-01-EXPANSION-ROM-BASE-ADDDRESS
+    PCI-CFG-01-INTERRUPT-LINE
+    PCI-CFG-01-INTERRUPT-PIN
+    PCI-CFG-01-BRIDGE-CONTROL
+
     ;; Bits in the PCI-CFG-COMMAND register
     PCI-CMD-I/O-SPACE
     PCI-CMD-MEM-SPACE
@@ -77,18 +112,31 @@
     PCI-CMD-MEM-WR&INV-ENABLE
     PCI-CMD-VGA-PALETTE-SNOOP
     PCI-CMD-PARITY-ERROR-RESPONSE
-    PCI-CMD-RESERVED-ZERO
+    ;;PCI-CMD-RESERVED-ZERO
     PCI-CMD-SERR-ENABLE
     PCI-CMD-FAST-B2B-ENABLE
-    PCI-CMD-INTERRUPT-DISABLE)
+    PCI-CMD-INTERRUPT-DISABLE
+
+    ;; Bits in the PCI-CFG-01-BRIDGE-CONTROL register
+    PCI-BCTRL-PARITY-ERROR-RESPONSE
+    PCI-BCTRL-SERR-ENABLE
+    PCI-BCTRL-ISA-ENABLE
+    PCI-BCTRL-VGA-ENABLE
+    PCI-BCTRL-VGA-16-BIT
+    PCI-BCTRL-MASTER-ABORT-MODE
+    PCI-BCTRL-SECONDARY-BUS-RESET
+    PCI-BCTRL-FAST-B2B-ENABLE
+    PCI-BCTRL-PRIMARY-DISCARD-TIMER
+    PCI-BCTRL-SECONDARY-DISCARD-TIMER
+    PCI-BCTRL-DISCARD-TIMER-STATUS
+    PCI-BCTRL-DISCARD-TIMER-SERR-ENABLE)
   (import
     (rnrs (6))
     (loko system unsafe))
 
 ;; A PCI device
 (define-record-type pcidev
-  (nongenerative pcidev-a5ee5000-6151-4ee8-bc4f-ce522cbaa21c)
-  (sealed #t)
+  (nongenerative pcidev-64fe8487-ec71-4d7a-84e3-b0d0faebd341)
   (fields bus                           ;bus number
           dev                           ;device number
           func                          ;function number
@@ -97,7 +145,17 @@
           base-class sub-class interface
           irq                           ;interrupt line
           BARs                          ;a vector of pcibars
-          ROM-size))                    ;expansion ROM size in bytes
+          ROM-size                      ;expansion ROM size in bytes
+          bridge))                      ;a pcibridge or #f
+
+;; A PCI-to-PCI bridge
+(define-record-type pcibridge
+  (nongenerative pcibridge-16c35889-97ea-4ae0-bb42-36d0dec6514f)
+  (sealed #t)
+  (parent pcidev)
+  (fields primary
+          secondary
+          subordinate))
 
 ;; Base address registers. These represent the device registers and
 ;; they are mapped in either I/O (get-i/o-* / put-i/o-*) space or
@@ -164,7 +222,6 @@
                (fxarithmetic-shift-left dev 11)
                (fxarithmetic-shift-left func 8)))
 
-;; Make a select for a PCI device
 (define (pcidev-sel pcidev)
   (make-selector (pcidev-bus pcidev)
                  (pcidev-dev pcidev)
@@ -230,9 +287,28 @@
 (define PCI-CFG-00-MAX-LAT)
 
 ;; Layout for Type 01h (bridges)
-(define PCI-CFG-01-PRIMARY-BUS        #x18)
-(define PCI-CFG-01-SECONDARY-BUS      #x19)
-(define PCI-CFG-01-SUBORDINATE-BUS    #x1A)
+(define PCI-CFG-01-BASE-ADDRESS-REGISTER-0     #x10)
+(define PCI-CFG-01-BASE-ADDRESS-REGISTER-1     #x14)
+(define PCI-CFG-01-PRIMARY-BUS                 #x18)
+(define PCI-CFG-01-SECONDARY-BUS               #x19)
+(define PCI-CFG-01-SUBORDINATE-BUS             #x1A)
+(define PCI-CFG-01-SECONDARY-LATENCY-TIMER     #x1B)
+(define PCI-CFG-01-I/O-BASE                    #x1C)
+(define PCI-CFG-01-I/O-LIMIT                   #x1D)
+(define PCI-CFG-01-SECONDARY-STATUS            #x1E)
+(define PCI-CFG-01-MEMORY-BASE                 #x20)
+(define PCI-CFG-01-MEMORY-LIMIT                #x22)
+(define PCI-CFG-01-PREFETCHABLE-BASE           #x24)
+(define PCI-CFG-01-PREFETCHABLE-LIMIT          #x26)
+(define PCI-CFG-01-PREFETCHABLE-BASE-UPPER-32  #x28)
+(define PCI-CFG-01-PREFETCHABLE-LIMIT-UPPER-32 #x2C)
+(define PCI-CFG-01-I/O-BASE-UPPER-16           #x30)
+(define PCI-CFG-01-I/O-LIMIT-UPPER-16          #x32)
+(define PCI-CFG-01-CAPABILITIES-POINTER        #x34)
+(define PCI-CFG-01-EXPANSION-ROM-BASE-ADDDRESS #x38)
+(define PCI-CFG-01-INTERRUPT-LINE              #x3C) ;x86: IRQ
+(define PCI-CFG-01-INTERRUPT-PIN               #x3D) ;INTx#
+(define PCI-CFG-01-BRIDGE-CONTROL              #x3E)
 
 ;; Constants for the command register
 (define PCI-CMD-I/O-SPACE             #b00000000001)
@@ -242,10 +318,24 @@
 (define PCI-CMD-MEM-WR&INV-ENABLE     #b00000010000)
 (define PCI-CMD-VGA-PALETTE-SNOOP     #b00000100000)
 (define PCI-CMD-PARITY-ERROR-RESPONSE #b00001000000)
-(define PCI-CMD-RESERVED-ZERO         #b00010000000)
+;;(define PCI-CMD-RESERVED-ZERO         #b00010000000)
 (define PCI-CMD-SERR-ENABLE           #b00100000000)
 (define PCI-CMD-FAST-B2B-ENABLE       #b01000000000)
 (define PCI-CMD-INTERRUPT-DISABLE     #b10000000000)
+
+;; Constants for the bridge control register
+(define PCI-BCTRL-PARITY-ERROR-RESPONSE     #b000000000001)
+(define PCI-BCTRL-SERR-ENABLE               #b000000000010)
+(define PCI-BCTRL-ISA-ENABLE                #b000000000100)
+(define PCI-BCTRL-VGA-ENABLE                #b000000001000)
+(define PCI-BCTRL-VGA-16-BIT                #b000000010000)
+(define PCI-BCTRL-MASTER-ABORT-MODE         #b000000100000)
+(define PCI-BCTRL-SECONDARY-BUS-RESET       #b000001000000)
+(define PCI-BCTRL-FAST-B2B-ENABLE           #b000010000000)
+(define PCI-BCTRL-PRIMARY-DISCARD-TIMER     #b000100000000)
+(define PCI-BCTRL-SECONDARY-DISCARD-TIMER   #b001000000000)
+(define PCI-BCTRL-DISCARD-TIMER-STATUS      #b010000000000)
+(define PCI-BCTRL-DISCARD-TIMER-SERR-ENABLE #b100000000000)
 
 ;; PCI configuration space layouts
 (define PCI-LAYOUT-BRIDGE #x01)
@@ -263,17 +353,108 @@
 
 (define (pcidev-get-capabilities dev)
   (define seen (make-eqv-hashtable))
-  (let lp ((ptr (pci-get-u8 dev PCI-CFG-00-CAPABILITIES-POINTER))
-           (caps '()))
-    (if (or (eqv? ptr 0)
-            (not (eqv? 0 (fxand ptr #b11)))
-            (hashtable-ref seen ptr #f))
-        (reverse caps)
-        (let* ((cap (pci-get-u32 dev ptr))
-               (next (fxbit-field cap 8 16))
-               (cid (fxbit-field cap 0 8)))
-          (hashtable-set! seen ptr #t)
-          (lp next (cons (make-pcicap cid ptr) caps))))))
+  (case (pcidev-header-layout dev)
+    ((#x00 #x01)
+     (let lp ((ptr (pci-get-u8 dev PCI-CFG-00-CAPABILITIES-POINTER))
+              (caps '()))
+       (if (or (eqv? ptr 0)
+               (not (eqv? 0 (fxand ptr #b11)))
+               (hashtable-ref seen ptr #f))
+           (reverse caps)
+           (let* ((cap (pci-get-u32 dev ptr))
+                  (next (fxbit-field cap 8 16))
+                  (cid (fxbit-field cap 0 8)))
+             (hashtable-set! seen ptr #t)
+             (lp next (cons (make-pcicap cid ptr) caps))))))
+    (else '())))
+
+;;; PCI-to-PCI bridges
+
+;; Find the I/O base and limit for a bridge. If the limit is less than
+;; the base then no forwarding is done from primary to secondary bus.
+(define (pcibridge-i/o dev)
+  (assert (pcibridge? dev))
+  (let ((base (pci-get-u8 dev PCI-CFG-01-I/O-BASE))
+        (limit (pci-get-u8 dev PCI-CFG-01-I/O-LIMIT))
+        (base-ext (pci-get-u16 dev PCI-CFG-01-I/O-BASE-UPPER-16))
+        (limit-ext (pci-get-u16 dev PCI-CFG-01-I/O-LIMIT-UPPER-16)))
+    (let ((base (fxior (fxarithmetic-shift-left (fxbit-field base 4 8) 12)
+                       (fxarithmetic-shift-left base-ext 16)))
+          (limit (fxior (fxarithmetic-shift-left (fxbit-field limit 4 8) 12)
+                        (fxarithmetic-shift-left limit-ext 16))))
+      (values base (fx+ limit #xFFF)))))
+
+(define (pcibridge-i/o-32bit? dev)
+  (let ((base (pci-get-u8 dev PCI-CFG-01-I/O-BASE)))
+    (eqv? (fxbit-field base 0 4) #x1)))
+
+;; Find the base and limit of the memory accesses forwarded by the
+;; bridge. If limit<base then no forwarding is done.
+(define (pcibridge-memory dev)
+  (assert (pcibridge? dev))
+  (let ((base (pci-get-u16 dev PCI-CFG-01-MEMORY-BASE))
+        (limit (pci-get-u16 dev PCI-CFG-01-MEMORY-LIMIT)))
+    (let ((base (fxarithmetic-shift-left (fxbit-field base 4 16) 20))
+          (limit (fxarithmetic-shift-left (fxbit-field limit 4 16) 20)))
+      (values base (fx+ limit #xFFFFF)))))
+
+(define (pcibridge-memory-set! dev base limit)
+  (assert (pcibridge? dev))
+  (assert (fx=? (fxand limit #xFFFFF) #xFFFFF))
+  (assert (fx=? (fxand base #xFFFFF) 0))
+  (assert (fx<=? base #xFFF00000))
+  (assert (fx<=? limit #xFFFFFFFF))
+  (pci-put-u16 dev PCI-CFG-01-MEMORY-BASE
+               (fxarithmetic-shift-left (fxbit-field base 20 32) 4))
+  (pci-put-u16 dev PCI-CFG-01-MEMORY-LIMIT
+               (fxarithmetic-shift-left (fxbit-field limit 20 32) 4)))
+
+;; Run proc while the bridge (and its bridges) temporarily are
+;; configured to forward the memory in [base,base+size). Bridges that
+;; are already forwarding accesses are not reconfigured. XXX: this
+;; should only be useful if the BIOS is buggy and only briefly, e.g.
+;; to copy a ROM. If there are other devices on the same bridge then
+;; their memory BARs must not be accessed while this procedure is
+;; running, so don't do anything funny in proc that would cause a
+;; context switch.
+(define (with-pcibridge-memory bridge base size proc)
+  (let ((new-base (bitwise-and base (fxnot #xFFFFF)))
+        (new-limit (bitwise-ior (+ base (- size 1)) #xFFFFF)))
+    (let lp ((bridge bridge))
+      (cond ((not bridge)
+             (proc))
+            (else
+             (let-values ([(old-base old-limit) (pcibridge-memory bridge)])
+               (cond ((and (<= old-base base old-limit)
+                           (<= old-base (+ base (- size 1)) old-limit))
+                      (proc))
+                     (else
+                      (dynamic-wind
+                        (lambda ()
+                          (pcibridge-memory-set! bridge new-base new-limit))
+                        (lambda ()
+                          (lp (pcidev-bridge bridge)))
+                        (lambda ()
+                          (pcibridge-memory-set! bridge old-base old-limit)))))))))))
+
+;; Find the base and limit of the prefetchable memory accesses
+;; forwarded by the bridge. If limit<base then no forwarding is done.
+;; Prefetchable memory has no side-effects when read.
+(define (pcibridge-prefetchable dev)
+  (assert (pcibridge? dev))
+  (let ((base (pci-get-u16 dev PCI-CFG-01-PREFETCHABLE-BASE))
+        (limit (pci-get-u16 dev PCI-CFG-01-PREFETCHABLE-LIMIT))
+        (base-ext (pci-get-u32 dev PCI-CFG-01-PREFETCHABLE-BASE-UPPER-32))
+        (limit-ext (pci-get-u32 dev PCI-CFG-01-PREFETCHABLE-LIMIT-UPPER-32)))
+    (let ((base (bitwise-ior (fxarithmetic-shift-left (fxbit-field base 4 16) 20)
+                             (bitwise-arithmetic-shift-left base-ext 32)))
+          (limit (bitwise-ior (fxarithmetic-shift-left (fxbit-field limit 4 16) 20)
+                              (bitwise-arithmetic-shift-left limit-ext 32))))
+      (values base (fx+ limit #xFFFFF)))))
+
+(define (pcibridge-prefetchable-64bit? dev)
+  (let ((base (pci-get-u8 dev PCI-CFG-01-PREFETCHABLE-BASE)))
+    (eqv? (fxbit-field base 0 4) #x1)))
 
 ;;; Base Address Registers (BARs)
 
@@ -288,10 +469,10 @@
       ;; Restore the BAR
       (put-conf-u32 sel reg data)
       size))
-  (define (pci-get-BARs sel)
-    (let lp ((reg PCI-CFG-00-BASE-ADDRESS-REGISTER-0)
+  (define (pci-get-BARs sel first-reg max-reg)
+    (let lp ((reg first-reg)
              (ret '()))
-      (if (fx>? reg PCI-CFG-00-BASE-ADDRESS-REGISTER-5)
+      (if (fx>? reg max-reg)
           (list->vector (reverse ret))
           (let ((bar-data (get-conf-u32 sel reg)))
             (cond
@@ -334,12 +515,12 @@
                     ;; Reserved type.
                     (lp (fx+ reg 4) (cons #f ret)))))))))))
   (case (device-header-layout sel)
-    ((#x00) (pci-get-BARs sel))
-    (else '#(#f #f #f #f #f #f))))
+    ((#x00) (pci-get-BARs sel PCI-CFG-00-BASE-ADDRESS-REGISTER-0 PCI-CFG-00-BASE-ADDRESS-REGISTER-5))
+    ((#x01) (pci-get-BARs sel PCI-CFG-01-BASE-ADDRESS-REGISTER-0 PCI-CFG-01-BASE-ADDRESS-REGISTER-1))
+    (else #f)))
 
 ;; Expansion ROM size in bytes
-(define (probe-expansion-rom-size sel)
-  (define reg PCI-CFG-00-EXPANSION-ROM-BASE-ADDDRESS)
+(define (probe-expansion-rom-size sel reg)
   (let ((saved (get-conf-u32 sel reg)))
     (put-conf-u32 sel reg #xfffffffe)
     (let ((bits (get-conf-u32 sel reg)))
@@ -374,8 +555,6 @@
 (define (pci-scan-host proc)
   (define *highest-bus* 0)
   (define (new-device bus slot func)
-    (define (device-header-layout sel)
-      (fxbit-field (get-conf-u8 sel PCI-CFG-HEADER-TYPE) 0 7))
     (let ((sel (make-selector bus slot func)))
       (when (eqv? (device-header-layout sel) PCI-LAYOUT-BRIDGE)
         (set! *highest-bus* (fxmax *highest-bus* (get-conf-u8 sel PCI-CFG-01-SUBORDINATE-BUS))))
@@ -394,21 +573,34 @@
   (define (device-interface sel) (get-conf-u8 sel PCI-CFG-INTERFACE))
   (define (device-interrupt-line sel) (get-conf-u8 sel PCI-CFG-00-INTERRUPT-LINE))
   (define ret '())
+  (define bridges (make-eqv-hashtable))
   (define (mk-pci-device bus dev func)
     (let* ((sel (make-selector bus dev func))
            (layout (device-header-layout sel))
            (bars (pci-probe-base-address-registers sel)))
-      (let ((pcidev (make-pcidev bus dev func
-                                 (device-vendor-id sel)
-                                 (device-device-id sel)
-                                 (device-base-class sel)
-                                 (device-sub-class sel)
-                                 (device-interface sel)
-                                 (and (eqv? #x00 layout)
-                                      (device-interrupt-line sel))
-                                 bars
-                                 (and (eqv? #x00 layout)
-                                      (probe-expansion-rom-size sel)))))
-        (set! ret (cons pcidev ret)))))
+      (let* ((pcidev-args (list bus dev func
+                                (device-vendor-id sel)
+                                (device-device-id sel)
+                                (device-base-class sel)
+                                (device-sub-class sel)
+                                (device-interface sel)
+                                (case layout
+                                  ((#x00 #x01) (device-interrupt-line sel))
+                                  (else #f))
+                                bars
+                                (case layout
+                                  ((#x00) (probe-expansion-rom-size sel PCI-CFG-00-EXPANSION-ROM-BASE-ADDDRESS))
+                                  ((#x01) (probe-expansion-rom-size sel PCI-CFG-01-EXPANSION-ROM-BASE-ADDDRESS))
+                                  (else #f))
+                                (hashtable-ref bridges bus #f)))
+             (dev (if (eqv? #x00 layout)
+                      (apply make-pcidev pcidev-args)
+                      (let ((bridge-args (list (get-conf-u8 sel PCI-CFG-01-PRIMARY-BUS)
+                                               (get-conf-u8 sel PCI-CFG-01-SECONDARY-BUS)
+                                               (get-conf-u8 sel PCI-CFG-01-SUBORDINATE-BUS))))
+                        (apply make-pcibridge (append pcidev-args bridge-args))))))
+        (when (pcibridge? dev)
+          (hashtable-set! bridges (pcibridge-secondary dev) dev))
+        (set! ret (cons dev ret)))))
   (pci-scan-host mk-pci-device)
   (reverse ret)))
