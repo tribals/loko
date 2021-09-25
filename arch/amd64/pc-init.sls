@@ -1022,7 +1022,7 @@
   (define (fmt-addr x) (and x (number->string x 16)))
   (define (print-area x)
     (let ((i (area-info x)))
-      (print " [" (fmt-addr (area-base x)) "," (fmt-addr (area-top x)) ") "
+      (print " [" (fmt-addr (area-base x)) "," (fmt-addr (area-top x)) "] "
              (fmt-human-readable-bytes (area-size x))
              ;; " {" (fmt-addr (meminfo-start i)) "+" (fmt-addr (meminfo-length i)) "}: "
              ": "(area-type x))))
