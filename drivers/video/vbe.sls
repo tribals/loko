@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2021 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
@@ -110,7 +110,16 @@
   (and (eqv? (pcidev-base-class dev) #x03)
        (eqv? (pcidev-sub-class dev) #x00)
        (eqv? (pcidev-interface dev) #x00)
-       (pcidev-ROM-size dev)))
+       (let lp ((bridge (pcidev-bridge dev)))
+         (cond ((not bridge)
+                #t)
+               ((eqv? 0 (fxand (pci-get-u16 bridge PCI-CFG-01-BRIDGE-CONTROL)
+                               PCI-BCTRL-VGA-ENABLE))
+                ;; The bridge does not forward VGA accesses, so this
+                ;; can't be the active VGA device.
+                #f)
+               (else
+                (lp (pcidev-bridge bridge)))))))
 
 (define (make·pci·vbe dev)
   (let* ((img* (pci-parse-ROM (pcidev-get-ROM dev)))
@@ -120,8 +129,6 @@
                             (eqv? (pcidev-vendor-id dev) (pcirom-vendor-id img))
                             (memv (pcidev-device-id dev) (pcirom-device-ids img))))
                     img*)))
-    (when (not img)
-      (error 'driver·pci·vbe "Could not find a suitable extension ROM image" dev))
     ;; Enable I/O and memory
     (let ((cmd (pci-get-u16 dev PCI-CFG-COMMAND)))
       (pci-put-u16 dev PCI-CFG-COMMAND (fxior cmd PCI-CMD-MEM-SPACE
@@ -368,7 +375,18 @@
     (machine-IP-set! M #x7C00)
     (machine-BX-set! M (fxdiv #xC0000 16))
     (machine-AX-set! M (pcidev-init-AX dev))
-    (copy-to-memory M #xC0000 (pcirom-image img))
+    (cond ((pcirom? img)
+           ;; The PCI device has an expansion ROM
+           (copy-to-memory M #xC0000 (pcirom-image img)))
+          ((eqv? (get-mem-u16 #xC0000) #xAA55)
+           ;; Copy the Video BIOS (plus the rest of the ROMs) from the
+           ;; system.
+           (do ((RAM (machine-RAM M))
+                (addr #xC0000 (fx+ addr 4)))
+               ((fx=? addr #x100000))
+             (memory-u32-set! RAM addr (get-mem-u32 addr))))
+          (else
+           (error 'video-bios-init "No Video BIOS found" dev)))
     (copy-to-memory M #x7C00 boot-code)
     ;; Trap icebp to exit
     (enable-interrupt-hooks M)
