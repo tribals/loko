@@ -94,6 +94,7 @@
 
   (loko kernel osabi-linux)
   (srfi :98)
+    (only (loko runtime io) $init-standard-ports)
 
   (text-mode console)
   (text-mode console events)
@@ -108,6 +109,65 @@
 (define (log/debug . x*) (apply log/x DEBUG x*))
 (define (log/info . x*) (apply log/x INFO x*))
 (define (log/error . x*) (apply log/x ERROR x*))
+
+
+;; (define init-early-text-mode-driver
+;;   (let ((height 25)
+;;         (width 80)
+;;         (attr #x4e))
+;;     (lambda ()
+;;       (define reg-base #x3c0)
+;;       (define crtc-addr (fx+ reg-base 20))
+;;       (define crtc-data (fx+ reg-base 21))
+;;       (define cursor-location-high #x0e)
+;;       (define cursor-location-low #x0f)
+;;       (define vga-base #xb8000)
+;;       (define (crtc-read addr)
+;;         (put-i/o-u8 crtc-addr addr)
+;;         (get-i/o-u8 crtc-data))
+;;       (define (crtc-write addr byte)
+;;         (put-i/o-u8 crtc-addr addr)
+;;         (put-i/o-u8 crtc-data byte))
+;;       (define (scroll)
+;;         (do ((i 0 (fx+ i 4)))
+;;             ((fx=? i (fx* (fx* width 2) height)))
+;;           (put-mem-u32 (fx+ vga-base i)
+;;                        (get-mem-u32 (fx+ (fx+ vga-base (fx* width 2))
+;;                                          i)))))
+;;       (define (textmode-put-u8 b)
+;;         (let* ((pos (fx* 2 (fxior (fxarithmetic-shift-left (crtc-read cursor-location-high) 8)
+;;                                   (crtc-read cursor-location-low))))
+;;                (pos (cond ((eqv? b (char->integer #\newline))
+;;                            (let ((line (fxdiv pos (fx* 2 width))))
+;;                              (cond ((eqv? line (fx- height 1))
+;;                                     (scroll)
+;;                                     (fx* (fx- height 1) (fx* width 2)))
+;;                                    (else
+;;                                     (fx* (fx+ line 1) (fx* width 2))))))
+;;                           (else
+;;                            (let ((pos (cond ((fx>=? pos (fx* 2 (fx* width height)))
+;;                                              (scroll)
+;;                                              (fx- pos (fx* 2 width)))
+;;                                             (else pos))))
+;;                              (put-mem-u8 (fx+ vga-base pos) b)
+;;                              (put-mem-u8 (fx+ pos (fx+ vga-base 1)) attr)
+;;                              (fx+ pos 2))))))
+;;           (let ((cursor (fxarithmetic-shift-right pos 1)))
+;;             (crtc-write cursor-location-high (fxbit-field cursor 8 16))
+;;             (crtc-write cursor-location-low (fxbit-field cursor 0 8)))))
+;;       (define (textmode-put bv start count)
+;;         (do ((end (fx+ start count))
+;;              (i start (fx+ i 1)))
+;;             ((fx=? i end) count)
+;;           (textmode-put-u8 (bytevector-u8-ref bv i))))
+;;       (do ((last (fx* (fx* width 2) height))
+;;            (i 0 (fx+ i 4)))
+;;           ((fx=? i (fx* width 2)))
+;;         (put-mem-u32 (fx+ (fx+ last vga-base) i) (fx* attr #x01000100)))
+;;       ($init-standard-ports (lambda _ 0) textmode-put textmode-put
+;;                             (buffer-mode line) (native-eol-style)))))
+;; (init-early-text-mode-driver)
+;; (display "hmm!\n" (current-error-port))
 
 (define devs (pci-scan-bus #f))
 
@@ -131,6 +191,7 @@
        (let ((bga (make·pci·bga dev)))
          (bga-set-mode bga w h 32 #t #t)
          (bga-framebuffer-address bga))))
+
     ((find probe·pci·vbe? devs) =>
      (lambda (dev)
        (display "Attempting to set a graphics mode with VBE...\n")
@@ -140,25 +201,49 @@
                  (info (vbe-supervga-info vbe)))
              (map (lambda (mode) (vesa-get-mode-info BIOS mode))
                   (supervga-info-VideoModes info))))
-         (let* ((modes (get-modes VBE))
-                (mode (find (lambda (info)
-                              (and (eqv? (supervga-mode-XResolution info) w)
-                                   (eqv? (supervga-mode-YResolution info) h)
-                                   (eqv? (supervga-mode-BitsPerPixel info) 32)
-                                   (eqv? (supervga-mode-MemoryModel info) 6)))
-                            modes)))
-           (when (not mode)
-             (error #f "Did not find a suitable direct color graphics mode" modes))
-           (log/info "Using VBE mode: " mode)
-           (vesa-set-mode (vbe-bios VBE) (supervga-mode-Number mode) 'lfb #f #f)
-           (let ((modeinfo (vesa-get-mode-info (vbe-bios VBE)
-                                               (vesa-get-mode (vbe-bios VBE)))))
-             ;; TODO: the mode info has a bunch of more information
-             ;; about the layout of the framebuffer that can't just be
-             ;; ignored like it is here.
-             (supervga-mode-PhysBasePtr modeinfo))))))
+         (let ((modes (get-modes VBE))
+               (supported-modes (make-hashtable equal-hash equal?)))
+           ;; Record supported modes
+           (for-each (lambda (info)
+                       (when (and (eqv? (supervga-mode-BitsPerPixel info) 32)
+                                  (eqv? (supervga-mode-MemoryModel info) 6)
+                                  (not (eqv? (supervga-mode-XResolution info) 0)))
+                         (hashtable-set! supported-modes
+                                         (cons (supervga-mode-XResolution info)
+                                               (supervga-mode-YResolution info))
+                                         #t)))
+                     modes)
+           (cond
+             ((find (lambda (info)
+                      (and (eqv? (supervga-mode-XResolution info) w)
+                           (eqv? (supervga-mode-YResolution info) h)
+                           (eqv? (supervga-mode-BitsPerPixel info) 32)
+                           (eqv? (supervga-mode-MemoryModel info) 6)))
+                    modes)
+              =>
+              (lambda (mode)
+                (log/info "Using VBE mode: " mode)
+                (log/info "All supported modes: "
+                          (vector-map
+                           (lambda (mode)
+                             (string-append (number->string (car mode)) "x" (number->string (cdr mode))))
+                           (vector-sort (lambda (x y) (> (car x) (car y)))
+                                        (hashtable-keys supported-modes))))
+                (vesa-set-mode (vbe-bios VBE) (supervga-mode-Number mode) 'lfb #f #f)
+                (let ((modeinfo (vesa-get-mode-info (vbe-bios VBE)
+                                                    (vesa-get-mode (vbe-bios VBE)))))
+                  ;; TODO: the mode info has a bunch of more information
+                  ;; about the layout of the framebuffer that can't just be
+                  ;; ignored like it is here.
+                  (supervga-mode-PhysBasePtr modeinfo))))
+             (else
+              (display "Did not find a suitable direct color graphics mode\n")
+              (display modes)
+              (newline)
+              #f))))))
     (else
-     (error #f "Could not find Bochs or VBE graphics"))))
+     (display "Could not find Bochs or VBE graphics\n")
+     #f)))
 
 (define framebuffer-copy
   (let ((&buf (dma-allocate (* w h 4) -1)))
@@ -202,30 +287,31 @@
               (vector-set! bounding-box 3 (fxmax y1 (fx+ y 1)))))])))
 
 (define (framebuffer-redraw)
-  ;; Redraw all pixels within the bounding box
-  (match bounding-box
-    [#(x0 y0 x1 y1)
-     (when x0
-       (do ((y y0 (fx+ y 1))
-            (fy (fx* y0 (fx* w 4)) (fx+ fy (fx* w 4))))
-           ((fx=? y y1))
-         (do ((x x0 (fx+ x 1))
-              (idx (fx+ fy (fx* x0 4)) (fx+ idx 4)))
-             ((fx=? x x1))
-           (put-mem-u32 (fx+ framebuffer idx) (get-mem-u32 (fx+ framebuffer-copy idx)))))
-       (vector-set! bounding-box 0 #f))])
-  ;; Draw the mouse pointer. Proper graphics hardware usually has some
-  ;; special way to do this.
-  (do ((y 0 (fx+ y 1)))
-      ((fx=? y mouse-h))
-    (do ((x 0 (fx+ x 1)))
-        ((fx=? x mouse-w))
-      (let ((x (fx+ mouse-x x)) (y (fx+ mouse-y y))
-            (c (bytevector-u32-ref pointer (fx* 4 (fx+ x (fx* y mouse-w))) (endianness little))))
-        (unless (eqv? 0 (fxarithmetic-shift-right c 24)) ;alpha
-          (when (and (fx<? -1 x w) (fx<? -1 y h))
-            (let ((offset (fx* (fx+ x (fx* y w)) 4)))
-              (put-mem-u32 (fx+ framebuffer offset) c))))))))
+  (when framebuffer
+    ;; Redraw all pixels within the bounding box
+    (match bounding-box
+      [#(x0 y0 x1 y1)
+       (when x0
+         (do ((y y0 (fx+ y 1))
+              (fy (fx* y0 (fx* w 4)) (fx+ fy (fx* w 4))))
+             ((fx=? y y1))
+           (do ((x x0 (fx+ x 1))
+                (idx (fx+ fy (fx* x0 4)) (fx+ idx 4)))
+               ((fx=? x x1))
+             (put-mem-u32 (fx+ framebuffer idx) (get-mem-u32 (fx+ framebuffer-copy idx)))))
+         (vector-set! bounding-box 0 #f))])
+    ;; Draw the mouse pointer. Proper graphics hardware usually has some
+    ;; special way to do this.
+    (do ((y 0 (fx+ y 1)))
+        ((fx=? y mouse-h))
+      (do ((x 0 (fx+ x 1)))
+          ((fx=? x mouse-w))
+        (let ((x (fx+ mouse-x x)) (y (fx+ mouse-y y))
+              (c (bytevector-u32-ref pointer (fx* 4 (fx+ x (fx* y mouse-w))) (endianness little))))
+          (unless (eqv? 0 (fxarithmetic-shift-right c 24)) ;alpha
+            (when (and (fx<? -1 x w) (fx<? -1 y h))
+              (let ((offset (fx* (fx+ x (fx* y w)) 4)))
+                (put-mem-u32 (fx+ framebuffer offset) c)))))))))
 
 (define (move-mouse-cursor x y)
   (extend-bounding-box! mouse-x mouse-y)
