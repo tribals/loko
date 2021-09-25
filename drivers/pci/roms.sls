@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019, 2020 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2020, 2021 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
@@ -14,6 +14,7 @@
     ;; records.
     pci-parse-ROM
 
+    pcirom?
     pcirom-image                        ;bytevector with cod
     pcirom-vendor-id                    ;supported vendor id
     pcirom-device-ids                   ;supported device ids
@@ -153,17 +154,19 @@
           (let ((size (pcidev-ROM-size dev)))
             (if (not size)
                 #vu8()
-                ;; FIXME: Since the stolen BAR could be pre-fetchable,
-                ;; does this need to flush the cache before reading?
-                (let ((addr (pcidev-map-ROM dev)))
-                  (if (not addr)
-                      #vu8()
-                      (do ((addr addr (fx+ addr 4))
-                           (bv (make-bytevector size))
-                           (i 0 (fx+ i 4)))
-                          ((fx=? i (bytevector-length bv))
-                           bv)
-                        (bytevector-u32-native-set! bv i (get-mem-u32 addr))))))))))))
+                (cond ((pcidev-map-ROM dev) =>
+                       (lambda (addr)
+                         (with-pcibridge-memory (pcidev-bridge dev) addr size
+                           (lambda ()
+                             ;; Copy the ROM and get out asap
+                             (do ((addr addr (fx+ addr 4))
+                                  (bv (make-bytevector size))
+                                  (i 0 (fx+ i 4)))
+                                 ((fx=? i (bytevector-length bv))
+                                  bv)
+                               (bytevector-u32-native-set! bv i (get-mem-u32 addr)))))))
+                      (else
+                       #vu8())))))))))
 
 (define ROM-CODE-TYPE-x86 0)
 (define ROM-CODE-TYPE-OpenFirmware 1)
