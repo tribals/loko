@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2021 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
@@ -28,6 +28,7 @@
     ata-READ-SECTORS
     ata-WRITE-DMA
     ata-WRITE-DMA-EXT
+    ata-WRITE-SECTORS
 
     ;; Flags in responses
     ata-error-ICRC
@@ -187,6 +188,8 @@
 (define ata-cmd-write-dma-ext              #x35)
 (define ata-cmd-write-multiple             #xC3)
 (define ata-cmd-write-sectors              #x30)
+(define ata-cmd-read-fpdma-queued          #x60) ;NCQ
+(define ata-cmd-write-fpdma-queued         #x61) ;NCQ
 
 ;;; The general feature set
 
@@ -201,7 +204,7 @@
   (assert (eqv? lba (fxbit-field lba 0 28)))
   (let ((sectors (if (eqv? sectors 256) 0 sectors)))
     (make-cmd-dma-data-in (fx* sectors (ata-device-logical-sector-size dev))
-                          (make-inputs 0 sectors (fxbit-field lba 0 28)
+                          (make-inputs 0 sectors lba
                                        (fxarithmetic-shift-left ata-device-LBA 8)
                                        ata-cmd-read-dma))))
 
@@ -230,7 +233,15 @@
                                         ata-cmd-write-dma))))
 
 ;; ata-WRITE-MULTIPLE
-;; ata-WRITE-SECTORS
+
+(define (ata-WRITE-SECTORS dev lba sectors data)
+  (assert (fx<=? 1 sectors 256))
+  (assert (eqv? lba (fxbit-field lba 0 28)))
+  (let ((sector-count (if (eqv? sectors 256) 0 sectors)))
+    (make-cmd-pio-data-out data
+                           (make-inputs 0 sector-count lba
+                                        (fxarithmetic-shift-left ata-device-LBA 8)
+                                        ata-cmd-write-sectors))))
 
 ;; ata-DOWNLOAD-MICROCODE
 ;; ata-NOP
@@ -238,7 +249,7 @@
 ;; ata-WRITE-BUFFER
 ;; ata-WRITE-UNCORRECTABLE
 
-;;; Extra commans for the PACKET feature set
+;;; Extra commands for the PACKET feature set
 
 (define (ata-PACKET/in dev scsi-cdb data-len)
   ;; XXX: This is DMA-only for now
@@ -280,7 +291,7 @@
   (assert (fx<=? 1 sectors 65536))
   (assert (eqv? lba (fxbit-field lba 0 48)))
   (let ((sector-count (if (eqv? sectors 65536) 0 sectors)))
-    (make-cmd-dma-data-out sector-count data
+    (make-cmd-dma-data-out data
                            (make-inputs 0 sector-count lba
                                         (fxarithmetic-shift-left ata-device-LBA 8)
                                         ata-cmd-write-dma-ext))))
