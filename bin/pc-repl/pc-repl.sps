@@ -66,6 +66,7 @@
   (loko drivers rtc mc146818)
   (srfi :19 time)
 
+  (loko drivers ata ahci)
   (loko drivers ata atapi)
   (loko drivers ata core)
   (loko drivers ata drive)
@@ -1368,11 +1369,17 @@
 
 
 (for-each (lambda (dev)
-            (when (probe·pci·ide? dev)
-              (log/info "Found an IDE controller: " dev)
-              (let ((controller (make-ata-controller)))
-                (spawn-fiber (lambda () (ata-manager controller)))
-                (spawn-fiber (lambda () (driver·pci·ide dev controller))))))
+            (cond
+              ((probe·pci·ahci? dev)
+               (log/info "Found an AHCI controller: " dev)
+               (let ((controller (make-ata-controller)))
+                 (spawn-fiber (lambda () (ata-manager controller)))
+                 (spawn-fiber (lambda () (driver·pci·ahci dev controller)))))
+              ((probe·pci·ide? dev)
+               (log/info "Found an IDE controller: " dev)
+               (let ((controller (make-ata-controller)))
+                 (spawn-fiber (lambda () (ata-manager controller)))
+                 (spawn-fiber (lambda () (driver·pci·ide dev controller)))))))
           devs)
 
 (define (start-networking iface)

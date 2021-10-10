@@ -17,6 +17,7 @@ QEMU_OPTIONS = \
   -m 1024 \
   -serial stdio \
   -debugcon vc \
+  -M q35 \
   -k sv
 
 all: pc-repl
