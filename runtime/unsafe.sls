@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -26,10 +26,12 @@
     put-i/o-u8 put-i/o-u16 put-i/o-u32
     get-i/o-u8-n! get-i/o-u16-n! get-i/o-u32-n!
     get-mem-u8 get-mem-u16 get-mem-u32 get-mem-s61
-    put-mem-u8 put-mem-u16 put-mem-u32 put-mem-s61)
+    put-mem-u8 put-mem-u16 put-mem-u32 put-mem-s61
+    memory-fence load-fence store-fence)
   (import
     (only (rnrs) define case-lambda assert fx<=? not fxnegative?)
-    (prefix (loko system unsafe) sys:))
+    (prefix (loko system unsafe) sys:)
+    (prefix (loko system unsafe cache) sys:))
 
 ;; Btw: doing syscalls directly from the REPL stands a good chance of
 ;; not working every now and then if the GC runs and moves your
@@ -108,4 +110,13 @@
   (sys:put-mem-u32 addr v))
 
 (define (put-mem-s61 addr v)
-  (sys:put-mem-s61 addr v)))
+  (sys:put-mem-s61 addr v))
+
+(define (memory-fence)
+  (sys:memory-fence))
+
+(define (load-fence)
+  (sys:load-fence))
+
+(define (store-fence)
+  (sys:store-fence)))
