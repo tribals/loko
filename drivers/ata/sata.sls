@@ -33,29 +33,35 @@
 ;; Represent a transfer of the register set from the host to the
 ;; device. If it's a command update then set command-update? to #t.
 (define (make-FIS-register-host->dev pm-port command-update? command
-                                     feature lba device sector-count
-                                     icc control)
-  (pack "<4L 4x"
+                                     features lba device count
+                                     icc control auxiliary)
+  (pack "<5L"
         (fxior FIS:host->dev:register
                (if command-update? (expt 2 15) 0)
                (fxarithmetic-shift-left pm-port 8)
                (fxarithmetic-shift-left command 16)
-               (fxarithmetic-shift-left (fxbit-field feature 0 8) 24))
+               (fxarithmetic-shift-left (fxbit-field features 0 8) 24))
         (fxior (fxbit-field lba 0 24)
                (fxarithmetic-shift-left (fxbit-field device 8 16) 24))
         (fxior (fxbit-field lba 24 48)
-               (fxarithmetic-shift-left (fxbit-field feature 8 16) 24))
-        (fxior sector-count
+               (fxarithmetic-shift-left (fxbit-field features 8 16) 24))
+        (fxior count
                (fxarithmetic-shift-left icc 16)
-               (fxarithmetic-shift-left control 24))))
+               (fxarithmetic-shift-left control 24))
+        auxiliary))
 
 ;; Take an ATA8-ACS command and convert it to a FIS.
-(define (ata-command-FIS cmd pm-port icc control)
-  (match cmd
-    [#(feature sector-count lba device command)
-     (make-FIS-register-host->dev pm-port #t command
-                                  feature lba device sector-count
-                                  icc control)]))
+(define (ata-command-FIS cmd pm-port)
+  (let ((control 0))
+    (match cmd
+      [#(feature sector-count lba device command)
+       (make-FIS-register-host->dev pm-port #t command
+                                    feature lba device sector-count
+                                    0 control 0)]
+      [#(feature sector-count lba device command icc auxiliary)
+       (make-FIS-register-host->dev pm-port #t command
+                                    feature lba device sector-count
+                                    icc control auxiliary)])))
 
 (define-record-type FIS-PIO-setup
   (sealed #t)

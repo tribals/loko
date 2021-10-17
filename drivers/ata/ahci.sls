@@ -594,8 +594,6 @@ Charming.
   ;; Perform any non-queued ATA/ATAPI command
   (define (ahci-port-perform-nonqueued cmd data data-len cdb command-header-flags)
     (define pm-port 0)
-    (define icc 0)
-    (define control 0)
     ;; TODO: Used for NCQ. Must be the smaller of that supported by
     ;; the controller and the device. NCQ and non-NCQ commands can't
     ;; be in the command list at the same time.
@@ -611,7 +609,7 @@ Charming.
              ((fx=? i (bytevector-length data)))
            (put-mem-u16 (fx+ &buf i) (bytevector-u16-native-ref data i))))
 
-       (let ((FIS (ata-command-FIS cmd pm-port icc control))
+       (let ((FIS (ata-command-FIS cmd pm-port))
              (data-len (fxand (fx+ data-len 1) -2))) ;round up to even
          (command-table-FIS-copy! &command-table FIS)
          (when (fxtest command-header-flags CH-flags-A)

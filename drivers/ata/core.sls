@@ -36,17 +36,22 @@
     ata-error-IDNF
     ata-error-ABRT
     ata-error-MED
+    ata-error-TIMEOUT
     ata-device-obs
     ata-device-LBA
     ata-device-DRV
     ata-status-BSY
     ata-status-DRDY
     ata-status-DF
-    ata-status-SERV
+    ;ata-status-SERV
     ata-status-DRQ
-    ata-status-CORR
-    ata-status-IDX
+    ;ata-status-CORR
+    ;ata-status-IDX
     ata-status-ERR
+    ata-status-STRE
+    ata-status-DFE
+    ata-status-AE
+    ata-status-SENSE
     ata-count-C/D
     ata-count-I/O
     ata-count-REL)
@@ -126,11 +131,18 @@
 (define-inlined ata-status-BSY   #b10000000) ;busy
 (define-inlined ata-status-DRDY  #b01000000) ;drive ready
 (define-inlined ata-status-DF    #b00100000) ;device fault
-(define-inlined ata-status-SERV  #b00010000) ;service
+(define-inlined ata-status-SERV  #b00010000) ;service (obsolete)
 (define-inlined ata-status-DRQ   #b00001000) ;data request
-(define-inlined ata-status-CORR  #b00000100) ;corrected data
-(define-inlined ata-status-IDX   #b00000010) ;index bit
+(define-inlined ata-status-CORR  #b00000100) ;corrected data (obsolete)
+(define-inlined ata-status-IDX   #b00000010) ;index bit (obsolete)
 (define-inlined ata-status-ERR   #b00000001) ;error
+
+;; Newer definitions
+(define-inlined ata-status-STRE   #b00100000) ;stream error
+(define-inlined ata-status-DFE    #b00010000) ;deferred write error
+(define-inlined ata-status-AE     #b00000100) ;alignment error
+(define-inlined ata-status-SENSE  #b00000010) ;sense data available
+(define-inlined ata-error-TIMEOUT #b00000001) ;command completion timeout
 
 ;; Interrupt reasons
 (define-inlined ata-count-C/D #b001)    ;Command/data

@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2021 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
@@ -22,6 +22,7 @@
     ata-identify:selected-dma
     ata-identify:major-revision
     ata-identify:supported-command-set
+    ata-identify:enabled-command-set
 
     ;; ATA-specific
     ata-identify:ata-total-sectors
@@ -138,14 +139,17 @@
   (let ((x (word-ref block 80)))
     (if (or (eqv? x #x0000) (eqv? x #xFFFF))
         '()
-        (append (if (fxbit-set? x 8) '(ATA8-ASC) '())
-                (if (fxbit-set? x 7) '(ATA/ATAPI-7) '())
-                (if (fxbit-set? x 6) '(ATA/ATAPI-6) '())
-                (if (fxbit-set? x 5) '(ATA/ATAPI-5) '())
-                (if (fxbit-set? x 4) '(ATA/ATAPI-4) '())))))
+        (append (if (fxbit-set? x 12) '(ACS-5) '())
+                (if (fxbit-set? x 11) '(ACS-4) '())
+                (if (fxbit-set? x 10) '(ACS-3) '())
+                (if (fxbit-set? x 9)  '(ACS-2) '())
+                (if (fxbit-set? x 8)  '(ATA8-ACS) '())
+                (if (fxbit-set? x 7)  '(ATA/ATAPI-7) '())
+                (if (fxbit-set? x 6)  '(ATA/ATAPI-6) '())
+                (if (fxbit-set? x 5)  '(ATA/ATAPI-5) '())
+                (if (fxbit-set? x 4)  '(ATA/ATAPI-4) '())))))
 
 (define (ata-identify:supported-command-set block)
-  ;; XXX: This is not complete
   (append
    (let ((x (word-ref block 82)))
      (append (if (fxbit-set? x 14) '(cmd:NOP) '())
@@ -165,6 +169,11 @@
      (append (if (fxbit-set? x 10) '(feature:LBA48) '())
              (if (fxbit-set? x 1) '(feature:TCQ) '())))
    (let ((x (word-ref block 119)))
+     (append (if (fxbit-set? x 6) '(feature:sense-data-reporting) '())))))
+
+(define (ata-identify:enabled-command-set block)
+  (append
+   (let ((x (word-ref block 120)))
      (append (if (fxbit-set? x 6) '(feature:sense-data-reporting) '())))))
 
 ;; Returns logical and physical sector sizes.
