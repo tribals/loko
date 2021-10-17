@@ -56,10 +56,11 @@ bootpart.img: pc-repl syslinux.cfg
 	cp $(SYSLINUX_MODS_BIOS)/* tmp/boot/syslinux/
 	cp syslinux.cfg tmp/boot/syslinux/syslinux.cfg
 	cp -rL .akku/lib tmp
-	find tmp/lib -ipath '*:*' -delete
+	make -C $(ROOT) install DESTDIR=$(CURDIR)/tmp PREFIX=/usr/local
+	find tmp/lib tmp/usr -ipath '*:*' -delete
 	dd if=/dev/zero of=$@.tmp bs=512 count=100031
 	mformat -N 00000000 -i $@.tmp
-	mcopy -i $@.tmp -s tmp/lib "::"
+	mcopy -i $@.tmp -s tmp/lib tmp/usr "::"
 	mcopy -i $@.tmp -s tmp/boot "::boot"
 	mmd -i $@.tmp "::src"
 	for x in $(EMBED_SRC); do mcopy -i $@.tmp "$$x" "::src"; done
