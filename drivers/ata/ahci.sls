@@ -303,11 +303,10 @@ Charming.
           (let ((&port-base (fx+ &hba-base (Px-base n)))
                 (channel (make-channel)))
             (when (fx<=? &port-base (fx+ (pcibar-base ABAR) (pcibar-size ABAR)))
-              (when (eqv? n 0)
-                (spawn-fiber
-                 (lambda ()
-                   (driver·ahci-port n &port-base interrupt-cvars
-                                     CAP channel controller))))))))
+              (spawn-fiber
+               (lambda ()
+                 (driver·ahci-port n &port-base interrupt-cvars
+                                   CAP channel controller)))))))
       ;; The HBA driver distributes the interrupts to the ports.
       (driver·ahci-hba &hba-base irq interrupt-cvars))))
 
@@ -570,9 +569,9 @@ Charming.
           (else
            ;; TODO: Use the right interrupt instead
            (log/debug "No device on port " port-number)
-           (sleep 10)
-           '
-           (ahci-port-detection-stage))))
+           (sleep 30)
+           (when (not development-mode)
+             (ahci-port-detection-stage)))))
 
   (define (ahci-port-recover-stage)
     ;; TODO: Issue a reset and clear busy?
