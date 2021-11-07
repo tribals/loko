@@ -1,6 +1,6 @@
 @c -*-texinfo-*-
 @c Loko Scheme Developer's Manual.
-@c Copyright © 2019 Göran Weinholt
+@c Copyright © 2019, 2021 Göran Weinholt
 @c See loko.texi for the license.
 
 @node Concurrency
@@ -32,10 +32,9 @@ Currently all other processors boot up but stop after initialization.
 Some work needs to be done to allocate new scheduler processes for
 them.
 
-At least one more type of process is planned: old heavy-weight
-processes with their own page tables. These will be where we put all
-the FORTRAN programs. For now, this feature is missing and all code on
-the system is Scheme code running in a Loko process.
+Apart from the scheduler and Loko processes with fibers there are also
+normal usermode processes with their own page tables. This is where
+you can put all your FORTRAN and C programs.
 
 Fibers are a lightweight concurrency system based on Concurrent ML.
 The implementation is heavily inspired by a Andy Wingo's articles
