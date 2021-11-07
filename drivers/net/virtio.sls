@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2020 Göran Weinholt
+;; Copyright © 2020, 2021 Göran Weinholt
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
@@ -20,12 +20,12 @@
     (loko drivers net)
     (loko drivers virtio)
     (only (loko system unsafe) put-mem-u16)
+    (loko system unsafe cache)
     (only (loko system $host) enable-irq wait-irq-operation
-          dma-allocate dma-free #;memory-barrier))
+          dma-allocate dma-free))
 
-(define (memory-barrier . type)
-  ;; Not needed on PCs anyway for DMA, or?
-  'todo)
+;; Max number of buffers per netpkt
+(define *max-supported-buffers* 8)
 
 ;; Feature flags for network cards
 (define VIRTIO_NET_F_CSUM                0)
@@ -83,15 +83,18 @@
                       MAC)))
       ((fx=? i -1) (u8-list->bytevector MAC))))
 
+;; Fill the rx queue with descriptors
 (define (prepare-rxq! rxq)
   (let lp ()
     (unless (eqv? 0 (virtq-num-free rxq))
       (let ((bufs (list (cons (dma-allocate 2048 (fxnot 2)) 2048))))
-        (virtq-add-buffers! rxq bufs 0 1 (caar bufs))
+        (virtq-add-buffers! rxq bufs 0 (caar bufs))
         (lp))))
   ;; FIXME: only kick if there were previously no available buffers
   (virtq-kick rxq))
 
+;; Get a frame from the rx queue if there is one available and return
+;; it as a netpkt.
 (define (rxq-get-frame rxq)
   (let-values ([(len cookie) (virtq-get-buffer rxq)])
     (if (not len)
@@ -107,6 +110,14 @@
                    (make-netpkt header
                                 (list addr)
                                 (list (cons (fx+ addr 10) (fx- len 10)))))))))))
+
+;; Free all used TX descriptors
+(define (process-txq txq)
+  (let lp-free ()
+    (let-values ([(len pkt) (virtq-get-buffer txq)])
+      (when len
+        (netpkt-free! pkt)
+        (lp-free)))))
 
 (define (driver·pci·virtio-net dev iface)
   (define reg-ctl (pcibar-base (vector-ref (pcidev-BARs dev) 0)))
@@ -151,9 +162,10 @@
     ;; The main loop. We want an interrupt if the tx virtq is full
     ;; or if the rx virtq is empty.
     (let lp ((rx-pkt #f))
+      (process-txq txq)
       (match (perform-operation
               (choice-operation
-               (if (or (eqv? 0 (virtq-num-free txq))
+               (if (or (eqv? 0 (virtq-num-avail txq))
                        (not rx-pkt))
                    (wrap-operation (wait-irq-operation irq-token) (lambda _ 'int))
                    (choice-operation))
@@ -161,8 +173,8 @@
                    (choice-operation)
                    (wrap-operation (put-operation (iface-rx-ch iface) rx-pkt)
                                    (lambda _ 'rx-ack)))
-               (if (eqv? 0 (virtq-num-free txq))
-                   (choice-operation)
+               (if (fx<? (virtq-num-free txq) *max-supported-buffers*)
+                   (sleep-operation 0.001) ;Hmm.
                    (wrap-operation (get-operation (iface-tx-ch iface))
                                    (lambda (x) (cons 'tx x))))))
         ['int
@@ -171,16 +183,10 @@
          ;; trying to forward a netpkt to rx-ch then we try to get a
          ;; buffer from the receive virtq.
          (virtio-isr-status! reg-ctl)   ;resets interrupt status
-         (memory-barrier)
+         (memory-fence)
          (let ((rx-pkt (or rx-pkt (rxq-get-frame rxq))))
            (when rx-pkt
              (virtq-disable-interrupts! rxq))
-           ;; Free all used TX descriptors
-           (let lp-free ()
-             (let-values ([(len pkt) (virtq-get-buffer txq)])
-               (when len
-                 (netpkt-free! pkt)
-                 (lp-free))))
            (lp rx-pkt))]
 
         ['rx-ack
@@ -203,7 +209,7 @@
            (let ((pkt (make-netpkt (netpkt-header pkt)
                                    (cons &nethdr (netpkt-addrs pkt))
                                    (cons (cons &nethdr nethdr-len) (netpkt-bufs pkt)))))
-             (virtq-add-buffers! txq (netpkt-bufs pkt) (length (netpkt-bufs pkt)) 0 pkt)
+             (virtq-add-buffers! txq (netpkt-bufs pkt) (length (netpkt-bufs pkt)) pkt)
              (virtq-kick txq)
              (lp rx-pkt)))]
 

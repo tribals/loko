@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2020 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2020, 2021 Göran Weinholt <goran@weinholt.se>
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
@@ -10,6 +10,7 @@
     virtio-allocate-virtq
     virtq? virtq-free!
 
+    virtq-num-avail
     virtq-num-free
     virtq-add-buffers!
     virtq-get-buffer
@@ -34,7 +35,10 @@
   (import
     (rnrs (6))
     (loko system fibers)
+    (loko system logging)
     (loko system unsafe)
+    (loko system unsafe cache)
+
     (only (loko system $host) dma-allocate dma-free))
 
 (define put-mem-s61le put-mem-s61)
@@ -43,10 +47,6 @@
 (define get-mem-s61le get-mem-s61)
 (define get-mem-u32le get-mem-u32)
 (define get-mem-u16le get-mem-u16)
-
-(define (memory-barrier)
-  ;; Not needed on PCs anyway for DMA, or?
-  'todo)
 
 ;; Device status
 (define VIRTIO_CONFIG_S_ACKNOWLEDGE        1)
@@ -67,14 +67,29 @@
 ;; used ring.
 
 (define sizeof-virtq_desc (+ 8 4 2 2))
+(define offsetof-virtq_desc-addr   0)   ;u64 buffer address
+(define offsetof-virtq_desc-len    8)   ;u32 buffer length
+(define offsetof-virtq_desc-flags  12)
+(define offsetof-virtq_desc-next   14)  ;next if set in flags
+
+(define offsetof-virtq_avail-flags 0)
+(define offsetof-virtq_avail-idx   2)
+(define offsetof-virtq_avail-ring  4)   ;variable sized le16 array
+
+(define offsetof-virtq_used-flags    0)
+(define offsetof-virtq_used-idx      2)
+(define offsetof-virtq_used-ring     4) ;variable sized sizeof-virtq_used_elem array
+
 (define sizeof-virtq_used_elem (+ 4 4))
+(define offsetof-virtq_used_elem-id  0)
+(define offsetof-virtq_used_elem-len 4)
 
 (define-record-type virtq
   (sealed #t)
   (fields idx                           ;index of the virtq in the device
           size
-          (mutable num-free)
-          (mutable free-list)
+          (mutable num-avail)     ;descriptors available to the device
+          (mutable next-free-desc-idx)
           (mutable last-seen-used)
           kick-proc
           desc-cookies
@@ -97,18 +112,17 @@
               (&desc (dma-allocate byte-size #xFFFFFFFF000))
               (&avail (fx+ &desc (fx* sizeof-virtq_desc queue-size)))
               (&used (fx+ &desc (virtq-used-offset queue-size)))
-              ;; Free descriptor indices. TODO: Surely there is a
-              ;; smart way to not need this list, but I'm too tired to
-              ;; see it.
-              (free-list (let lp ((i (fx- queue-size 1)) (idx* '()))
-                           (if (eqv? i -1)
-                               idx*
-                               (lp (fx- i 1) (cons i idx*))))))
-         (do ((i 0 (fx+ i 8))) ((fx=? i byte-size))
-           (put-mem-s61 (fx+ &desc i) 0))
-         (p idx queue-size queue-size free-list 0
-            kick-proc desc-cookies
-            &desc &avail &used))))))
+              (num-avail 0)
+              (next-free-desc-idx #f)
+              (last-seen-used 0))
+         (let ((virtq (p idx queue-size num-avail
+                         next-free-desc-idx last-seen-used
+                         kick-proc desc-cookies
+                         &desc &avail &used)))
+           (do ((i (fx- queue-size 1) (fx- i 1)))
+               ((fx=? i -1))
+             (virtq-release-descriptor! virtq i))
+           virtq))))))
 
 (define (virtq-enable-interrupts! virtq)
   (virtq-&avail-flags-set! (virtq-&avail virtq) 0))
@@ -119,23 +133,49 @@
 (define (virtq-kick virtq)
   ((virtq-kick-proc virtq)))
 
+(define (virtq-num-free virtq)
+  (fx- (virtq-size virtq) (virtq-num-avail virtq)))
+
 (define (virtq-free! virtq)
   ;; FIXME: Free the buffers!
   (dma-free (virtq-&desc virtq)))
+
+(define (virtq-allocate-descriptor! virtq)
+  ;; Each unused descriptor's next field links to the next unused
+  ;; descriptor. The last element links to itself.
+  (let ((idx (virtq-next-free-desc-idx virtq)))
+    (let-values ([(_flags next) (virtq-desc-flags+next virtq idx)])
+      (if (eqv? next idx)
+          (virtq-next-free-desc-idx-set! virtq #f) ;last desc allocated
+          (virtq-next-free-desc-idx-set! virtq next))
+      idx)))
+
+(define (virtq-release-descriptor! virtq desc-idx)
+  (cond ((virtq-next-free-desc-idx virtq) =>
+         (lambda (next-free-idx)
+           (virtq-desc-set! virtq desc-idx 0 0 0 next-free-idx)))
+        (else
+         ;; There were no descriptors
+         (virtq-desc-set! virtq desc-idx 0 0 0 desc-idx)))
+  (virtq-next-free-desc-idx-set! virtq desc-idx))
 
 (define VIRTQ_DESC_F_NEXT     1)        ;the next field is valid
 (define VIRTQ_DESC_F_WRITE    2)        ;write-only
 (define VIRTQ_DESC_F_INDIRECT 4)        ;buffer contains descriptors
 
-(define (virtq-desc-set! virtq idx addr len flags next)
-  (define (virtq-&desc-set! &desc addr len flags next)
-    (put-mem-s61le &desc addr)
-    (put-mem-u32le (fx+ &desc 8) len)
-    (put-mem-u16le (fx+ &desc 12) flags)
-    (put-mem-u16le (fx+ &desc 14) next))
-  (assert (fx<? idx (virtq-size virtq)))
-  (let ((&desc (fx+ (virtq-&desc virtq) (fx* idx sizeof-virtq_desc))))
-    (virtq-&desc-set! &desc addr len flags next)))
+(define (virtq-desc-set! virtq desc-idx addr len flags next)
+  (assert (fx<? desc-idx (virtq-size virtq)))
+  (let ((&desc-base (fx+ (virtq-&desc virtq) (fx* desc-idx sizeof-virtq_desc))))
+    (put-mem-s61le (fx+ &desc-base offsetof-virtq_desc-addr) addr)
+    (put-mem-u32le (fx+ &desc-base offsetof-virtq_desc-len) len)
+    (put-mem-u16le (fx+ &desc-base offsetof-virtq_desc-flags) flags)
+    (put-mem-u16le (fx+ &desc-base offsetof-virtq_desc-next) next)))
+
+(define (virtq-desc-flags+next virtq desc-idx)
+  (let ((&desc-base (fx+ (virtq-&desc virtq) (fx* desc-idx sizeof-virtq_desc))))
+    (values
+      (get-mem-u16le (fx+ &desc-base offsetof-virtq_desc-flags))
+      (get-mem-u16le (fx+ &desc-base offsetof-virtq_desc-next)))))
 
 (define VIRTQ_AVAIL_F_NO_INTERRUPT 1)
 
@@ -143,15 +183,15 @@
   (put-mem-u16le &avail flags))
 
 (define (virtq-avail-idx-set! virtq idx)
-  (define (virtq-&avail-idx-set! &avail idx)
-    (put-mem-u16le (fx+ &avail 2) idx))
-  (virtq-&avail-idx-set! (virtq-&avail virtq) (fxand idx #xffff)))
+  (put-mem-u16le (fx+ (virtq-&avail virtq) offsetof-virtq_avail-idx)
+                 (fxand idx #xffff)))
 
 (define (virtq-avail-idx virtq)
-  (get-mem-u16le (fx+ (virtq-&avail virtq) 2)))
+  (get-mem-u16le (fx+ (virtq-&avail virtq) offsetof-virtq_avail-idx)))
 
-(define (virtq-&avail-ring-set! &avail ring-idx desc-idx)
-  (put-mem-u16le (fx+ (fx+ &avail 4) (fx* ring-idx 2)) desc-idx))
+(define (virtq-avail-ring-set! virtq ring-idx desc-idx)
+  (put-mem-u16le (fx+ (virtq-&avail virtq) (fx+ offsetof-virtq_avail-ring (fx* ring-idx 2)))
+                 desc-idx))
 
 (define VIRTQ_USED_F_NO_NOTIFY 1)
 
@@ -159,35 +199,36 @@
   (get-mem-u16le &used))
 
 (define (virtq-&used-idx &used)
-  (get-mem-u16le (fx+ &used 2)))
+  (get-mem-u16le (fx+ &used offsetof-virtq_used-idx)))
 
-(define (virtq-&used-elem-id &used idx)
-  (get-mem-u16le (fx+ (fx+ &used 4) (fx* idx 8))))
+(define (virtq-&used_elem-id &used idx)
+  (get-mem-u16le (fx+ &used
+                      (fx+ (fx* idx sizeof-virtq_used_elem)
+                           (fx+ offsetof-virtq_used-ring
+                                offsetof-virtq_used_elem-id)))))
 
-(define (virtq-&used-elem-len &used idx)
-  (get-mem-u16le (fx+ (fx+ &used (fx+ 4 4)) (fx* idx 8))))
+(define (virtq-&used_elem-len &used idx)
+  (get-mem-u16le (fx+ &used
+                      (fx+ (fx* idx sizeof-virtq_used_elem)
+                           (fx+ offsetof-virtq_used_elem-len
+                                offsetof-virtq_used-ring)))))
 
 ;; Adds a number of readable buffers followed by a number of writable
 ;; buffers. All of them are associated with a cookie that is returned
 ;; when the buffer has been used. They are a single chain of buffers.
 ;; The buf* argument is a list of (physical-address . length) pairs.
-(define (virtq-add-buffers! virtq buf* num-in num-out cookie)
-  (define (get-descriptor _)
-    (let ((free (virtq-free-list virtq)))
-      (virtq-free-list-set! virtq (cdr free))
-      (car free)))
+(define (virtq-add-buffers! virtq buf* num-in cookie)
   (assert cookie)
   (assert (not (null? buf*)))
   (let ((len (length buf*)))
     (cond
-      ((fx>? len (virtq-num-free virtq))
-       ;; Not enough free descriptors
+      ((fx<? (virtq-num-free virtq) len)
+       (send-log WARNING "Not enough free descriptors")
        #f)
       (else
-       (let* ((desc* (map get-descriptor buf*))
-              (head-desc (car desc*)))
+       (let ((desc* (map (lambda _ (virtq-allocate-descriptor! virtq)) buf*)))
          ;; Fill in and link the descriptors
-         (let lp ((buf* buf*) (desc* desc*) (num-in num-in) (num-out num-out))
+         (let lp ((buf* buf*) (desc* desc*) (num-in num-in))
            (unless (null? buf*)
              (let ((buf (car buf*))
                    (desc (car desc*))
@@ -198,36 +239,61 @@
                                    (if read? 0 VIRTQ_DESC_F_WRITE)))
                      (next (if (null? (cdr desc*)) 0 (cadr desc*))))
                  (virtq-desc-set! virtq desc addr len flags next)
-                 (vector-set! (virtq-desc-cookies virtq) desc cookie)
-                 (lp (cdr buf*) (cdr desc*)
-                     (if read? (fx- num-in 1) num-in)
-                     (if read? num-out (fx- num-out 1)))))))
-         (virtq-num-free-set! virtq (fx- (virtq-num-free virtq) len))
+                 (if read?
+                     (lp (cdr buf*) (cdr desc*) (fx- num-in 1))
+                     (lp (cdr buf*) (cdr desc*) num-in))))))
+         (virtq-num-avail-set! virtq (fx+ (virtq-num-avail virtq) len))
+
          ;; Tell the device about the new buffers. The driver may kick
          ;; the device if it wants to.
-         (let ((idx (virtq-avail-idx virtq)))
-           (memory-barrier)
-           (virtq-&avail-ring-set! (virtq-&avail virtq)
-                                   (fxmod idx (virtq-size virtq))
-                                   head-desc)
+         (let* ((idx (virtq-avail-idx virtq))
+                (idx-mod (fxmod idx (virtq-size virtq))))
+           #;
+           (send-log DEBUG (call-with-string-output-port
+                             (lambda (p)
+                               (display "adding " p)
+                               (write desc* p)
+                               (display " @ idx " p)
+                               (write (cons idx idx-mod) p)
+                               (display " with " p)
+                               (display (virtq-num-free virtq) p)
+                               (display " free" p))))
+           (vector-set! (virtq-desc-cookies virtq) idx-mod cookie)
+           (virtq-avail-ring-set! virtq idx-mod (car desc*))
+           (store-fence)
            (virtq-avail-idx-set! virtq (fx+ idx 1))))))))
 
+;; Get a used buffer chain from the virtqueue.
 (define (virtq-get-buffer virtq)
-  ;; XXX: Be smart about disabling interrupts and handling multiple buffers
-  (let* ((&used (virtq-&used virtq))
-         (used-idx (virtq-&used-idx &used)))
-    (cond ((fx=? (virtq-last-seen-used virtq) used-idx)
-           (values #f #f))
-          (else
-           (let* ((idx (fxmod (virtq-last-seen-used virtq) (virtq-size virtq)))
-                  (desc (virtq-&used-elem-id &used idx))
-                  (len (virtq-&used-elem-len &used idx)))
-             (virtq-last-seen-used-set! virtq (fxand (fx+ idx 1) #xffff))
-             (let ((cookie (vector-ref (virtq-desc-cookies virtq) desc)))
-               (vector-set! (virtq-desc-cookies virtq) desc #f)
-               (virtq-free-list-set! virtq (cons idx (virtq-free-list virtq)))
-               ;; XXX: Could also return the address. Useful?
-               (values len cookie)))))))
+  (define &used (virtq-&used virtq))
+  ;; TODO: Be smart about disabling interrupts and handling multiple buffers
+  (cond
+    ((fx=? (virtq-last-seen-used virtq) (virtq-&used-idx &used))
+     (values #f #f))
+    (else
+     (let* ((idx (virtq-last-seen-used virtq))
+            (idx-mod (fxmod idx (virtq-size virtq))))
+       (let ((head-desc-idx (virtq-&used_elem-id &used idx-mod))
+             (written-bytes (virtq-&used_elem-len &used idx-mod)))
+         (virtq-last-seen-used-set! virtq (fxand (fx+ idx 1) #xffff))
+         (let ((cookie (vector-ref (virtq-desc-cookies virtq) idx-mod)))
+           (vector-set! (virtq-desc-cookies virtq) idx-mod #f)
+           #;
+           (send-log DEBUG (call-with-string-output-port
+                             (lambda (p)
+                               (display "used head " p)
+                               (write head-desc-idx p)
+                               (display " cookie " p)
+                               (write cookie p))))
+           (let lp ((desc-idx head-desc-idx)
+                    (chain-len 1))
+             (let-values ([(flags next-desc-idx) (virtq-desc-flags+next virtq desc-idx)])
+               (virtq-release-descriptor! virtq desc-idx)
+               (if (not (eqv? 0 (fxand flags VIRTQ_DESC_F_NEXT)))
+                   (lp next-desc-idx (fx+ chain-len 1))
+                   (virtq-num-avail-set! virtq (fx- (virtq-num-avail virtq) chain-len)))))
+
+           (values written-bytes cookie)))))))
 
 ;;; Virtio device
 

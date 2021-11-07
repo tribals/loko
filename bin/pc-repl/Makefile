@@ -34,7 +34,7 @@ run: pc-repl loko-hdd.img
 # Run with the network attached to tap0
 run-tap: pc-repl loko-hdd.img
 	qemu-system-x86_64 $(QEMU_OPTIONS) \
-	  -nic tap,model=rtl8139,ifname=tap0,script=no,downscript=no \
+	  -nic tap,model=virtio-net-pci,ifname=tap0,script=no,downscript=no \
 	  -usb -device usb-kbd -device usb-mouse
 
 # Use OHCI for USB, networking on tap0
