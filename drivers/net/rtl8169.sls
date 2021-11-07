@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2020 Göran Weinholt
+;; Copyright © 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -43,6 +43,7 @@
     (loko drivers net)
     (loko drivers pci)
     (loko drivers utils)
+    (loko system unsafe cache)
     (only (loko system $host) enable-irq wait-irq-operation
           dma-allocate dma-free))
 
@@ -124,7 +125,7 @@
   (assert (fx<=? 8 len rx-len-max))
   (let ((&desc (fx+ &rx (fx* i 16))))
     (desc-address-set! &rx i &buf)
-    #;(write-barrier)
+    (store-fence)
     (put-mem-u32 (fx+ &desc 4) 0)
     (put-mem-u32 &desc (fxior (if (eqv? i (fx- num-rx-desc 1)) desc-0-EOR 0)
                               len
@@ -142,12 +143,12 @@
   (assert (fx<=? 1 len #xffff))
   (let ((&desc (fx+ &tx (fx* i 16))))
     (desc-address-set! &tx i &buf)
-    #;(write-barrier)
+    (store-fence)
     (put-mem-u32 (fx+ &desc 4) 0)
     (put-mem-u32 &desc (fxior (if (eqv? i (fx- num-tx-desc 1)) desc-0-EOR 0)
                               len
                               (fxior desc-0-OWN desc-0-FS desc-0-LS)))
-    #;(write-barrier)))
+    (store-fence)))
 
 (define (clear-descriptors! &rx &tx)
   (do ((i 0 (fx+ i 1)))
