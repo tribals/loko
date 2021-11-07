@@ -1232,12 +1232,18 @@
                                (if (or (pair? path/err) (null? path/err))
                                    (fatfs-directory-files fs path/err)
                                    (raise path/err))))
+                           (define (delete-file fn)
+                             (let ((path/err (parse-filename 'delete-file fn)))
+                               (if (or (pair? path/err) (null? path/err))
+                                   (fatfs-delete-file fs path/err)
+                                   (raise path/err))))
                            (log/debug fs)
                            (log/info "FAT root directory: "
                                      (fatfs-directory-files fs '()))
                            (install-vfs 'open-file open-file
                                         'file-exists? file-exists?
                                         'directory-files directory-files
+                                        'delete-file delete-file
                                         )
                            (library-directories (cons "/lib" (library-directories))))))
                      (parttable-partitions table)))))))))])
