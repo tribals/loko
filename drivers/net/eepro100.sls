@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2007, 2020 Göran Weinholt
+;; Copyright © 2007, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -37,10 +37,9 @@
     (loko drivers net)
     (loko drivers utils)
     (loko system unsafe)
+    (loko system unsafe cache)
     (only (loko system $host) enable-irq wait-irq-operation
           dma-allocate dma-free))
-
-(define (memory-barrier) 'todo)
 
 (define (µsleep µs) (sleep (/ µs 1e6)))
 
@@ -355,11 +354,11 @@
     (do ((i 0 (fx+ i 1)))
         ((fx=? i (bytevector-length cfg)))
       (put-mem-u8 (fx+ (fx+ &buf 8) i) (bytevector-u8-ref cfg i)))
-    (memory-barrier)
+    (memory-fence)
     (SCB-pointer-set! regs &buf)
     (SCB-command-set! regs CU-start)
     (let ((status (let lp ((n 100))
-                    (memory-barrier)
+                    (memory-fence)
                     (cond ((fxtest CB-status-complete (CB-status-ref &buf))
                            'ok)
                           ((eqv? n 0)
@@ -378,11 +377,11 @@
     (do ((i 0 (fx+ i 1)))
         ((fx=? i 6))
       (put-mem-u8 (fx+ (fx+ &buf 8) i) (bytevector-u8-ref mac-address i)))
-    (memory-barrier)
+    (memory-fence)
     (SCB-pointer-set! regs &buf)
     (SCB-command-set! regs CU-start)
     (let ((status (let lp ((n 100))
-                    (memory-barrier)
+                    (memory-fence)
                     (cond ((fxtest CB-status-complete (CB-status-ref &buf))
                            'ok)
                           ((eqv? n 0)
