@@ -63,6 +63,7 @@
     (loko system $primitives)
     (loko runtime buddy)
     (loko runtime fibers)
+    (loko runtime mmap)
     (except (loko system $host) dma-allocate dma-free
             enable-irq acknowledge-irq wait-irq-operation
             signal-signal! enable-signal acknowledge-signal
@@ -318,7 +319,7 @@
 ;; This is pid 0 on Linux and NetBSD. It is not a complete scheduler
 ;; at this point.
 
-(define (scheduler-loop kernel buddies)
+(define (scheduler-loop kernel buddies memory-map)
   ;; TODO: if msg is 'preempted then SIGURG delivery has been
   ;; disabled. When scheduling a process that was preempted there
   ;; is no need to manually unmask SIGURG. But if SIGURG is
@@ -336,6 +337,24 @@
 
   ;; TODO: use epoll/kqueue here to do the equivalent of IRQs and HLT,
   ;; to allow fiber schedulers to exist in multiple processes
+  (define (print-area x)
+    (define (fmt-addr x) (and x (number->string x 16)))
+    (define (print . x) (for-each display x) (newline))
+    (define (fmt-human-readable-bytes x)
+      (define k (* 1024))
+      (define M (* k 1024))
+      (define G (* M 1024))
+      (define T (* G 1024))
+      (cond ((> x (* 10 T)) (string-append (number->string (div x T)) "TB"))
+            ((> x (* 10 G)) (string-append (number->string (div x G)) "GB"))
+            ((> x (* 10 M)) (string-append (number->string (div x M)) "MB"))
+            ((> x (* 10 k)) (string-append (number->string (div x k)) "kB"))
+            (else (string-append (number->string x) "B"))))
+    (let ((i (area-info x)))
+      (print " [" (fmt-addr (area-base x)) "," (fmt-addr (area-top x)) "] "
+             (fmt-human-readable-bytes (area-size x))
+             ;; " {" (fmt-addr (meminfo-start i)) "+" (fmt-addr (meminfo-length i)) "}: "
+             ": "(area-type x))))
 
   (let ((sp* ($process-start 1))
         (m* #f)
@@ -348,6 +367,9 @@
         ((_ args ...) (begin (display args) ... (newline)))
         ((_ . args) (begin 'dummy))))
     (let lp ((sp* sp*))
+      ;; (newline)
+      ;; (for-each print-area (mmap-filter->list values memory-map))
+
       (print "In scheduler! SP=" (number->string sp* 16))
       ;; Switch back to the process
       (let ((msg ($switch-stack sp* m*)))

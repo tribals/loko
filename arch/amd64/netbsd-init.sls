@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;; Loko Scheme - an R6RS Scheme compiler
-;; Copyright © 2019, 2020 Göran Weinholt
+;; Copyright © 2019, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as published by
@@ -32,6 +32,8 @@
     (loko system unsafe)
     (loko runtime buddy)
     (loko runtime elf)
+    (loko runtime mmap)
+    (loko arch amd64 common-init)
     (loko arch amd64 netbsd-numbers)
     (loko arch amd64 netbsd-syscalls)
     (loko arch amd64 processes)
@@ -141,8 +143,8 @@
        (display "Warning: Valgrind does not emulate #AC, expect trouble!\n"
                 (current-error-port))))))
 
-(define (elf-init-process-data)
-  (let-values ([(command-line environment-variables auxiliary-vector)
+(define (netbsd-init-process-data)
+  (let-values ([(command-line environment-variables auxiliary-vector _stk-maxaddr)
                 (elf-parse-stack-data ($boot-loader-data))])
     (init-set! 'command-line command-line)
     (init-set! 'environment-variables environment-variables)
@@ -162,12 +164,13 @@
 ;;             (nanoseconds (* freq (expt 10 9))))
 ;;         (timer-settime timer seconds nanoseconds)))))
 
-(define (netbsd-init-heap)
+(define (netbsd-init-heap memory-map)
   ;; Just a modest little heap for use with dma-allocate/dma-free.
   ;; FIXME: Bake this into the image
   (define tiny-heap
     (let ((base (* 4 1024 1024 1024))
           (size (* 2 1024 1024)))
+      (mmap-mark! memory-map base size (fxior PROT_READ PROT_WRITE) 'dma-heap #f)
       (sys_mmap base size (fxior PROT_READ PROT_WRITE)
                 (fxior MAP_PRIVATE MAP_FIXED MAP_ANONYMOUS)
                 -1 0 0)
@@ -175,6 +178,7 @@
   (list tiny-heap))
 
 (define (netbsd-init)
+  (define memory-map (make-mmap (- (expt 2 47) 1)))
   (define (netbsd-mmap start length type)
     (sys_mmap start length
               (case type
@@ -201,10 +205,11 @@
   (netbsd-init-signal-handlers)
   (netbsd-init-terminal)
   (netbsd-init-check-alignment)
-  (elf-init-process-data)
-  ;; (linux-init-preemption-timer)
-  (let ((buddies (netbsd-init-heap)))
-    (scheduler-loop 'netbsd buddies)))
+  (amd64-init-memory-map memory-map)
+  (netbsd-init-process-data)
+  ;; (netbsd-init-preemption-timer)
+  (let ((buddies (netbsd-init-heap memory-map)))
+    (scheduler-loop 'netbsd buddies memory-map)))
 
 (when (eq? ($boot-loader-type) 'netbsd)
   (init-set! 'init netbsd-init)))

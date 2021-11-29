@@ -33,7 +33,6 @@
 (define G (* 1024 M))
 (define T (* 1024 G))
 (define PAGE-SIZE (* 4 K))
-(define CODE-TOP (* 4 G))
 (define HEAP-MARGIN (* 128 K))
 
 ;; Stack and heap for process 0. This is the process that gets started

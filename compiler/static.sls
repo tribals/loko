@@ -141,9 +141,9 @@
                      '("machine-code/assembler/x86-misc"
                        "machine-code/assembler/x86-operands"
                        ;;FIXME: runs some code on startup
-                       "machine-code/assembler/x86"
-                       "machine-code/format/elf")
+                       "machine-code/assembler/x86")
                      '())
+               "machine-code/format/elf"
                ,@(if (memq 'eval options)
                      '("machine-code/assembler/elf"
                        "loko/arch/amd64/tables"
@@ -171,6 +171,7 @@
                           (or (memq 'linux kernels) (memq 'netbsd kernels)))
                      '("loko/arch/amd64/elf-start")
                      '())
+               "loko/arch/amd64/common-init"
                ,@(if (memq 'linux kernels)
                      `("loko/arch/amd64/linux-numbers"
                        "loko/arch/amd64/linux-syscalls"

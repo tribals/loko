@@ -28,21 +28,25 @@
   (export)
   (import
     (rnrs (6))
-    (only (loko runtime init) init-set!)
+    (only (loko runtime init) init-set! elf-auxiliary-vector)
     (loko system unsafe)
     (loko runtime buddy)
     (loko runtime elf)
+    (loko runtime mmap)
+    (loko arch amd64 common-init)
     (loko arch amd64 linux-numbers)
     (loko arch amd64 linux-syscalls)
     (loko arch amd64 processes)
+    (loko arch amd64 memory)
     (only (loko runtime io) $init-standard-ports)
     (only (loko runtime scheduler) scheduler-loop)
-    (except (loko system $host) $process-start)
     (loko system $primitives)
+    (only (loko system $host) valgrind)
     (only (loko runtime context)
           CPU-VECTOR:ALTSIGSTK-BASE
           CPU-VECTOR:ALTSIGSTK-SIZE
           CPU-VECTOR:SCHEDULER-SP)
+    ;; (machine-code format elf)
     (srfi :98 os-environment-variables))
 
 ;; Less general than the libc counterpart
@@ -143,12 +147,49 @@
        (display "Warning: Valgrind does not emulate #AC, expect trouble!\n"
                 (current-error-port))))))
 
-(define (elf-init-process-data)
-  (let-values ([(command-line environment-variables auxiliary-vector)
+(define (linux-elf-init-process-data memory-map)
+  (let-values ([(command-line environment-variables auxiliary-vector stk-maxaddr)
                 (elf-parse-stack-data ($boot-loader-data))])
     (init-set! 'command-line command-line)
     (init-set! 'environment-variables environment-variables)
-    (init-set! 'auxiliary-vector auxiliary-vector)))
+    (init-set! 'auxiliary-vector auxiliary-vector)
+    (let* ((linux-stack-start (fxand ($boot-loader-data) -4096))
+           (linux-stack-end (fxand (fx+ stk-maxaddr 4095) -4096))
+           (linux-stack-size (- linux-stack-end linux-stack-start)))
+      ;; Stop the grows-down stack segment from growing down.
+      ;; (Carefully designed to not get a weird PROT_NONE segment that
+      ;; nevertheless grows down before giving SEGV).
+      (let ((unused (+ 1 (apply max (map area-top (mmap-filter->list values memory-map))))))
+        (sys_munmap unused (- linux-stack-start unused))
+        (sys_mmap (- linux-stack-start 8192) 8192 PROT_NONE
+                  (fxior MAP_ANONYMOUS MAP_PRIVATE MAP_FIXED) -1 0))
+      (let ((linux-pde (fxand linux-stack-start (- (* 2 1024 1024)))))
+        ;; Reserve this page directory entry for Linux weirdness. It's
+        ;; sad that Linux doesn't just come out and say what the
+        ;; memory map it, this has to be parsed via /proc/self/maps,
+        ;; which might not even be mounted.
+        (mmap-mark! memory-map linux-pde (* 2 1024 1024) (fxior PROT_READ PROT_WRITE)
+                    'linux #f)))))
+
+(define (linux-init-vdso)
+  (define (open-memory-input-port fn addr)
+    (define pos 0)
+    (define (read! bv start count)
+      (do ((i 0 (fx+ i 1)))
+          ((fx=? i count)
+           (set! pos (fx+ pos i))
+           count)
+        (bytevector-u8-set! bv (fx+ start i) (get-mem-u8 (fx+ addr (fx+ pos i))))))
+    (define (port-position) pos)
+    (define (set-port-position! new-pos) (set! pos new-pos))
+    (make-custom-binary-input-port fn read! port-position set-port-position! #f))
+  ;; TODO: Use this for gettimeofday. Need to implement a basic
+  ;; dynamic linker.
+  '
+  (cond ((assv AT_SYSINFO_EHDR (elf-auxiliary-vector)) =>
+         (lambda (x)
+           (let ((elf (open-elf-image (open-memory-input-port "vDSO" (cdr x)))))
+             'TODO)))))
 
 ;; Setup for AFL, American Fuzzy Lop.
 (define (linux-init-setup-afl)
@@ -202,31 +243,48 @@
             (nanoseconds (* freq (expt 10 9))))
         (timer-settime timer seconds nanoseconds)))))
 
-(define (linux-init-heap)
+;; Try to use huge pages (2 MB) and fall back to 4k pages.
+(define linux-mmap-huge-maybe
+  (let ((try-huge? #t))
+    (lambda (addr length prot flags fd offset)
+      (define (huge-page-multiple? n)
+        (eqv? 0 (fxand n (- (* 2 1024 1024) 1))))
+      (if (and #f  ;XXX: disabled because Linux hugetlb support seems pointless
+               try-huge?
+               (huge-page-multiple? addr)
+               (huge-page-multiple? length))
+          (sys_mmap addr length prot (fxior flags (fxior MAP_HUGETLB MAP_HUGE_2MB))
+                    fd offset
+                    (lambda (errno)
+                      (set! try-huge? #f)
+                      (sys_mmap addr length prot flags fd offset)))
+          (sys_mmap addr length prot flags fd offset)))))
+
+(define (linux-init-heap memory-map)
   ;; Just a modest little heap for use with dma-allocate/dma-free on
   ;; Linux.
   (define tiny-heap
     (let ((base (* 4 1024 1024 1024))
           (size (* 2 1024 1024)))
-      (sys_mmap base size (fxior PROT_READ PROT_WRITE)
-                (fxior MAP_PRIVATE MAP_FIXED MAP_ANONYMOUS)
-                -1 0)
+      (mmap-mark! memory-map base size (fxior PROT_READ PROT_WRITE) 'dma-heap #f)
+      (linux-mmap-huge-maybe base size (fxior PROT_READ PROT_WRITE)
+                             (fxior MAP_PRIVATE MAP_FIXED MAP_ANONYMOUS)
+                             -1 0)
       (make-buddy base size 12)))
   (list tiny-heap))
 
 (define (linux-init)
+  (define memory-map (make-mmap (- (expt 2 47) 1)))
   (define (linux-mmap start length type)
-    (sys_mmap start length
-              (case type
-                ((stack heap) (fxior PROT_READ PROT_WRITE))
-                #;((trap) (mmap-protection 'PROT_NONE))
-                ((text) (fxior PROT_READ PROT_WRITE PROT_EXEC))
-                (else (error 'mmap "Unsupported type" type)))
-              (case type
-                ((stack) (fxior MAP_PRIVATE MAP_FIXED MAP_ANONYMOUS))
-                ((heap text) (fxior MAP_PRIVATE MAP_FIXED MAP_ANONYMOUS))
-                (else (error 'mmap "Unsupported type" type)))
-              -1 0)
+    (let ((prot (case type
+                  ((stack heap) (fxior PROT_READ PROT_WRITE))
+                  #;((trap) (mmap-protection 'PROT_NONE))
+                  ((text) (fxior PROT_READ PROT_WRITE PROT_EXEC))
+                  (else (error 'mmap "Unsupported type" type)))))
+      (linux-mmap-huge-maybe start length prot
+                             (fxior MAP_PRIVATE MAP_FIXED MAP_ANONYMOUS)
+                             -1 0)
+      (mmap-mark! memory-map start length prot type #f))
     (if #f #f))
 
   (init-set! 'machine-type '#(amd64 linux))
@@ -241,11 +299,14 @@
   (linux-init-signal-handlers)
   (linux-init-terminal)
   (linux-init-check-alignment)
-  (elf-init-process-data)
+  (amd64-init-memory-map memory-map)
+  (linux-elf-init-process-data memory-map)
+  (linux-init-vdso)
   (linux-init-setup-afl)
   (linux-init-preemption-timer)
-  (let ((buddies (linux-init-heap)))
-    (scheduler-loop 'linux buddies)))
+
+  (let ((buddies (linux-init-heap memory-map)))
+    (scheduler-loop 'linux buddies memory-map)))
 
 (when (eq? ($boot-loader-type) 'linux)
   (init-set! 'init linux-init)))
