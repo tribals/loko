@@ -40,14 +40,20 @@
   (define T (* 1024 G))
   (define MARK-AND-SWEEP-TOP (* 1 T))
   (define STACK-SIZE (* 128 M))
+  (define HUGE-PAGE (* 2 M))
   (define HEAP-SIZE
-    (cond ((get-environment-variable "LOKO_HEAP") =>
-           (lambda (megs)
-             (* M (string->number megs))))
-          ((eq? (vector-ref (machine-type) 1) 'pc)
-           (* 256 M))
-          (else
-           (* 1024 M))))
+    (let ((heap-size
+           (cond ((get-environment-variable "LOKO_HEAP") =>
+                  (lambda (megs)
+                    (* M (string->number megs))))
+                 ((eq? (vector-ref (machine-type) 1) 'pc)
+                  (* 256 M))
+                 (else
+                  (* 1024 M)))))
+      ;; If it's a larger allocation then align it to a multiple of HUGE-PAGE.
+      (if (> heap-size HUGE-PAGE)
+          (fxand (fx+ heap-size (fx- HUGE-PAGE 1)) (fx- HUGE-PAGE))
+          heap-size)))
   (define VIRTUAL-ADDRESS-TOP (expt 2 (- 48 1)))
   (define (stack-area n)
     (assert (and (fixnum? n) (not (fxnegative? n))))
