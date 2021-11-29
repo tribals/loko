@@ -83,6 +83,7 @@
     sys_mkdirat
     sys_mknodat
     sys_mmap
+    sys_mprotect
     sys_munmap
     sys_open
     sys_openat
@@ -257,6 +258,7 @@
 (define-syscall (mkdirat dfd *pathname mode))
 (define-syscall (mknodat dfd *pathname mode dev))
 (define-syscall (mmap addr length prot flags fd offset))
+(define-syscall (mprotect addr length prot))
 (define-syscall (munmap addr length))
 (define-syscall (open *pathname flags mode))
 (define-syscall (openat dfd *pathname flags mode))
