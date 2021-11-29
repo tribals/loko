@@ -529,6 +529,9 @@
     MAP_FIXED_NOREPLACE
     MAP_NORESERVE
     MAP_POPULATE
+    MAP_HUGETLB
+    MAP_HUGE_2MB
+    MAP_HUGE_1GB
     PROT_NONE
     PROT_READ
     PROT_WRITE
@@ -617,7 +620,6 @@
     AT_HWCAP2
     AT_EXECFN
     AT_SYSINFO_EHDR
-    AT_VECTOR_SIZE_ARCH
     AT_FDCWD
     O_RDONLY
     O_WRONLY
@@ -1844,6 +1846,9 @@
 (define-inlined MAP_FIXED_NOREPLACE #x100000)
 (define-inlined MAP_NORESERVE #x4000)
 (define-inlined MAP_POPULATE #x8000)
+(define-inlined MAP_HUGETLB #x40000)
+(define-inlined MAP_HUGE_2MB #x54000000)
+(define-inlined MAP_HUGE_1GB #x78000000)
 (define-inlined PROT_NONE #x0)
 (define-inlined PROT_READ #x1)
 (define-inlined PROT_WRITE #x2)
@@ -1940,7 +1945,6 @@
 (define-inlined AT_HWCAP2 26)
 (define-inlined AT_EXECFN 31)
 (define-inlined AT_SYSINFO_EHDR 33)
-(define-inlined AT_VECTOR_SIZE_ARCH 2)
 
 ;;; linux/fcntl.h
 (define-inlined AT_FDCWD -100)
