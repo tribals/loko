@@ -13,6 +13,7 @@ cache:
 stages:
   - build
   - build_image
+  - build_netbsd
   - test
 
 # Bootstrap from Chez Scheme
@@ -50,6 +51,20 @@ dist_hdd_img:
     paths:
       - loko-hdd-*.gz
 
+# Bootstrap a NetBSD build from Chez Scheme
+build_netbsd:
+  stage: build_netbsd
+  interruptible: true
+  before_script:
+    - apk add --no-cache make tar
+  script:
+    - akku install
+    - make bootstrap DEFAULT_TARGET=netbsd GDB_AUTOLOAD_PATH=/usr/pkg/share/gdb/auto-load
+    - mv loko-prebuilt loko.netbsd-amd64
+  artifacts:
+    paths:
+      - loko.netbsd-amd64
+
 # Self-compilation for Linux/amd64
 test_linux:
   stage: test
@@ -70,24 +85,24 @@ test_linux:
     paths:
       - loko.linux-amd64
 
-# Self-cross-compilation for NetBSD/amd64
-test_netbsd:
-  stage: test
-  interruptible: true
-  image: "debian:buster-slim"
-  variables:
-    GIT_STRATEGY: none
-  needs: ["dist"]
-  before_script:
-    - apt update && apt -y --no-install-recommends install make
-  script:
-    - tar -xzf loko-*.tar.gz && rm loko-*.tar.gz && cd loko-*
-    - make config.sls DEFAULT_TARGET=netbsd GDB_AUTOLOAD_PATH=/usr/pkg/share/gdb/auto-load
-    - make loko
-    - mv loko ../loko.netbsd-amd64
-  artifacts:
-    paths:
-      - loko.netbsd-amd64
+# # Self-cross-compilation for NetBSD/amd64
+# test_netbsd:
+#   stage: test
+#   interruptible: true
+#   image: "debian:buster-slim"
+#   variables:
+#     GIT_STRATEGY: none
+#   needs: ["dist"]
+#   before_script:
+#     - apt update && apt -y --no-install-recommends install make
+#   script:
+#     - tar -xzf loko-*.tar.gz && rm loko-*.tar.gz && cd loko-*
+#     - make config.sls DEFAULT_TARGET=netbsd GDB_AUTOLOAD_PATH=/usr/pkg/share/gdb/auto-load
+#     - make loko DEFAULT_TARGET=netbsd
+#     - mv loko ../loko.netbsd-amd64
+#   artifacts:
+#     paths:
+#       - loko.netbsd-amd64
 
 # Bootstrap from Chez Scheme and then rebootstrap from Loko
 test_rebootstrap:

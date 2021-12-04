@@ -46,7 +46,7 @@ loko-prebuilt:
 	mv -f loko-prebuilt.out loko-prebuilt
 
 loko: .akku/env config.sls loko-prebuilt
-	LOKO_SOURCE=.akku/lib .akku/env ./loko-prebuilt -feval -fcp0-effort-limit=1000 --compile loko.sps --output loko.out
+	LOKO_SOURCE=.akku/lib .akku/env ./loko-prebuilt -ftarget=$(DEFAULT_TARGET) -feval -fcp0-effort-limit=1000 --compile loko.sps --output loko.out
 	if [ -f loko ]; then mv -f loko loko.old; fi
 	mv -f loko.out loko
 
