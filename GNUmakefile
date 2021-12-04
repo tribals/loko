@@ -10,7 +10,11 @@ VERSION = $(shell awk -F'"' '/akku-package/ {print $$4}' Akku.manifest)
 DIST_TREEISH = HEAD
 
 DEFAULT_TARGET = pc+linux
-GDB_AUTOLOAD_PATH = /usr/share/gdb/auto-load
+ifeq ($(origin PREFIX),default)
+    GDB_AUTOLOAD_PATH = /usr/share/gdb/auto-load
+else ifeq ($(origin GDB_AUTOLOAD_PATH),undefined)
+    GDB_AUTOLOAD_PATH = $(PREFIX)/share/gdb/auto-load
+endif
 
 export LOKO_HEAP = 1024
 
