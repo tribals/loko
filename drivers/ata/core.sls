@@ -54,7 +54,8 @@
     ata-status-SENSE
     ata-count-C/D
     ata-count-I/O
-    ata-count-REL)
+    ata-count-REL
+    ata-control-SRST)
   (import
     (rnrs (6))
     (loko match)
@@ -136,6 +137,10 @@
 (define-inlined ata-status-CORR  #b00000100) ;corrected data (obsolete)
 (define-inlined ata-status-IDX   #b00000010) ;index bit (obsolete)
 (define-inlined ata-status-ERR   #b00000001) ;error
+
+(define-inlined ata-control-HOB  #b10000000) ;high order byte
+(define-inlined ata-control-SRST #b00000100) ;software reset
+(define-inlined ata-control-nIEN #b00000010) ;interrupt enable
 
 ;; Newer definitions
 (define-inlined ata-status-STRE   #b00100000) ;stream error

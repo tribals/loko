@@ -12,6 +12,7 @@
 (library (loko drivers ata sata)
   (export
     ata-command-FIS
+    ata-control-FIS
     bytevector->FIS
     FIS->ATA8-ACS-return)
   (import
@@ -50,7 +51,7 @@
                (fxarithmetic-shift-left control 24))
         auxiliary))
 
-;; Take an ATA8-ACS command and convert it to a FIS.
+;; Take an ACS command and convert it to a FIS.
 (define (ata-command-FIS cmd pm-port)
   (let ((control 0))
     (match cmd
@@ -62,6 +63,11 @@
        (make-FIS-register-host->dev pm-port #t command
                                     feature lba device sector-count
                                     icc control auxiliary)])))
+
+(define (ata-control-FIS control pm-port)
+  (make-FIS-register-host->dev pm-port #f 0
+                               0 0 0 0
+                               0 control 0))
 
 (define-record-type FIS-PIO-setup
   (sealed #t)
