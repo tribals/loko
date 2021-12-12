@@ -1,3 +1,6 @@
 pc-repl
-testdisk.img
-testpart.img
+*.img
+tmp
+OVMF_VARS.fd
+startup.nsh
+grubx64.efi
