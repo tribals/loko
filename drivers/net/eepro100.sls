@@ -1,6 +1,6 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
-;; Loko Scheme - an R6RS Scheme compiler
+;; This file is a part of Loko Scheme, an R6RS Scheme system
 ;; Copyright © 2007, 2020, 2021 Göran Weinholt
 
 ;; This program is free software: you can redistribute it and/or modify

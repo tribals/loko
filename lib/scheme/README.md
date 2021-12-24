@@ -1,7 +1,7 @@
 # R7RS-small standard libraries for Loko Scheme
 
-Loko Scheme is an R6RS Scheme compiler with extensions to support R7RS
-reader syntax and define-library. The R7RS standard libraries are kept
+Loko Scheme is an R6RS Scheme system with extensions to support R7RS
+reader syntax and `define-library`. The R7RS standard libraries are kept
 separate from the R6RS runtime and are provided here.
 
 These R7RS-small standard libraries are based

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Loko Scheme - an R6RS Scheme compiler
+# This file is a part of Loko Scheme, an R6RS Scheme system
 # Copyright © 2019-2021 Göran Weinholt
 
 DESTDIR =
