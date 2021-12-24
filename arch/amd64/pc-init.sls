@@ -989,30 +989,50 @@
   (define flag-boot-loader-name #b001000000000)
   (define flag-apm-table        #b010000000000)
   (define flag-vbe              #b100000000000)
-  (define field-flags            0)
-  (define field-memory-lower     1)
-  (define field-memory-upper     2)
-  (define field-boot-device      3)
-  (define field-cmdline          4)
-  (define field-mods-count       5)
-  (define field-mods-addr        6)
-  (define field-elf-sec-num      7)
-  (define field-elf-sec-size     8)
-  (define field-elf-sec-addr     9)
-  (define field-elf-sec-shndx    10)
-  (define field-mmap-length      11)
-  (define field-mmap-addr        12)
-  (define field-drives-length    13)
-  (define field-drives-addr      14)
-  (define field-config-table     15)
-  (define field-boot-loader-name 16)
-  (define field-apm-table        17)
-  (define mbi-loc ($boot-loader-data))
-  (define (mbi-ref i)
-    (assert (fx<=? i 21))
-    (get-mem-u32 (fx+ (fx* i 4) mbi-loc)))
-  (define flags (mbi-ref field-flags))
-  (define (set? flag) (not (fxzero? (fxand flag flags))))
+  (define flag-framebuffer     #b1000000000000)
+  (define field-flags            (* 4 0))
+  (define field-memory-lower     (* 4 1))
+  (define field-memory-upper     (* 4 2))
+  (define field-boot-device      (* 4 3))
+  (define field-cmdline          (* 4 4))
+  (define field-mods-count       (* 4 5))
+  (define field-mods-addr        (* 4 6))
+  (define field-elf-sec-num      (* 4 7))
+  (define field-elf-sec-size     (* 4 8))
+  (define field-elf-sec-addr     (* 4 9))
+  (define field-elf-sec-shndx    (* 4 10))
+  (define field-mmap-length      (* 4 11))
+  (define field-mmap-addr        (* 4 12))
+  (define field-drives-length    (* 4 13))
+  (define field-drives-addr      (* 4 14))
+  (define field-config-table     (* 4 15))
+  (define field-boot-loader-name (* 4 16))
+  (define field-apm-table        (* 4 17))
+  (define field-framebuffer_addr   88)  ;u64
+  (define field-framebuffer_pitch  96)
+  (define field-framebuffer_width  100)
+  (define field-framebuffer_height 104)
+  (define field-framebuffer_bpp    108) ;u8
+  (define field-framebuffer_type   109) ;u8
+  (define field-framebuffer_red_field_position    110) ;u8
+  (define field-framebuffer_red_mask_size         111) ;u8
+  (define field-framebuffer_green_field_position  112) ;u8
+  (define field-framebuffer_green_mask_size       113) ;u8
+  (define field-framebuffer_blue_field_position   114) ;u8
+  (define field-framebuffer_blue_mask_size        115) ;u8
+
+  (define MULTIBOOT_FRAMEBUFFER_TYPE_INDEXED  0)
+  (define MULTIBOOT_FRAMEBUFFER_TYPE_RGB      1)
+  (define MULTIBOOT_FRAMEBUFFER_TYPE_EGA_TEXT 2)
+
+  (define (mbi-ref-u32 offset)
+    (assert (fx<? offset (fx- 116 3)))
+    (get-mem-u32 (fx+ ($boot-loader-data) offset)))
+  (define (mbi-ref-u8 offset)
+    (assert (fx<? offset 116))
+    (get-mem-u8 (fx+ ($boot-loader-data) offset)))
+  (define (multiboot-flag-set? flag)
+    (not (fxzero? (fxand flag (mbi-ref-u32 field-flags)))))
 
   ;; Physical memory map
   (define *physmap* (make-mmap (- (expt 2 43) 1)))
@@ -1322,9 +1342,9 @@
 ;;; The fun starts here
 
   (init-early-text-mode-driver)
-  (when (set? flag-cmdline)
+  (when (multiboot-flag-set? flag-cmdline)
     (let-values ([(env cmdline) (pc-init-parse-command-line
-                                 (utf8->string (copy-utf8z (mbi-ref field-cmdline))))])
+                                 (utf8->string (copy-utf8z (mbi-ref-u32 field-cmdline))))])
       (init-set! 'environment-variables env)
       (init-set! 'command-line cmdline)))
   (let ((console (get-environment-variable "CONSOLE")))
@@ -1374,18 +1394,18 @@
     (exit 70))
 
   ;; We need a memory map. Can't guess this sort of stuff.
-  (unless (set? flag-mmap)
+  (unless (multiboot-flag-set? flag-mmap)
     (error 'system "The boot-loader did not pass a memory map"))
 
-  (when (set? flag-boot-loader-name)
+  (when (multiboot-flag-set? flag-boot-loader-name)
     (init-set! 'environment-variables
                (cons (cons "BOOT_LOADER_NAME"
-                           (utf8->string (copy-utf8z (mbi-ref field-boot-loader-name))))
+                           (utf8->string (copy-utf8z (mbi-ref-u32 field-boot-loader-name))))
                      (get-environment-variables))))
 
   ;; Parse the memory map.
-  (let* ((len (mbi-ref field-mmap-length))
-         (start (mbi-ref field-mmap-addr))
+  (let* ((len (mbi-ref-u32 field-mmap-length))
+         (start (mbi-ref-u32 field-mmap-addr))
          (end (fx+ start len)))
     (define (size addr) (get-mem-u32 addr))
     (define (base addr)
@@ -1415,15 +1435,50 @@
                            ((4) 'acpi-nvs)
                            (else (cons 'e820 type))))))))
 
+  ;; Parse the framebuffer information
+  (cond
+    ((multiboot-flag-set? flag-framebuffer)
+     (let ((addr (fxior (mbi-ref-u32 field-framebuffer_addr)
+                        (fxarithmetic-shift-left
+                         (mbi-ref-u32 (+ field-framebuffer_addr 4))
+                         32)))
+           (pitch (mbi-ref-u32 field-framebuffer_pitch))
+           (width (mbi-ref-u32 field-framebuffer_width))
+           (height (mbi-ref-u32 field-framebuffer_height))
+           (bpp (mbi-ref-u8 field-framebuffer_bpp))
+           (type (mbi-ref-u8 field-framebuffer_type)))
+       ;; Mark the memory so it will be identity-mapped
+       (mark-reserved addr (fx* height pitch) 'framebuffer)
+       (cond ((eqv? type MULTIBOOT_FRAMEBUFFER_TYPE_RGB)
+              (let ((color-info (list (mbi-ref-u8 field-framebuffer_red_field_position)
+                                      (mbi-ref-u8 field-framebuffer_red_mask_size)
+                                      (mbi-ref-u8 field-framebuffer_green_field_position)
+                                      (mbi-ref-u8 field-framebuffer_green_mask_size)
+                                      (mbi-ref-u8 field-framebuffer_blue_field_position)
+                                      (mbi-ref-u8 field-framebuffer_blue_mask_size))))
+                (log/info "Framebuffer at #x" (number->string addr 16) ", "
+                          width "x" height "x" bpp ", with pitch " pitch)
+                (let ((fb-info
+                       (call-with-string-output-port
+                         (lambda (p)
+                           (write (list addr width height bpp pitch color-info) p)))))
+                  (init-set! 'environment-variables
+                             (cons (cons "BOOT_FRAMEBUFFER" fb-info)
+                                   (get-environment-variables))))))
+             (else
+              (log/warning "Unsupported framebuffer type: " type)))))
+    (else
+     (log/info "No framebuffer information in the Multiboot structure")))
+
   ;; Mark the kernel's own memory
   (let ((load-addr ($linker-address 'image-address-zero))
         (bss-end-addr ($linker-address 'bss-end)))
     (mark-reserved load-addr (fx- bss-end-addr load-addr) 'kernel))
 
   ;; Modules contain Scheme code to run in pid 1.
-  (when (set? flag-mods)
-    (do ((mods (mbi-ref field-mods-count))
-         (addr (mbi-ref field-mods-addr) (fx+ addr 16))
+  (when (multiboot-flag-set? flag-mods)
+    (do ((mods (mbi-ref-u32 field-mods-count))
+         (addr (mbi-ref-u32 field-mods-addr) (fx+ addr 16))
          (i 0 (fx+ i 1)))
         ((fx=? i mods))
       (let ((start (get-mem-u32 addr))
@@ -1445,9 +1500,10 @@
   (print "Physical memory map:")
   (mmap-for-each print-area *physmap*)
 
-  ;; Alright... at this point all reserved memory has been marked as
-  ;; such. The multiboot info will be clobbered and all available
-  ;; RAM will be identity-mapped.
+  ;; At this point all reserved memory has been marked as such. The
+  ;; multiboot info will be clobbered after this and all RAM will be
+  ;; identity-mapped.
+
   ;; Put 1MB last, 1MB-4GB second, 4GB+ first. Only the first 4GB is
   ;; identity mapped when we get here from the boot loader, so that
   ;; memory is needed for page table. And it's better to not waste the

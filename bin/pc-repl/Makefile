@@ -58,7 +58,7 @@ run-efi: loko-hdd-efi.img OVMF_VARS.fd
 	  -drive if=pflash,format=raw,unit=1,file=OVMF_VARS.fd \
 	  -net none \
 	  -hda loko-hdd-efi.img \
-	  -debugcon vc -serial vc -s -m 1024 -boot menu=off
+	  -debugcon vc -serial vc -m 1024 -boot menu=off
 
 bootpart.img: pc-repl syslinux.cfg
 	mkdir -p tmp/boot/syslinux tmp/lib
@@ -86,7 +86,7 @@ loko-hdd.img: bootpart.img
 
 # On Debian you need the grub-efi-amd64-bin package for this
 grubx64.efi:
-	grub-mkimage -O x86_64-efi -p /efi/boot -o $@ all_video boot cat configfile echo efi_gop efi_uga efifwsetup ext2 fat gfxterm gfxterm_background gfxterm_menu loadenv loopback ls lsefi normal part_gpt search search_fs_file search_fs_uuid search_label test multiboot
+	grub-mkimage -O x86_64-efi -p /efi/boot -o $@ all_video videoinfo boot cat configfile echo efi_gop efi_uga efifwsetup ext2 fat gfxterm gfxterm_background gfxterm_menu loadenv loopback ls lsefi normal part_gpt search search_fs_file search_fs_uuid search_label test multiboot net efinet tftp serial
 .INTERMEDIATE: grubx64.efi
 
 OVMF_VARS.fd:
@@ -96,7 +96,7 @@ startup.nsh:
 	echo grubx64.efi > $@
 .INTERMEDIATE: startup.nsh
 
-efipart.img: pc-repl startup.nsh grubx64.efi
+efipart.img: pc-repl startup.nsh grubx64.efi grub.cfg
 	mkdir -p tmp/efi/boot tmp/lib
 	cp pc-repl tmp/efi/boot/loko
 	cp -rL .akku/lib tmp

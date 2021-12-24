@@ -19,12 +19,15 @@
 
 ;;; Loko multiboot image support
 
-;; The plan is: This brings up Loko in long mode on a bare PC. The
-;; image is mapped to address #x200000 just like when running with an
-;; OS. The first 4GB of memory is identity mapped. The code in here
-;; can only fail in two ways: Either the bootloader is not multiboot
-;; compliant, or the CPU does not support long mode. Errors are
-;; reported via the port 80h debug port.
+;; This brings up Loko in long mode on a bare PC. The image is mapped
+;; to address #x200000 just like when running with an OS. The first
+;; 4GB of memory is identity mapped. The code in here can only fail in
+;; two ways: Either the bootloader is not multiboot compliant, or the
+;; CPU does not support long mode. Errors are reported via the port
+;; 80h debug port.
+
+;; https://www.gnu.org/software/grub/manual/multiboot/multiboot.html
+;; https://www.gnu.org/software/grub/manual/multiboot2/multiboot.html
 
 (library (loko arch amd64 pc-start)
   (export
@@ -47,19 +50,21 @@
 
 ;; This header does not need to be at the exact beginning of the file.
 (define (image-header load-addr)
-  (define header-magic #x1BADB002)
+  (define multiboot-magic #x1BADB002)
   (define flags (bitwise-ior (bitwise-arithmetic-shift-left 1 16) ;non-ELF binary
+                             (bitwise-arithmetic-shift-left 1 2) ;graphics
                              (bitwise-arithmetic-shift-left 1 1) ;memory map
                              (bitwise-arithmetic-shift-left 1 0))) ;page-align modules
-  (define checksum (bitwise-and (- (+ header-magic flags)) #xffffffff))
+  (define checksum (bitwise-and (- (+ multiboot-magic flags)) #xffffffff))
   `((%mode 32)
     (jmp multiboot:start)
-    ;; Multiboot version 1 header. It will probably not be difficult
-    ;; to add a Multiboot v2 header as well, for twice the fun.
+    ;; Multiboot version 1 header.
     (%align 4)
     (%label multiboot-header)
-    (%u32 ,header-magic ,flags ,checksum)
-    (%u32 multiboot-header ,load-addr bss bss-end multiboot:start)))
+    (%u32 ,multiboot-magic ,flags ,checksum)
+    (%u32 multiboot-header ,load-addr bss bss-end multiboot:start)
+    (%u32 0 1024 768 32)           ;1024x768 preferred
+    (%mode 64)))
 
 ;; This is at the very start of the binary image. Its job is to make
 ;; a multiboot image, and before entering scheme-start, set up the

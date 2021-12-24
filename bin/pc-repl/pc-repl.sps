@@ -123,16 +123,33 @@
 
 (define w 1024)
 (define h 768)
+(define fb-bpp 32)
+(define fb-pitch (* w (/ fb-bpp 8)))
 
 (define framebuffer
   (cond
-    #;
+
+    ((get-environment-variable "BOOT_FRAMEBUFFER") =>
+     (lambda (fbinfo)
+       (display "Using the framebuffer from the bootloader information...\n")
+       (match (read (open-string-input-port fbinfo))
+         [(addr width height bpp pitch color-info)
+          (set! w width)
+          (set! h height)
+          (set! fb-bpp bpp)
+          (set! fb-pitch pitch)
+          addr])))
+
     ((find probe·pci·bga? devs) =>
      (lambda (dev)
+       (display "Initializing Bochs graphics...\n")
        (let ((bga (make·pci·bga dev)))
-         (bga-set-mode bga w h 32 #t #t)
+         (bga-set-mode bga w h fb-bpp #t #t)
          (bga-framebuffer-address bga))))
 
+    ;; XXX: This needs to be commented out for this to work work with
+    ;; UEFI on QEMU. It triggers some really weird bug when the
+    ;; zabavno libraries are imported for eval.
     ((find probe·pci·vbe? devs) =>
      (lambda (dev)
        (display "Attempting to set a graphics mode with VBE...\n")
@@ -182,21 +199,42 @@
               (display modes)
               (newline)
               #f))))))
+
     (else
-     (display "Could not find Bochs or VBE graphics\n")
-     #f)))
+     (error #f "Could not find a graphical framebuffer"))))
+
+(define fb-size (fxand -4 (fx+ 3 (fx* h fb-pitch))))
 
 (define framebuffer-copy
-  (let ((&buf (dma-allocate (* w h 4) -1)))
+  (let ((&buf (dma-allocate fb-size -16)))
     (do ((i 0 (fx+ i 4)))
-        ((fx=? i (* w h 4)))
+        ((fx>=? i (fx* h fb-pitch)))
       (put-mem-u32 (fx+ &buf i) 0))
     &buf))
 
-(define (set-pixel x y c)
-  (let ((offset (fx* (fx+ x (fx* y w)) 4)))
-    (when (fx<=? 0 offset (fx- (fx* (fx* w h) 4) 4))
-      (put-mem-u32 (fx+ framebuffer-copy offset) c))))
+(define set-pixel
+  (case fb-bpp
+    ((16)
+     (lambda (x y c)
+       (let ((offset (fx+ (fx* fb-pitch y) (fx* x 2))))
+         (when (fx<? 0 offset fb-size)
+           (let ((addr (fx+ framebuffer-copy offset)))
+             (put-mem-u16 addr c))))))
+    ((24)
+     (lambda (x y c)
+       (let ((offset (fx+ (fx* fb-pitch y) (fx* x 3))))
+         (when (fx<? 0 offset fb-size)
+           (let ((addr (fx+ framebuffer-copy offset)))
+             (put-mem-u8 addr (fxbit-field c 0 8))
+             (put-mem-u8 (fx+ addr 1) (fxbit-field c 8 16))
+             (put-mem-u8 (fx+ addr 2) (fxbit-field c 16 24)))))))
+    ((32)
+     (lambda (x y c)
+       (let ((offset (fx+ (fx* fb-pitch y) (fx* x 4))))
+         (when (fx<? 0 offset fb-size)
+           (put-mem-u32 (fx+ framebuffer-copy offset) c)))))
+    (else
+     (error #f "Framebuffer bpp not supported" fb-bpp))))
 
 ;; Mouse pointer by Paer Martinsson
 (include "pointer.scm")
@@ -233,13 +271,15 @@
     (match bounding-box
       [#(x0 y0 x1 y1)
        (when x0
-         (do ((y y0 (fx+ y 1))
-              (fy (fx* y0 (fx* w 4)) (fx+ fy (fx* w 4))))
-             ((fx=? y y1))
-           (do ((x x0 (fx+ x 1))
-                (idx (fx+ fy (fx* x0 4)) (fx+ idx 4)))
-               ((fx=? x x1))
-             (put-mem-u32 (fx+ framebuffer idx) (get-mem-u32 (fx+ framebuffer-copy idx)))))
+         (let ((bytes/pixel (div fb-bpp 8)))
+           (do ((y y0 (fx+ y 1))
+                (fy (fx* y0 fb-pitch) (fx+ fy fb-pitch)))
+               ((fx=? y y1))
+             (do ((idx (fxand -4 (fx+ fy (fx* x0 bytes/pixel)))
+                       (fx+ idx 4))
+                  (end (fxand -4 (fx+ 3 (fx+ fy (fx* x1 bytes/pixel))))))
+                 ((fx>=? idx end))
+               (put-mem-u32 (fx+ framebuffer idx) (get-mem-u32 (fx+ framebuffer-copy idx))))))
          (vector-set! bounding-box 0 #f))])
     ;; Draw the mouse pointer. Proper graphics hardware usually has some
     ;; special way to do this.
@@ -251,8 +291,15 @@
               (c (bytevector-u32-ref pointer (fx* 4 (fx+ x (fx* y mouse-w))) (endianness little))))
           (unless (eqv? 0 (fxarithmetic-shift-right c 24)) ;alpha
             (when (and (fx<? -1 x w) (fx<? -1 y h))
-              (let ((offset (fx* (fx+ x (fx* y w)) 4)))
-                (put-mem-u32 (fx+ framebuffer offset) c)))))))))
+              (case fb-bpp
+                ((24)
+                 (let ((offset (fx+ (fx* fb-pitch y) (fx* x 3))))
+                   (put-mem-u8 (fx+ framebuffer offset) (fxbit-field c 0 8))
+                   (put-mem-u8 (fx+ framebuffer (fx+ offset 1)) (fxbit-field c 8 16))
+                   (put-mem-u8 (fx+ framebuffer (fx+ offset 2)) (fxbit-field c 16 24))))
+                ((32)
+                 (let ((offset (fx+ (fx* fb-pitch y) (fx* x 4))))
+                   (put-mem-u32 (fx+ framebuffer offset) c)))))))))))
 
 (define (move-mouse-cursor x y)
   (extend-bounding-box! mouse-x mouse-y)
