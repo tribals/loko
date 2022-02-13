@@ -1,6 +1,6 @@
 @c -*-texinfo-*-
 @c Loko Scheme Developer's Manual.
-@c Copyright © 2019, 2020, 2021 Göran Weinholt
+@c Copyright © 2019, 2020, 2021, 2022 Göran Weinholt
 @c See loko.texi for the license.
 
 @node Preface
@@ -142,9 +142,8 @@ Public License version 3 or later (AGPL-3.0-or-later). See the file
 Any binaries produced by the compiler are also under this license.
 This means that all binaries created by the Loko Scheme compiler must
 use a compatible license due to the restrictions in AGPL-3.0-or-later.
-
-If this is a problem for your use of Loko Scheme, then please see
-issue #2 in the bug tracker.
+This is because the Loko Scheme runtime is integrated in the
+compiler's output.
 
 @item
 This manual is published under the GNU Free Documentation License

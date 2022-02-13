@@ -1,6 +1,6 @@
 @c -*-texinfo-*-
 @c Loko Scheme Developer's Manual.
-@c Copyright © 2019, 2020, 2021 Göran Weinholt
+@c Copyright © 2019, 2020, 2021, 2022 Göran Weinholt
 @c See loko.texi for the license.
 
 @section Loko Scheme website
@@ -27,16 +27,13 @@ accessible via one of the big search engine companies.
 There is also a community-wide Scheme Wiki at
 @url{http://community.schemewiki.org}.
 
-In my opinion it would be better for the Scheme community if it was
-not as fragmented as it is. For that reason there will not be any
-Loko-specific mailing lists (until there are).
+Another resource that has popped up recently is Discord. There is a
+@url{https://discord.gg/ZcTYrdx, Scheme Discord}.
 
 @section Issue tracker
 
-There is an issue tracker for Loko Scheme at gitlab.com. The URL is
-@url{https://gitlab.com/weinholt/loko/issues}. You can submit issues
-via email by sending them to the @samp{bugs} alias at the Loko Scheme
-website's domain.
+There is no public issue tracker. You can submit issues via email by
+sending them to @email{goran@@weinholt.se}.
 
 @section Package repositories
 

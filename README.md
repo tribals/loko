@@ -60,23 +60,21 @@ See the section
 [Building Loko](https://scheme.fail/manual/loko.html#Building) in
 the manual.
 
-## Contact
+## Resources
 
-* [Loko Scheme on GitLab issues](https://gitlab.com/weinholt/loko/issues)
+* The [Loko Scheme](https://scheme.fail/) website.
 * The IRC channel `#loko` on [Libera.Chat](https://libera.chat/), but
   `#scheme` also works if the subject is about Scheme in general.
 * The Usenet group comp.lang.scheme, available through any Usenet
   provider,
-  e.g. [Eternal September](https://www.eternal-september.org/). I would
-  like for Scheme communities to be less fragmented, so I will wait
-  with setting up a separate mailing list.
-* The [Loko Scheme](https://scheme.fail/) website.
+  e.g. [Eternal September](https://www.eternal-september.org/).
+* [Loko Scheme on GitLab](https://gitlab.com/weinholt/loko).
 
 ## License
 
-**The samples/ and srfi/ directories are covered by a different license.**
+**The samples/ and srfi/ directories are under the MIT license.**
 
-Copyright © 2019-2021 Göran Weinholt
+Copyright © 2019-2022 Göran Weinholt
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU Affero General Public License as published by
