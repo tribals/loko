@@ -1,9 +1,8 @@
 #!/usr/bin/env scheme-script
-;; Loko Scheme sample
+;; SPDX-License-Identifier: EUPL-1.2+
 ;; Copyright © 2019 Göran Weinholt
-;; SPDX-License-Identifier: MIT
 
-;; Free-standing "Hello world" program
+;;; Free-standing "Hello world" program
 
 (import
   (except (rnrs base) list cons)

@@ -1,4 +1,7 @@
 ;; -*- scheme -*-
+;; SPDX-FileCopyrightText: 2022 Göran Weinholt <goran@weinholt.se>
+;;
+;; SPDX-License-Identifier: EUPL-1.2+
 
 ;; There's actually little reason to get these constants from netinet
 ;; headers because they never change between systems, but it is nice

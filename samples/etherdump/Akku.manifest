@@ -4,6 +4,6 @@
 (akku-package ("loko-etherdump" "0.0.0-alpha.0")
   (synopsis "Sample for Loko: Ethernet packet dumper")
   (authors "Göran Weinholt")
-  (license "MIT")
+  (license "EUPL-1.2+")
   (depends ("text-mode" "^1.0.0"))
 )

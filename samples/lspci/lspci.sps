@@ -1,6 +1,6 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
+;; SPDX-License-Identifier: EUPL-1.2+
 ;; Copyright © 2019 Göran Weinholt <goran@weinholt.se>
-;; SPDX-License-Identifier: MIT
 #!r6rs
 
 ;;; PCI bus enumeration

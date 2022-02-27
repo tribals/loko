@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2022 Göran Weinholt <goran@weinholt.se>
+#
+# SPDX-License-Identifier: EUPL-1.2+
+
 /loko
 /loko.old
 /loko.out
@@ -11,3 +15,8 @@
 .akku
 .gdb_history
 /config.sls
+/tests/test-unicode
+/tests/gc/test-gc-stable
+/tests/gc/test-oom-fatal
+/tests/gc/test-oom-recover
+/tests/r7rs/r7rs-tests

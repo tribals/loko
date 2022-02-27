@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2022 Göran Weinholt <goran@weinholt.se>
+
+SPDX-License-Identifier: EUPL-1.2+
+-->
+
 # IRC server sample for Loko Scheme
 
 This sample for Loko Scheme is an IRC server that runs on Linux. Only

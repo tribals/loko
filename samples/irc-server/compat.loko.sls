@@ -2,6 +2,7 @@
 ;;; compat.loko.sls --- include compatibility for Loko Scheme
 
 ;; Copyright (C) 2009, 2010, 2011 Andreas Rottmann <a.rottmann@gmx.at>
+;; SPDX-License-Identifier: MIT
 
 ;; This program is free software, you can redistribute it and/or
 ;; modify it under the terms of the MIT/X11 license.

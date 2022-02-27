@@ -1,5 +1,6 @@
-# Copyright © 2021 Göran Weinholt
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2022 Göran Weinholt <goran@weinholt.se>
+#
+# SPDX-License-Identifier: EUPL-1.2+
 
 LOKO := ../../loko
 LOKO_SOURCE := ../../.akku/lib

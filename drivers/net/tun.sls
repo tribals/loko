@@ -1,6 +1,6 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
+;; SPDX-License-Identifier: EUPL-1.2+
 ;; Copyright © 2020 Göran Weinholt
-;; SPDX-License-Identifier: AGPL-3.0-or-later
 #!r6rs
 
 ;;; Linux user space tun interface driver

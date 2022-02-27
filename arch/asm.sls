@@ -1,20 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; SPDX-License-Identifier: AGPL-3.0-or-later
+;; SPDX-License-Identifier: EUPL-1.2+
 ;; This file is a part of Loko Scheme, an R6RS Scheme system
 ;; Copyright © 2019 Göran Weinholt
-
-;; This program is free software: you can redistribute it and/or modify
-;; it under the terms of the GNU Affero General Public License as published by
-;; the Free Software Foundation, either version 3 of the License, or
-;; (at your option) any later version.
-
-;; This program is distributed in the hope that it will be useful,
-;; but WITHOUT ANY WARRANTY; without even the implied warranty of
-;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-;; GNU Affero General Public License for more details.
-
-;; You should have received a copy of the GNU Affero General Public License
-;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #!r6rs
 
 ;;; Wrapper around the pluggable architecture-dependent assembler libraries
@@ -32,7 +19,13 @@
     (rnrs (6)))
 
 (define (notice)
-  '((%utf8z "Built with Loko Scheme <https://scheme.fail/>")))
+  ;; These attributions shall be kept intact. See the license.
+  '((%utf8z "Built with Loko Scheme <https://scheme.fail/>")
+    (%utf8z "The Loko Scheme runtime is © Göran Weinholt")
+    (%utf8z "The Loko Scheme runtime is licensed under the EUPL-1.2-or-later.")
+    #;
+    (%utf8z "Modifications made by N.N. on the date YYYY-MM-DD are available from https://example.com")
+    ))
 
 (define-record-type target
   (sealed #t)

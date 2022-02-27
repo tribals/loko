@@ -1,7 +1,7 @@
 #!/usr/bin/env scheme-script
 ;; -*- coding: utf-8; mode: scheme -*-
+;; SPDX-License-Identifier: EUPL-1.2+
 ;; Copyright © 2019, 2020 Göran Weinholt
-;; SPDX-License-Identifier: MIT
 
 (import
   (rnrs (6))

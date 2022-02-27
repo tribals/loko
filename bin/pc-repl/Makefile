@@ -1,5 +1,5 @@
 # Copyright © 2019, 2020, 2021 Göran Weinholt
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: EUPL-1.2+
 
 ROOT = ../..
 export LOKO_SOURCE=$(ROOT)/.akku/lib

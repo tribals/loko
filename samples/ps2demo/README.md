@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2022 Göran Weinholt <goran@weinholt.se>
+
+SPDX-License-Identifier: EUPL-1.2+
+-->
+
 # PS/2 keyboard and mouse demo for Loko on bare metal
 
 This sample starts the i8042 driver and hooks it up to PS/2 keyboard

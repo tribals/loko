@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2022 Göran Weinholt <goran@weinholt.se>
+#
+# SPDX-License-Identifier: EUPL-1.2+
+
 kvm-virt
 seabios-*
 bios.bin
@@ -8,3 +12,5 @@ bootpart.img
 hdd.img
 FD12FLOPPY.zip
 FLOPPY.img
+debug.txt
+log.txt

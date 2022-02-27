@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2022 Göran Weinholt <goran@weinholt.se>
+
+SPDX-License-Identifier: EUPL-1.2+
+-->
+
 # Video mode demo for Loko
 
 There are two samples here. The first one uses the Bochs Graphics
@@ -11,6 +17,7 @@ possible to extract the Video BIOS.
 
 The confirmed working Video BIOS was this one:
 
+```
 #[supervga-info
     VbeVersionMajor: 3
     VbeVersionMinor: 0
@@ -26,5 +33,6 @@ The confirmed working Video BIOS was this one:
     OemVendorName: "(C) 1988-2005, ATI Technologies Inc. "
     OemProductName: "RV710"
     OemProductRev: "01.00"]
+```
 
 It also works with SeaVGABIOS.

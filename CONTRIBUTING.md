@@ -1,28 +1,13 @@
-## Issues
+<!--
+SPDX-FileCopyrightText: 2022 Göran Weinholt <goran@weinholt.se>
 
-There is no public issue tracker. If you want to contribute changes
-then that is fine. There are also ephemeral channels for discussion,
-see [README.md](README.md).
+SPDX-License-Identifier: EUPL-1.2+
+-->
 
-## Submitting code
+# Submitting code
 
-If you want to share something smallish that doesn't really belong
-anywhere then you can add it to the `contrib/` directory.
-
-Before working on something large that you hope to get merged, please
-reach out and discuss it first.
-
-You retain ownership of the code you contribute. The code you
-contribute is assumed to be contributed under the same license as the
-project is already using, as is customary for open source and free
-software projects. Other AGPLv3+-compatible licenses are also okay.
-
-Use `git commit -s` to add a `Signed-off-by:` line. This has the same
-meaning as in the Linux project, and refers to
-the
-[Developer Certificate of Origin](https://developercertificate.org/).
-
-## Where to contribute code
+Contributions are accepted under the terms of the EUPL, the main
+license of the project.
 
 Use one of these options:
 
@@ -30,11 +15,19 @@ Use one of these options:
 
 2. Push your code to any public git repository and
    email [goran@weinholt.se](mailto:goran@weinholt.se) asking for a
-   branch be merged; or
+   branch to be merged; or
 
 3. Use `git format-patch` and email it
    to [goran@weinholt.se](mailto:goran@weinholt.se).
 
-For new files, please write a copyright line and an
-`SPDX-License-Identifier` at the top. You can check existing files to
-see how it is done.
+This project follows
+the [REUSE specification](https://reuse.software/). Please run `reuse
+lint` on your work with a recent (>2022-02) copy of the reuse tool.
+
+If you want to share something smallish that doesn't really belong
+anywhere then you can add it to the `contrib/` directory.
+
+# Issues
+
+There is no public issue tracker. There are ephemeral channels for
+discussion, see [README.md](README.md).

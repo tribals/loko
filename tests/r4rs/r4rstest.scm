@@ -1,5 +1,6 @@
 ;;;;"r4rstest.scm":  Test R4RS correctness of scheme implementations.
 ;; Copyright (C) 1991, 1992, 1993, 1994, 1995, 2000, 2003, 2004, 2006, 2007 Free Software Foundation, Inc.
+;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU General Public License as

@@ -1,9 +1,10 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Loko Scheme
+;; SPDX-License-Identifier: EUPL-1.2+
+;; This file is a part of Loko Scheme, an R6RS Scheme system
 ;; Copyright © 2019, 2020, 2021 Göran Weinholt <goran@weinholt.se>
 #!r6rs
 
-;; Multiple values handling
+;;; Multiple values handling
 
 (library (loko compiler values)
   (export

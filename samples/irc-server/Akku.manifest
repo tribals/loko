@@ -4,7 +4,7 @@
 (akku-package ("loko-irc-server" "0.0.0-alpha.0")
   (synopsis "IRC server sample for Loko Scheme")
   (authors "Göran Weinholt")
-  (license "MIT")
+  (license "EUPL-1.2+")
   (depends ("industria" "^2.1.0")
            ((chibi match) "^0.7.3")
            ("irc-protocol" "^1.0.0")

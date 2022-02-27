@@ -1,20 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; SPDX-License-Identifier: AGPL-3.0-or-later
+;; SPDX-License-Identifier: EUPL-1.2+
 ;; This file is a part of Loko Scheme, an R6RS Scheme system
 ;; Copyright © 2019, 2020, 2021 Göran Weinholt
-
-;; This program is free software: you can redistribute it and/or modify
-;; it under the terms of the GNU Affero General Public License as published by
-;; the Free Software Foundation, either version 3 of the License, or
-;; (at your option) any later version.
-
-;; This program is distributed in the hope that it will be useful,
-;; but WITHOUT ANY WARRANTY; without even the implied warranty of
-;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-;; GNU Affero General Public License for more details.
-
-;; You should have received a copy of the GNU Affero General Public License
-;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #!r6rs
 
 ;;; Multiprocessing based on channels
@@ -60,48 +47,11 @@
     (rnrs mutable-pairs (6))
     (pfds heaps)
     (loko match)
+    (loko queues)
     (loko system logging)
     (only (loko runtime control) print-condition)
     (only (loko runtime time) current-ticks)
     (only (loko runtime init) open-i/o-poller))
-
-;; Public domain queue code based on SLIB, by Andrew Wilcox.
-(define (make-queue)
-  (cons '() '()))
-
-(define (queue-push! q datum)
-  (let* ((old-first-pair (car q))
-         (new-first-pair (cons datum old-first-pair)))
-    (set-car! q new-first-pair)
-    (when (null? old-first-pair)
-      (set-cdr! q new-first-pair))))
-
-(define (enqueue! q datum)
-  (let ((new-pair (cons datum '())))
-    (if (null? (car q))
-        (set-car! q new-pair)
-        (set-cdr! (cdr q) new-pair))
-    (set-cdr! q new-pair)))
-
-(define (dequeue! q)
-  (let ((first-pair (car q)))
-    (if (null? first-pair)
-        (error 'dequeue! "attempt to dequeue an empty queue"))
-    (let ((first-cdr (cdr first-pair)))
-      (set-car! q first-cdr)
-      (when (null? first-cdr)
-        (set-cdr! q '()))
-      (car first-pair))))
-
-(define (queue-empty? q)
-  (null? (car q)))
-
-(define (queue-front q)
-  (let ((first-pair (car q)))
-    (if (null? first-pair)
-        (error 'queue-front "queue is empty" q)
-        (car first-pair))))
-;;-
 
 ;; A single global scheduler per Loko process
 (define *scheduler-k* 'sched-uninit)

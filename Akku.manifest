@@ -4,6 +4,6 @@
 (akku-package ("loko-scheme" "0.10.1-beta.0")
   (synopsis "Scheme compiler for Linux, NetBSD/amd64 and PCs")
   (authors "Göran Weinholt")
-  (license "AGPL-3.0-or-later")
+  (license "EUPL-1.2+")
   (depends ("laesare" "^1.0.0") ("pfds" "^0.3.0") ("machine-code" "^2.2.0"))
 )

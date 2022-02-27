@@ -4,6 +4,6 @@
 (akku-package ("loko-diskinfo" "0.0.0-alpha.0")
   (synopsis "Loko sample that lists drive information")
   (authors "Göran Weinholt")
-  (license "MIT")
+  (license "EUPL-1.2+")
   (depends ("fs-partitions" "^1.0.0-beta.0") ("fs-fatfs" "^0.0.0-alpha.0"))
 )

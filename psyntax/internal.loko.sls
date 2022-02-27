@@ -1,6 +1,6 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Loko Scheme
 ;; Copyright © 2019 Göran Weinholt
+;; SPDX-License-Identifier: MIT
 #!r6rs
 
 (library (psyntax internal)

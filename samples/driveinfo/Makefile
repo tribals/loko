@@ -1,6 +1,6 @@
-# Loko Scheme sample
-# Copyright © 2019, 2020 Göran Weinholt
-# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2019-2022 Göran Weinholt <goran@weinholt.se>
+#
+# SPDX-License-Identifier: EUPL-1.2+
 
 LOKO := ../../loko
 LOKO_SOURCE := ../../.akku/lib
@@ -33,6 +33,7 @@ testpart.img: README.md
 	dd if=/dev/zero of=$@ bs=512 count=2880
 	mformat -f 1440 -i $@
 	mcopy -i $@ $^ "::"
+.INTERMEDIATE: testpart.img
 
 testdisk.img: testpart.img
 	dd if=testpart.img of=testdisk.img bs=512 seek=1

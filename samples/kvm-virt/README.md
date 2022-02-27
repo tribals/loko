@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2022 Göran Weinholt <goran@weinholt.se>
+
+SPDX-License-Identifier: EUPL-1.2+
+-->
+
 # Virtual machine using KVM
 
 This is a (very) hacked together PC emulator based on Linux KVM. It

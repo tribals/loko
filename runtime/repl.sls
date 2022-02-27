@@ -1,20 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; SPDX-License-Identifier: AGPL-3.0-or-later
+;; SPDX-License-Identifier: EUPL-1.2+
 ;; This file is a part of Loko Scheme, an R6RS Scheme system
 ;; Copyright © 2019-2021 Göran Weinholt
-
-;; This program is free software: you can redistribute it and/or modify
-;; it under the terms of the GNU Affero General Public License as published by
-;; the Free Software Foundation, either version 3 of the License, or
-;; (at your option) any later version.
-
-;; This program is distributed in the hope that it will be useful,
-;; but WITHOUT ANY WARRANTY; without even the implied warranty of
-;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-;; GNU Affero General Public License for more details.
-
-;; You should have received a copy of the GNU Affero General Public License
-;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #!r6rs
 
 ;;; REPL and related stuff.
@@ -38,14 +25,10 @@
 (define (banner p)
   (display "Loko Scheme " p)
   (display (loko-version) p)
+  (display " <https://scheme.fail/>" p)
   (display "
-Copyright © 2021 Göran Weinholt
-See <https://scheme.fail/> for source code and new releases.
-License AGPLv3+: GNU Affero GPL version 3 or later
-  <https://www.gnu.org/licenses/agpl.html>
-There is NO WARRANTY, to the extent permitted by law. This is
-free software: you are free to change and redistribute it under
-certain conditions.\n\n" p))
+Copyright © 2022 Göran Weinholt
+Licensed under the EUPL-1.2-or-later.\n\n" p))
 
 (define env (make-parameter #f))
 

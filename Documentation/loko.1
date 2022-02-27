@@ -1,3 +1,5 @@
+.\" SPDX-FileCopyrightText: 2022 Göran Weinholt <goran@weinholt.se>
+.\" SPDX-License-Identifier: EUPL-1.2+
 .TH LOKO "1" "February 2022" "Loko Scheme" "Scheme"
 .SH "NAME"
 loko \- Scheme compiler
@@ -105,6 +107,10 @@ can be mixed freely. Note that programs that work in this mode
 may fail to compile, because the compiler only handles top-level
 programs.
 .SH BUGS
+The compiler does not insert runtime checks for references to
+uninitialized bindings in letrec expressions.
+.
+.PP
 Send bug reports to
 .MT goran@weinholt.se
 .ME .
@@ -127,12 +133,11 @@ Written by G\[:o]ran Weinholt.
 .
 .SH COPYRIGHT
 Copyright \(co 2019\(en2022 G\[:o]ran Weinholt.
-License AGPLv3+: GNU Affero GPL version 3 or later
-.UR https://\:gnu.org/\:licenses/\:agpl.html
-.UE
 .br
-This is free software: you are free to change and redistribute it.
-There is NO WARRANTY, to the extent permitted by law.
+Licensed under the EUPL v. 1.2 or later.
+.br
+.UR https://\:joinup.ec.europa.eu/\:collection/eupl
+.UE
 .
 .
 .SH "SEE ALSO"

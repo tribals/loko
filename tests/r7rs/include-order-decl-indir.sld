@@ -1,6 +1,6 @@
 ;; -*-scheme-*-
 ;; Copyright © 2020 Göran Weinholt
-;; SPDX-License-Identifier: AGPL-3.0-or-later
+;; SPDX-License-Identifier: EUPL-1.2+
 (define-library (include-order-decl-indir)
   (export foo-a foo-b FOO-A FOO-B)
 

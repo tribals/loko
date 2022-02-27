@@ -1,6 +1,6 @@
-# Loko Scheme sample
-# Copyright © 2019, 2020 Göran Weinholt
-# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2019-2022 Göran Weinholt <goran@weinholt.se>
+#
+# SPDX-License-Identifier: EUPL-1.2+
 
 LOKO := ../../loko
 LOKO_SOURCE := ../../.akku/lib

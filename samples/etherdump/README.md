@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2022 Göran Weinholt <goran@weinholt.se>
+
+SPDX-License-Identifier: EUPL-1.2+
+-->
+
 # Ethernet frame dumper demo
 
 This demonstrates several aspects of Loko in a program that reads

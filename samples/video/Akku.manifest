@@ -4,6 +4,6 @@
 (akku-package ("loko-bga-graphics" "0.0.0-alpha.0")
   (synopsis "Sample bga-graphics for Loko")
   (authors "Göran Weinholt")
-  (license "MIT")
+  (license "EUPL-1.2+")
   (depends ("zabavno" "^0.2.0"))
 )

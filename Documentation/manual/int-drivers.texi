@@ -1,7 +1,7 @@
 @c -*-texinfo-*-
 @c Loko Scheme Developer's Manual.
 @c Copyright © 2019 Göran Weinholt
-@c See loko.texi for the license.
+@c SPDX-License-Identifier: EUPL-1.2+
 
 @node Drivers
 @section Drivers

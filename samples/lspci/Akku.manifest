@@ -4,6 +4,6 @@
 (akku-package ("loko-lspci" "0.0.0-alpha.0")
   (synopsis "Sample lspci for Loko")
   (authors "Göran Weinholt")
-  (license "MIT")
+  (license "EUPL-1.2+")
   (depends)
 )

@@ -1,7 +1,6 @@
 #!/usr/bin/env -S loko --program
-;; Loko Scheme sample
+;; SPDX-License-Identifier: EUPL-1.2+
 ;; Copyright © 2020 Göran Weinholt
-;; SPDX-License-Identifier: MIT
 
 (import
   (rnrs)

@@ -1,3 +1,7 @@
+@c Loko Scheme Developer's Manual.
+@c Copyright © 2022 Göran Weinholt
+@c SPDX-License-Identifier: EUPL-1.2+
+
 @node Using Loko
 @chapter Using Loko
 
