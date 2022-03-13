@@ -15,10 +15,21 @@ cache:
     - .cache/akku
 
 stages:
+  - licence
   - build
   - build_image
   - build_netbsd
   - test
+
+reuse:
+  stage: licence
+  image:
+    name: registry.gitlab.com/weinholt/loko:reuse
+    # TODO: Use this image instead when reuse is released with the fix for + in licences
+    #name: fsfe/reuse:latest
+    entrypoint: [""]
+  script:
+    - reuse lint
 
 # Bootstrap from Chez Scheme
 dist:
