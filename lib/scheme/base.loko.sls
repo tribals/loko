@@ -441,9 +441,8 @@
 
 (define peek-u8
   (case-lambda
-    (() (peek-u8 (current-input-port)))
-    ((port)
-     (lookahead-u8 port))))
+    (() (lookahead-u8 (current-input-port)))
+    ((port) (lookahead-u8 port))))
 
 (define read-bytevector
   (case-lambda
@@ -464,7 +463,7 @@
     ((bv port start)
      (read-bytevector! bv port start (bytevector-length bv)))
     ((bv port start end)
-     (get-bytevector-n! port bv start (- end start)))))
+     (get-bytevector-n! port bv start (fx- end start)))))
 
 (define read-line
   (case-lambda
@@ -478,24 +477,22 @@
 
 (define read-u8
   (case-lambda
-    (() (read-u8 (current-input-port)))
+    (() (get-u8 (current-input-port)))
     ((port) (get-u8 port))))
 
 (define write-bytevector
   (case-lambda
-    ((bv) (write-bytevector bv (current-output-port)))
+    ((bv) (put-bytevector (current-output-port) bv))
     ((bv port) (put-bytevector port bv))
-    ((bv port start) (write-bytevector (%subbytevector1 bv start) port))
-    ((bv port start end)
-     (write-bytevector (%subbytevector bv start end) port))))
+    ((bv port start) (put-bytevector port bv start))
+    ((bv port start end) (put-bytevector port bv start (fx- end start)))))
 
 (define write-string
   (case-lambda
-    ((str) (write-string str (current-output-port)))
+    ((str) (put-string (current-output-port) str))
     ((str port) (put-string port str))
-    ((str port start) (write-string str port start (string-length str)))
-    ((str port start end)
-     (write-string (substring str start end) port))))
+    ((str port start) (put-string port str start))
+    ((str port start end) (put-string port str (fx- end start)))))
 
 (define-optional (flush-output-port [(port (current-output-port))])
   (r6:flush-output-port port))
@@ -509,21 +506,17 @@
 ;;; List additions
 
 (define (list-set! l k obj)
-  (define (itr cur count)
-    (if (= count k)
-      (set-car! cur obj)
-      (itr (cdr cur) (+ count 1))))
-  (itr l 0))
+  (let lp ((l l) (k k))
+    (if (eqv? k 0)
+        (set-car! l obj)
+        (lp (cdr l) (fx- k 1)))))
 
-(define make-list
-  (case-lambda
-    ((k)
-     (make-list k #f))
-    ((k fill)
-     (do ((i 0 (fx+ i 1))
-          (ret '() (cons fill ret)))
-         ((fx=? i k)
-          ret)))))
+(define-optional (make-list k [(fill #f)])
+  (assert (fx>=? k 0))
+  (do ((k k (fx- k 1))
+       (ret '() (cons fill ret)))
+      ((eqv? k 0)
+       ret)))
 
 (define (list-copy obj)
   (if (pair? obj)
@@ -583,13 +576,25 @@
 (define (bytevector . lis)
   (u8-list->bytevector lis))
 
-(define (bytevector-append . bvs)
-  (call-with-bytevector-output-port
-    (lambda (p)
-      (for-each (lambda (bv) (put-bytevector p bv)) bvs))))
+(define (bytevector-append . bv*)
+  (let ((len (do ((bv* bv* (cdr bv*))
+                  (len 0 (fx+ len (bytevector-length (car bv*)))))
+                 ((null? bv*) len))))
+    (do ((ret (make-bytevector len))
+         (bv* bv* (cdr bv*))
+         (n 0 (fx+ n (bytevector-length (car bv*)))))
+        ((null? bv*) ret)
+      (bytevector-copy! ret n (car bv*) 0 (bytevector-length (car bv*))))))
 
-(define (vector-append . lis)
-  (list->vector (apply append (map r6:vector->list lis))))
+(define (vector-append . vec*)
+  (let ((len (do ((vec* vec* (cdr vec*))
+                  (len 0 (fx+ len (vector-length (car vec*)))))
+                 ((null? vec*) len))))
+    (do ((ret (make-vector len))
+         (vec* vec* (cdr vec*))
+         (n 0 (fx+ n (vector-length (car vec*)))))
+        ((null? vec*) ret)
+      (vector-copy! ret n (car vec*) 0 (vector-length (car vec*))))))
 
 ;;; Substring functionalities added
 
