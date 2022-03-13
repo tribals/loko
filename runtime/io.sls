@@ -685,30 +685,24 @@
                     (bytevector-u8-ref b 0)
                     (string-ref b 0)))))))))
 
-(define get-u8
-  (case-lambda
-    ((p)
-     (unless (binary-input-port? p)
-       (assertion-violation 'get-u8 "Expected an open input port" p))
-     (let ((r ($port-buffer-rpos p)))
-       (cond ((eq? r ($port-buffer-rend p))
-              (port-fill-buffer p 'get-u8 #t))
-             (else
-              ($port-buffer-rpos-set! p (fx+ r 1))
-              (bytevector-u8-ref ($port-buffer p) r)))))
-    (() (sys:get-u8 (current-input-port*)))))
+(define (get-u8 p)
+  (unless (binary-input-port? p)
+    (assertion-violation 'get-u8 "Expected an open input port" p))
+  (let ((r ($port-buffer-rpos p)))
+    (cond ((eq? r ($port-buffer-rend p))
+           (port-fill-buffer p 'get-u8 #t))
+          (else
+           ($port-buffer-rpos-set! p (fx+ r 1))
+           (bytevector-u8-ref ($port-buffer p) r)))))
 
-(define lookahead-u8
-  (case-lambda
-    ((p)
-     (unless (binary-input-port? p)
-       (assertion-violation 'lookahead-u8 "Expected an open input port" p))
-     (let ((r ($port-buffer-rpos p)))
-       (cond ((eq? r ($port-buffer-rend p))
-              (port-fill-buffer p 'lookahead-u8 #f))
-             (else
-              (bytevector-u8-ref ($port-buffer p) r)))))
-    (() (sys:lookahead-u8 (current-input-port*)))))
+(define (lookahead-u8 p)
+  (unless (binary-input-port? p)
+    (assertion-violation 'lookahead-u8 "Expected an open input port" p))
+  (let ((r ($port-buffer-rpos p)))
+    (cond ((eq? r ($port-buffer-rend p))
+           (port-fill-buffer p 'lookahead-u8 #f))
+          (else
+           (bytevector-u8-ref ($port-buffer p) r)))))
 
 (define ($input-port-ready? p)
   (let ((r ($port-buffer-rpos p)))
@@ -865,30 +859,24 @@
 
 ;;; Textual input
 
-(define get-char
-  (case-lambda
-    ((p)
-     (unless (textual-input-port? p)
-       (assertion-violation 'get-char "Expected a textual input port" p))
-     (let ((rpos ($port-buffer-rpos p)))
-       (cond ((fx=? rpos ($port-buffer-rend p))
-              (port-fill-buffer p 'get-char #f))
-             (else
-              ($port-buffer-rpos-set! p (fx+ rpos 1))
-              (string-ref ($port-buffer p) rpos)))))
-    (() (sys:get-char (current-input-port*)))))
+(define (get-char p)
+  (unless (textual-input-port? p)
+    (assertion-violation 'get-char "Expected a textual input port" p))
+  (let ((rpos ($port-buffer-rpos p)))
+    (cond ((fx=? rpos ($port-buffer-rend p))
+           (port-fill-buffer p 'get-char #f))
+          (else
+           ($port-buffer-rpos-set! p (fx+ rpos 1))
+           (string-ref ($port-buffer p) rpos)))))
 
-(define lookahead-char
-  (case-lambda
-    ((p)
-     (unless (textual-input-port? p)
-       (assertion-violation 'lookahead-char "Expected a textual input port" p))
-     (let ((rpos ($port-buffer-rpos p)))
-       (cond ((fx=? rpos ($port-buffer-rend p))
-              (port-fill-buffer p 'lookahead-char #f))
-             (else
-              (string-ref ($port-buffer p) rpos)))))
-    (() (sys:lookahead-char (current-input-port*)))))
+(define (lookahead-char p)
+  (unless (textual-input-port? p)
+    (assertion-violation 'lookahead-char "Expected a textual input port" p))
+  (let ((rpos ($port-buffer-rpos p)))
+    (cond ((fx=? rpos ($port-buffer-rend p))
+           (port-fill-buffer p 'lookahead-char #f))
+          (else
+           (string-ref ($port-buffer p) rpos)))))
 
 (define char-ready?
   (case-lambda
