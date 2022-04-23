@@ -22,6 +22,7 @@
           define define-syntax syntax-rules _ ... and or let let* let-values
           assert if cond else quote
           assertion-violation car cdr null? not eqv? values
+          vector-ref
           ;; TODO: These should not be needed
           div0-and-mod0 div0 mod0 expt + - *)
     (rnrs conditions (6))
@@ -236,14 +237,32 @@
          (fxand (fxnot a) c)))
 
 (define (fxbit-count v)
-  ;; http://graphics.stanford.edu/~seander/bithacks.html#CountBitsSetKernighan
+  ;; https://graphics.stanford.edu/~seander/bithacks.html#CountBitsSetParallel
   ;; TODO: use POPCNT
   (if (fxnegative? v)
       (fxnot (sys:fxbit-count (sys:fxnot v)))
-      (let lp ((c 0) (v v))
-        (if (eqv? v 0)
-            c
-            (lp (fx+ c 1) (fxand v (fx- v 1)))))))
+      (cond
+        ((eqv? (fixnum-width) 61)
+         (let ((S '#(1 2 4 8 16 32 60))
+               (B '#(#b010101010101010101010101010101010101010101010101010101010101
+                     #b001100110011001100110011001100110011001100110011001100110011
+                     #b111100001111000011110000111100001111000011110000111100001111
+                     #b000011111111000000001111111100000000111111110000000011111111
+                     #b000000000000111111111111111100000000000000001111111111111111
+                     #b000000000000000000000000000011111111111111111111111111111111)))
+           (let* ((c v)
+                  (c (sys:fx+ (sys:fxand (sys:fxarithmetic-shift-right c (vector-ref S 0)) (vector-ref B 0)) (sys:fxand c (vector-ref B 0))))
+                  (c (sys:fx+ (sys:fxand (sys:fxarithmetic-shift-right c (vector-ref S 1)) (vector-ref B 1)) (sys:fxand c (vector-ref B 1))))
+                  (c (sys:fx+ (sys:fxand (sys:fxarithmetic-shift-right c (vector-ref S 2)) (vector-ref B 2)) (sys:fxand c (vector-ref B 2))))
+                  (c (sys:fx+ (sys:fxand (sys:fxarithmetic-shift-right c (vector-ref S 3)) (vector-ref B 3)) (sys:fxand c (vector-ref B 3))))
+                  (c (sys:fx+ (sys:fxand (sys:fxarithmetic-shift-right c (vector-ref S 4)) (vector-ref B 4)) (sys:fxand c (vector-ref B 4))))
+                  (c (sys:fx+ (sys:fxand (sys:fxarithmetic-shift-right c (vector-ref S 5)) (vector-ref B 5)) (sys:fxand c (vector-ref B 5)))))
+             c)))
+        (else
+         (let lp ((c 0) (v v))
+           (if (eqv? v 0)
+               c
+               (lp (fx+ c 1) (fxand v (fx- v 1)))))))))
 
 (define (fxlength x)
   (sys:fxlength x))
