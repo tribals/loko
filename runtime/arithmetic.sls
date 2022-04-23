@@ -956,32 +956,36 @@ complex?, so no flag is needed.
       (positive n 0)))
 
 (define (fx->binary-base n base)
-  (define (fx->binary-base* n mask shift digits)
-    (if (eqv? n (least-fixnum))
-        (let ((ret (make-string (fx+ digits 2) #\0)))
-          (string-set! ret 0 #\-)
-          (string-set! ret 1 #\1)
-          ret)
-        (let* ((signlen (fx- (fxarithmetic-shift-right n (fx- (fixnum-width) 1))))
-               (n (if (fxnegative? n) (fx- n) n))
-               (ret (make-string (fx+ signlen digits))))
-          (string-set! ret 0 #\-)
-          (let lp ((n n)
-                   (i (fx- (fx+ signlen digits) 1)))
-            (let ((n (fxarithmetic-shift-right n shift))
-                  (digit (fxand n mask)))
-              (string-set! ret i (string-ref "0123456789ABCDEF" digit))
-              (if (eqv? n 0)
-                  ret
-                  (lp n (fx- i 1))))))))
+  (define (fx->binary-base* n signlen mask shift digits)
+    (let ((ret (make-string (fx+ signlen digits))))
+      (string-set! ret 0 #\-)
+      (let lp ((n n)
+               (i (fx- (fx+ signlen digits) 1)))
+        (let ((n (fxarithmetic-shift-right n shift))
+              (digit (fxand n mask)))
+          (string-set! ret i (string-ref "0123456789ABCDEF" digit))
+          (if (eqv? n 0)
+              ret
+              (lp n (fx- i 1)))))))
   (cond
     ((eqv? n 0)
      (make-string 1 #\0))
+    ((eqv? n (least-fixnum))
+     (let* ((len (case base
+                   ((16) (fx+ 2 (fxdiv (fx+ (fxlength (least-fixnum)) 3) 4)))
+                   ((8)  (fx+ 2 (fxdiv (fx+ (fxlength (least-fixnum)) 2) 3)))
+                   (else (fx+ 2 (fxdiv (fx+ (fxlength (least-fixnum)) 0) 1)))))
+            (ret (make-string len #\0)))
+       (string-set! ret 0 #\-)
+       (string-set! ret 1 #\1)
+       ret))
     (else
-     (case base
-       ((16) (fx->binary-base* n #xf 4 (fxdiv (fx+ (fxlength n) 3) 4)))
-       ((8)  (fx->binary-base* n #o7 3 (fxdiv (fx+ (fxlength n) 2) 3)))
-       (else (fx->binary-base* n #b1 1 (fxlength n)))))))
+     (let ((n (if (fxnegative? n) (fx- n) n))
+           (signlen (fx- (fxarithmetic-shift-right n (fx- (fixnum-width) 1)))))
+       (case base
+         ((16) (fx->binary-base* n signlen #xf 4 (fxdiv (fx+ (fxlength n) 3) 4)))
+         ((8)  (fx->binary-base* n signlen #o7 3 (fxdiv (fx+ (fxlength n) 2) 3)))
+         (else (fx->binary-base* n signlen #b1 1 (fxlength n))))))))
 
 (define (number? obj)
   ;; Collect all number types here. Anything that this returns true
