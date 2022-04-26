@@ -11,8 +11,9 @@
   (rnrs (6))
   (only (loko) time-it*))
 
-(do ((i 0 (+ i 1))
-     (n 1 (bitwise-ior (bitwise-arithmetic-shift-left n 1) 1))
+(do ((i (- 1 (fixnum-width)) (+ i 1))
+     (n 1 (let ((n (- (bitwise-arithmetic-shift-left 1 (abs i)) 1)))
+            (if (negative? i) (- n) n)))
      (counts '()
              (cons (cons i
                          (time-it* (string-append "fxbit-count #x" (number->string n 16))
