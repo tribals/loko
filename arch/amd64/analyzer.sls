@@ -629,6 +629,7 @@
      (let ((dst (cadr inst)))
        (values 'arithmetic (address/w dst) (operand dst))))
     ((and or xor add sub sar shr sal shl adc sbb
+          popcnt
           ;; SSE
           addss subss mulss divss sqrtss minss maxss roundss
           andps andpd orps orpd

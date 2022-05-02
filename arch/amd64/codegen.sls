@@ -31,6 +31,7 @@
   (define debug #f)
   (define use-branch-instrumentation #f) ;for AFL
   (define use-sse4.1 #f)
+  (define use-popcnt #f)
   (define %heap-rem 'r13)           ;TODO: store in the process vector
   (define %alloc 'r14)
   (define %closure 'r15)
@@ -1517,6 +1518,23 @@
                `(cmovz ,ret ,tmp)
                `(lea ,ret (mem+ (* ,ret 8) ,(* 8 -3))))
          ret))
+      ((fxbit-count)
+       (if use-popcnt
+           (match operand*
+             [(a)
+              (let* ((ret (reg)) (op (reg)) (inv (reg)))
+                (emit `(mov ,op ,(cg a 'value env #f)))
+                (cg-check-fixnum? op a)
+                (emit `(mov ,inv ,op)
+                      `(sar ,inv ,63)
+                      `(sar ,op ,(shift 'fixnum))
+                      `(xor ,op ,inv)
+                      `(popcnt ,ret ,op)
+                      `(xor ,ret ,inv)
+                      `(sal ,ret ,(shift 'fixnum)))
+                ret)]
+             [_ (cg-primcall-proc label name operand* ctxt env tail?)])
+           (cg-primcall-proc label name operand* ctxt env tail?)))
 
       ((integer->char)
        (assert (= (length operand*) 1))
