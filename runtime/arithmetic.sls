@@ -2448,7 +2448,7 @@ complex?, so no flag is needed.
         ((rcompnum? z)
          (atan (imag-part z) (real-part z)))
         ((flonum? z)
-         (if (flnegative? z)
+         (if (or (flnegative? z) (eqv? z -0.0))
              pi
              0.0))
         ((or (fixnum? z) (int? z) (ratnum? z))
@@ -2554,10 +2554,7 @@ complex?, so no flag is needed.
 
 (define (bitwise-bit-count x)
   (cond ((fixnum? x) (fxbit-count x))
-        ((int? x)
-         (if (int-negative? x)
-             (bitwise-not (bnbit-count (bitwise-not x)))
-             (bnbit-count x)))
+        ((int? x) (bnbit-count x))
         (else
          (assertion-violation 'bitwise-bit-count
                               "Expected an exact integer" x))))
@@ -3003,15 +3000,25 @@ complex?, so no flag is needed.
         (digits-copy! ret* 0 src* 0 (int-used src))
         (bnsimplify! ret))))
 
-;; For positive bignums
 (define (bnbit-count int)
-  (assert (not (int-negative? int)))
-  (let ((n (int-used int))
-        (int* (int-digits int)))
-    (let lp ((i 0) (ret 0))
-      (cond ((fx<? i n)
-             (lp (fx+ i 1) (fx+ ret (fxbit-count (digit-ref int* i)))))
-            (else ret)))))
+  (if (not (int-negative? int))
+      (let ((n (int-used int))
+            (int* (int-digits int)))
+        (let lp ((i 0) (ret 0))
+          (cond ((fx<? i n)
+                 (lp (fx+ i 1) (fx+ ret (fxbit-count (digit-ref int* i)))))
+                (else ret))))
+      ;; Fused bitwise-not and bit-counting
+      (do ((n (int-used int))
+           (src* (int-digits int))
+           (i 0 (fx+ i 1))
+           (c 0 (fx+ c (digit-width))))
+          ((not (eqv? (digit-ref src* i) 0)) ;first non-zero digit?
+           (do ((i (fx+ i 1) (fx+ i 1))
+                (c (fx+ c (fxbit-count (fx- (digit-ref src* i) 1)))
+                   (fx+ c (fxbit-count (digit-ref src* i)))))
+               ((fx=? i n)
+                (fxnot c)))))))
 
 (define (fixnum->int v)
   (cond
@@ -3254,8 +3261,7 @@ complex?, so no flag is needed.
 ;; bitwise-arithmetic-shift-right int 1
 (define (bnasr1 src)
   (let ((dst (make-int (int-used src) (int-sign src))))
-    (let ((n (int-used dst))
-          (src* (int-digits src))
+    (let ((src* (int-digits src))
           (dst* (int-digits dst)))
       (let lp ((c 0) (i (fx- (int-used src) 1)))
         (cond ((eqv? i -1)
