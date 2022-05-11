@@ -715,12 +715,12 @@
     ((a) a)
     ((a b) (sys:cons a b))
     (ret
-     (let lp ((xs ret))
-       (cond ((null? (cddr xs))
-              (set-cdr! xs (cadr xs))
+     (let lp ((xs (cdr ret)) (prev ret))
+       (cond ((null? (cdr xs))
+              (set-cdr! prev (car xs))
               ret)
              (else
-              (lp (cdr xs))))))))
+              (lp (cdr xs) xs)))))))
 
 ;; (rnrs mutable-pairs)
 (define (set-car! x v) (sys:set-car! x v))
