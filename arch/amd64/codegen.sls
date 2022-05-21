@@ -2766,8 +2766,11 @@
   (define (cg-consargs formals env)
     ;; Conses rest arguments.
     (emit `(mov r10 ,(immediate (fx- (length formals) 1))) ;fixed
-          ;; Make room on the stack for all arguments (including
-          ;; those actually passed in registers).
+          ;; Make room on the stack for all arguments (including those
+          ;; actually passed in registers). This potentially creates a
+          ;; stack slot with junk (up to as many as there are
+          ;; arguments passed in registers), but consargs cleans them
+          ;; up before calling the GC.
           '(cdqe)
           '(add rsp rax)
           ;; Cons the rest args.
@@ -2791,8 +2794,9 @@
       (for-each (lambda (reg) (emit `(mov ,reg ,(immediate 0)))) reg*)
       (emit `(mov ,rest ,rest-loc))
       ;; Setup the initial argument count
-      (emit `(mov ,%arg-count ,(immediate (fx- fixed-args)))
-            '(cdqe))
+      (emit `(mov ,%arg-count ,(immediate (fx- fixed-args))))
+      (unless (eqv? fixed-args 0)
+        (emit '(cdqe)))
       ;; Uncons into registers
       (do ((reg* reg* (cdr reg*)))
           ((null? reg*))

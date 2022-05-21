@@ -213,13 +213,38 @@
                           '()
                           (lp (cdr reg*) (cdr label*))))))
 
-          ;; Here rdi will point to the return address in the
-          ;; caller's frame, not the return address of the caller.
-          ;; This is because everything in the caller's frame
-          ;; currently is live.
           (%label ,gc-now)
-          ,@(let ((saved `(rax r10 r11 ,@%arg-reg*)))
+          ,@(let ((saved `(rax r10 r11 ,@%arg-reg*))
+                  (clean-loop '#(consargs clean loop))
+                  (clean-done '#(consargs clean done)))
               `(,@(map (lambda (reg) `(push ,reg)) saved)
+                ;; Clean up our caller's stack frame. They made room
+                ;; for as many arguments were passed, but some
+                ;; arguments are passed in registers, so the stack
+                ;; slots where those values would've gone need to be
+                ;; cleaned up. (They could've just made room for as
+                ;; many slots as are needed, but that's more
+                ;; complicated code in a place that's inlined a lot).
+                (lea rdi (mem+ rsp 8 ,(* 8 (length saved)))) ;ptr to first slot to clean up
+                (mov rcx rax)
+                (neg rcx)               ;rcx=argcount
+                (cmp rcx ,(immediate (length %arg-reg*)))
+                (mov edx ,(immediate (length %arg-reg*)))
+                (cmova rcx rdx)         ;rcx=min(argcount,len(argreg))
+                (test rcx rcx)
+                (jz ,clean-done)
+                (xor edx edx)
+                (%label ,clean-loop)
+                (mov (mem64+ rdi) rdx)
+                (add rdi 8)
+                (sub rcx 8)
+                (jne ,clean-loop)       ;loop until rcx<0
+                (%label ,clean-done)
+
+                ;; Here rdi will point to the return address in the
+                ;; caller's frame, not the return address of the
+                ;; caller. This is because everything in the caller's
+                ;; frame currently is live.
                 (lea rdi (mem+ rsp 8 8 ,(* 8 (length saved)))) ;adjusted in stop-and-copy
                 (sub rdi rax)
                 (call stop-and-copy)
