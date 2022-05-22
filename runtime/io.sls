@@ -148,7 +148,7 @@
 
 (define (utf-16-codec) 'utf-16-codec)
 
-(define (native-eol-style) 'lf)         ;Unix-style
+(define (native-eol-style) 'none)
 
 (define-record-type transcoder
   (fields codec eol-style error-handling-mode)
