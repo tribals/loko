@@ -17,6 +17,7 @@ loko \- Scheme compiler
 .YS
 .
 .SY loko
+.OP \-\-verbose\fR
 .OP \-ftarget=\fItarget\fR
 .OP \-fcp0-size-limit=\fIN\fR
 .OP \-fcp0-effort-limit=\fIN\fR
@@ -60,6 +61,9 @@ ones are normal expressions that may be assigned a meaning through an
 imported library.
 .PP
 The following options are recognized when Loko is invoked as a compiler.
+.TP
+.B \-\-verbose
+Print verbose information about the code that is being compiled.
 .TP
 .B \-ftarget=\fItarget\fR
 Select the target that the binary will support. These are supported:

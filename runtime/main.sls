@@ -126,9 +126,9 @@
          (cp0-effort-limit n))
        (loop-args (cons exec-name rest) options)]
       [(exec-name "-feval" . rest)
-       (loop-args (cons exec-name rest) '(eval use-primlocs))]
+       (loop-args (cons exec-name rest) (append '(eval use-primlocs) options))]
       [(exec-name "-ffreestanding" . rest)
-       (loop-args (cons exec-name rest) '(freestanding))]
+       (loop-args (cons exec-name rest) (append '(freestanding) options))]
       [(exec-name (? (lambda (x) (string-prefix? "-std=" x)) std) . rest)
        (let ((std (string->symbol (substring std (string-length "-std=") (string-length std)))))
          (unless (memq std '(r6rs r7rs))
@@ -139,6 +139,8 @@
          (top-level-language std)
          (loop-args (cons exec-name rest) options))]
 
+      [(exec-name "--verbose" . rest)
+       (loop-args (cons exec-name rest) (append '(verbose) options))]
       [(exec-name "--compile" sps-fn "--output" out-fn)
        (compile-program out-fn sps-fn options)
        (set-file-mode out-fn #o755)]
@@ -153,7 +155,7 @@
        (flush-output-port (current-output-port))
        ;; All polite Schemes say good bye
        (display (if (eq? 'r7rs (top-level-language))
-                    "Yaṅ-kiñci samudaya-dhammaṁ sabban-taṁ nirodha-dhammanti.\n"
+                    "Upanīyati loko. Addhuvo.\n"
                     "Sabbaṁ pahāya gamanīyaṁ.\n"))
        (exit 0)]
       [args
