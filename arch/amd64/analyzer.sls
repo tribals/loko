@@ -1015,6 +1015,7 @@
         (c (line-inst cl)))
     (cond
       ;; Loading zero is faster with an xor.
+      ;; FIXME: rfl should not be live out of b
       ((and (pair? a)
             (eq? (car a) 'mov)
             (pair? (cdr a))
@@ -1393,6 +1394,17 @@
          ;; 2AAA53: 4883C438                       (add rsp #x38)
          ;; 2AAA57: F8                             (clc)
          ([('add 'rsp n)
+           ('clc)
+           . _]
+          (list #b11 a #f))
+
+         ;; 205458: 4883C84F                       (or rax #x4F)
+         ;; 20545C: F8                             (clc)
+         ;; 203A5E: 4883E0F8                       (and rax #xFFFFFFFFFFFFFFF8)
+         ;; 203A62: F8                             (clc)
+         ;; 203E29: 4833C1                         (xor rax rcx)
+         ;; 203E2C: F8                             (clc)
+         ([((or 'and 'or 'xor) . _)
            ('clc)
            . _]
           (list #b11 a #f))
