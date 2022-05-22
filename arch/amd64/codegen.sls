@@ -2080,12 +2080,6 @@
          (emit `(mov ,tmp ,%heap-rem)
                `(sal ,tmp ,(shift 'fixnum)))
          tmp))
-      (($stack-pointer)               ;not unsafe, but obnoxious
-       ;; For stack traces.
-       (let ((tmp (reg)))
-         (emit `(lea ,tmp (mem+ rsp LOCALS))
-               `(sal ,tmp ,(shift 'fixnum)))
-         tmp))
 
       ((apply)
        (match operand*

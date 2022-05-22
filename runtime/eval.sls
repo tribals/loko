@@ -46,9 +46,6 @@
     (loko system $primitives))
 
 (define (void)
-  ;; TODO: to provide the #<void #x...> traceability, this object
-  ;; should include the return address of this procedure.
-  ;; This can be done with $stack-pointer, see stack-trace.
   (if #f #f))
 
 (define (compile code)

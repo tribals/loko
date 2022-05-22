@@ -1289,7 +1289,6 @@
     ($boot-loader-type        $p)
     ($linker-address          $p)     ;link-time access to linker symbols
     ($heap-remaining          $p)     ;for the time-it procedure
-    ($stack-pointer           $p)     ;for stack traces
     ($object->fixnum          $p)
     ;; ($current-closure         $p)
     ($syscall/carry!          $p)     ;FIXME: should use multiple values instead
