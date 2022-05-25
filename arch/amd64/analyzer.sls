@@ -1433,6 +1433,33 @@
             (and (not (bitwise-bit-set? uses (register-index 'r15)))
                  (list #b11 #f b))))
 
+         ;; 221B72: 4983E0F8                       (and r8 #xFFFFFFFFFFFFFFF8)
+         ;; 221B76: 4181E0F80F0000                 (and r8d #xFF8)
+         ([('and (? register32+? r0) (? integer? m0))
+           ('and (? register32+? r1) (? integer? m1))
+           . _]
+          (and (fx=? (register-index r0) (register-index r1))
+               (let ((m (bitwise-and m0 m1)))
+                 (and (< (bitwise-length m) 32)
+                      (list #b11
+                            #f
+                            `(and ,(reg32 r0) ,m))))))
+
+         ;; 203CBF: 4883E2F8                       (and rdx #xFFFFFFFFFFFFFFF8)
+         ;; 203CC3: 48BE9899999999999919           (mov rsi #x1999999999999998)
+         ;; 203CCD: 4823D6                         (and rdx rsi)
+         ([('and (? register64? r0) (? integer? m0))
+           ('mov (? register64? mreg0) (? integer? m1))
+           ('and (? register64? r1) (? register64? mreg1))
+           . _]
+          (and (fx=? (register-index r0) (register-index r1))
+               (fx=? (register-index mreg0) (register-index mreg1))
+               (let ((m (bitwise-and m0 m1)))
+                 (list #b111
+                       #f
+                       `(mov ,mreg0 ,m)
+                       `(and ,r1 ,mreg0)))))
+
          (else #f))))))
 
 ;;   (assembler-case (a b c d)
