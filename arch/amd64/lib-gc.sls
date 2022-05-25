@@ -10,22 +10,16 @@
   (export
     lib-gc:text lib-gc:data)
   (import
+    (loko arch amd64 config)
     (loko arch amd64 objects)
     (only (loko arch amd64 memory) HEAP-MARGIN)
     (loko runtime context)
     (rnrs (6)))
 
-(define (pvec i) `(,(+ 8 (* 8 i) (- (tag 'vector)))))
-(define %heap-rem 'r13)
-(define %alloc 'r14)
-(define %closure 'r15)
-
-;; Register usage in this file:
-
-;; r12 - scan pointer
-;; r13 - heap remaining
-;; r14 - allocation pointer
-;; r15 - current closure
+(define (pvec i) (+ (* 8 i) (- (tag 'vector))))
+(define %scan 'r12)                     ;scan pointer
+(define %heap-rem 'r13)                 ;heap remaining
+(define %alloc 'r11)                    ;allocation pointer
 
 (define (lib-gc-stop-and-copy)
   (define gc-stack '#(gc stack))
@@ -34,8 +28,8 @@
   `((%align 8)
     (%label stop-and-copy relocate)
 
-    ;; Must preserve rsp and relocate r15, rbx and rbp. Must update
-    ;; r13 and r14. The stack is split in one area that only contains
+    ;; Must preserve rsp and relocate %closure, rbx and rbp. Must
+    ;; update %pcb. The stack is split in one area that only contains
     ;; live references and another area where the NOPs after the
     ;; return addresses determine what parts of the stack frame are
     ;; live. Everything else which may be of interest must have been
@@ -48,50 +42,58 @@
     ;; Remove anything on the stack that isn't live. The caller sets
     ;; rdi to point right after the first return address where the
     ;; stack tracing mechanism will work.
-    (mov r8 (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)))
     (lea rbx (mem+ rdi -8))
-    (mov rbp (mem64+ r8 ,@(pvec PROCESS-VECTOR:STACK-TOP)))
+    (mov rbp (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:STACK-TOP)))
     (call cleanup-stack)
 
     ;; (mov rdi ,(char->integer #\G))
     ;; (call (mem64+ *debug-put-u8))
 
-    ;; Swap the heaps.
-    ;; (mov r8 (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)))
-    (mov rax (mem64+ r8 ,@(pvec PROCESS-VECTOR:START-CURRENT-HEAP)))
-    (mov rbx (mem64+ r8 ,@(pvec PROCESS-VECTOR:SIZE-CURRENT-HEAP)))
-    (mov rcx (mem64+ r8 ,@(pvec PROCESS-VECTOR:START-OTHER-HEAP)))
-    (mov rdx (mem64+ r8 ,@(pvec PROCESS-VECTOR:SIZE-OTHER-HEAP)))
-    (mov (mem64+ r8 ,@(pvec PROCESS-VECTOR:START-CURRENT-HEAP)) rcx)
-    (mov (mem64+ r8 ,@(pvec PROCESS-VECTOR:SIZE-CURRENT-HEAP)) rdx)
-    (mov (mem64+ r8 ,@(pvec PROCESS-VECTOR:START-OTHER-HEAP)) rax)
-    (mov (mem64+ r8 ,@(pvec PROCESS-VECTOR:SIZE-OTHER-HEAP)) rbx)
+    ;; Load the working versions of these values
+    (mov ,%heap-rem (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:HEAP-REMAINING)))
+    (mov ,%alloc (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)))
 
-    ;; Increment the garbage collection counter.
-    (add (mem64+ r8 ,@(pvec PROCESS-VECTOR:GARBAGE-COLLECTION-COUNT))
+    ;; Swap the heaps.
+    (mov rax (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:START-CURRENT-HEAP)))
+    (mov rbx (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:SIZE-CURRENT-HEAP)))
+    (mov rcx (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:START-OTHER-HEAP)))
+    (mov rdx (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:SIZE-OTHER-HEAP)))
+    (mov (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:START-CURRENT-HEAP)) rcx)
+    (mov (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:SIZE-CURRENT-HEAP)) rdx)
+    (mov (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:START-OTHER-HEAP)) rax)
+    (mov (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:SIZE-OTHER-HEAP)) rbx)
+
+    ;; Count the number of GCs, so that it's possible to tell if
+    ;; object have moved (used in hashtables and some other places).
+    (add (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:GARBAGE-COLLECTION-COUNT))
          ,(immediate 1))
 
     ;; The scan pointer moves from the start of the new heap and
     ;; tries to catch up with the free pointer.
-    (mov r12 (mem64+ r8 ,@(pvec PROCESS-VECTOR:START-CURRENT-HEAP)))
+    (mov ,%scan (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:START-CURRENT-HEAP)))
 
     ;; Set the remaining heap space to be the top of the heap
     ;; minus the requested memory amount. Later on this is
     ;; adjusted to be exactly the amount of space remaining in
     ;; the new heap.
-    (mov rdx (mem64+ r8 ,@(pvec PROCESS-VECTOR:START-OTHER-HEAP)))
-    (add rdx (mem64+ r8 ,@(pvec PROCESS-VECTOR:SIZE-OTHER-HEAP)))
+    (mov rdx (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:START-OTHER-HEAP)))
+    (add rdx (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:SIZE-OTHER-HEAP)))
     (sub rdx ,%alloc)               ;rdx = space remaining in old heap
-    (add ,%heap-rem r12)
-    (add ,%heap-rem (mem64+ r8 ,@(pvec PROCESS-VECTOR:SIZE-CURRENT-HEAP)))
+    (add ,%heap-rem ,%scan)
+    (add ,%heap-rem (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:SIZE-CURRENT-HEAP)))
     (sub ,%heap-rem rdx)
 
     ;; Allocate stuff at the start of the new heap.
-    (mov ,%alloc r12)
+    (mov ,%alloc ,%scan)
+
+    ;; Relocate the processor vector.
+    (mov rax ,%pcb)
+    (call relocate)
+    (mov ,%pcb rax)
 
     ;; Relocate all locals on the stack.
     (mov r9 rsp)
-    (mov r10 (mem64+ r8 ,@(pvec PROCESS-VECTOR:STACK-TOP)))
+    (mov r10 (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:STACK-TOP)))
     (%align 16)
     (%label ,gc-stack)
     (mov rax (mem+ r9))
@@ -102,20 +104,11 @@
     (cmp r9 r10)
     (jb ,gc-stack)
 
-    ;; Relocate the processor vector.
-    (mov rax (mem+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)))
-    (call relocate)
-    (mov (mem+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)) rax)
-    (mov r8 rax)
-
     (call gc-loop)
 
-    ;; Clear the old heap. TODO: if all constructors were very
-    ;; careful it wouldn't be necessary to clear the old heap.
-    ;; This would mean that the space between objects (the
-    ;; alignment padding) would need to be filled in.
-    (mov rdi (mem64+ r8 ,@(pvec PROCESS-VECTOR:START-OTHER-HEAP)))
-    (mov rcx (mem64+ r8 ,@(pvec PROCESS-VECTOR:SIZE-OTHER-HEAP)))
+    ;; Clear the old heap.
+    (mov rdi (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:START-OTHER-HEAP)))
+    (mov rcx (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:SIZE-OTHER-HEAP)))
     (sar rcx 3)                         ;quads
     (xor eax eax)
     (rep.stos (mem64+ rdi) rax)
@@ -123,15 +116,17 @@
     ;; If the heap margin was temporarily lifted, i.e. it was possible
     ;; to briefly allocate things in that memory, then %heap-rem
     ;; should have the margin deducted.
-    (cmp (mem64+ r8 ,@(pvec PROCESS-VECTOR:HEAP-MARGIN-LIFTED?)) ,(immediate #t))
+    (cmp (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:HEAP-MARGIN-LIFTED?)) ,(immediate #t))
     (jne ,gc-margin)
-    (mov (mem64+ r8 ,@(pvec PROCESS-VECTOR:HEAP-MARGIN-LIFTED?)) ,(immediate #f))
+    (mov (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:HEAP-MARGIN-LIFTED?)) ,(immediate #f))
     (sub ,%heap-rem ,HEAP-MARGIN)
     (%label ,gc-margin)
 
     ;; Tell the program how much is left and check that there's enough
     ;; space in the new heap for the object that was being allocated.
     (sub ,%heap-rem ,%alloc)
+    (mov (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:HEAP-REMAINING)) ,%heap-rem)
+    (mov (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)) ,%alloc)
     (js ,gc-raise)
 
     (pop rbp)
@@ -143,10 +138,10 @@
     (%label ,gc-raise)
     (mov rdi ,%heap-rem)
     (sal rdi ,(shift 'fixnum))
-    (mov ,%heap-rem (mem64+ r8 ,@(pvec PROCESS-VECTOR:START-CURRENT-HEAP)))
-    (add ,%heap-rem (mem64+ r8 ,@(pvec PROCESS-VECTOR:SIZE-CURRENT-HEAP)))
-    (sub ,%heap-rem ,%alloc)
-    (mov (mem64+ r8 ,@(pvec PROCESS-VECTOR:HEAP-MARGIN-LIFTED?)) ,(immediate #t))
+    (mov ,%heap-rem (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:START-CURRENT-HEAP)))
+    (add ,%heap-rem (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:SIZE-CURRENT-HEAP)))
+    (sub ,%heap-rem (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)))
+    (mov (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:HEAP-MARGIN-LIFTED?)) ,(immediate #t))
     ;; Invoke heap-overflow as if the program invoked it directly.
     (pop rbp)
     (pop rbx)
@@ -170,8 +165,8 @@
     (ja ,relocate-ret)                  ;return if tag is outside the
                                         ;range #b001-#b110
     (mov rsi rax)
-    (sub rsi (mem64+ r8 ,@(pvec PROCESS-VECTOR:START-OTHER-HEAP)))
-    (cmp rsi (mem64+ r8 ,@(pvec PROCESS-VECTOR:SIZE-OTHER-HEAP)))
+    (sub rsi (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:START-OTHER-HEAP)))
+    (cmp rsi (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:SIZE-OTHER-HEAP)))
     (ja ,relocate-ret)                  ;return if object outside heap
     (mov rsi rax)                       ;source = old object
     (and rsi ,(fxnot #b111))            ;unmask tag
@@ -207,17 +202,17 @@
     ;; This routine treats the new heap as a queue. scan points to the
     ;; start of the queue. Its job is to relocate each cell in every
     ;; object which has already been relocated.
-    (cmp r12 ,%alloc)
+    (cmp ,%scan ,%alloc)
     (je ,exit)
-    (mov rax (mem+ r12))
+    (mov rax (mem+ ,%scan))
     (cmp ax ,(bitwise-and (tag 'seek-mark) #xffffffff))
     (je ,seek)                          ;seek mark?
     ;; FIXME: Enable, after making these distinguishable from return addresses
     ;;(cmp ax ,(tag 'box-header))
     ;;(je ,boxseek)                       ;box header?
     (call relocate)
-    (mov (mem+ r12) rax)
-    (add r12 8)
+    (mov (mem+ ,%scan) rax)
+    (add ,%scan 8)
     (jmp gc-loop)
 
     (%label ,seek)
@@ -229,9 +224,9 @@
     (jnc ,ignore)
     (shr rax ,(+ (shift 'seek-mark) 1))
 
-    (add r12 rax)                 ;seek over non-references
-    (cmp r12 ,%alloc)
-    (ja ,panic)                   ;scan > free?
+    (add ,%scan rax)                    ;seek over non-references
+    (cmp ,%scan ,%alloc)
+    (ja ,panic)                         ;scan > free?
     (jne gc-loop)
 
     (%label ,exit)
@@ -244,14 +239,14 @@
     (test eax eax)
     (js ,ignore)                        ;box-header:refs?
     (shr rax ,(shift 'box-header:length))
-    (lea r12 (mem+ r12 (* 8 rax) 8))
-    (cmp r12 ,%alloc)
+    (lea ,%scan (mem+ ,%scan (* 8 rax) 8))
+    (cmp ,%scan ,%alloc)
     (ja ,panic)                         ;scan > free?
     (jmp gc-loop)
 
     (%label ,ignore)
     ;; It can't be a real seek mark, so ignore it.
-    (add r12 8)
+    (add ,%scan 8)
     (jmp gc-loop)
 
     (%label ,panic)

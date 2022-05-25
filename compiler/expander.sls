@@ -1276,6 +1276,8 @@
     ($procedure-ref           $p)
     ($processor-data-set!     $p)
     ($processor-data-ref      $p)
+    ($pcb-set!                $p)
+    ($pcb-ref                 $p)
     ($copy-stack              $p)
     ($restore-stack           $p)
     ($switch-stack            $p)

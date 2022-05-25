@@ -261,7 +261,7 @@
                 ;; all processes.
                 (let ((idx ($box-ref symbol SYMBOL-VALUE/IDX)))
                   (if (fixnum? idx)
-                      (vector-ref ($processor-data-ref CPU-VECTOR:PROCESS-VECTOR) idx)
+                      ($pcb-ref idx)
                       (raise (condition (make-undefined-violation)
                                         (make-who-condition 'symbol-value)
                                         (make-message-condition "Unbound bootstrap variable")

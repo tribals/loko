@@ -12,6 +12,8 @@
   (import
     (rnrs (6))
     (loko arch amd64 memory)
+    (loko arch amd64 tagging)
+    (loko runtime context)
     (only (loko) machine-type)
     (loko system unsafe)
     (loko system $primitives)
@@ -67,27 +69,43 @@
     ($mmap (heap-area area) HEAP-SIZE 'heap)
     (let ((rflags (bitwise-ior (expt 2 18)  ;Alignment check
                                (expt 2 9))) ;Interrupt flag
-          (r14 start-current-heap)
-          (r13 (fx- size-current-heap HEAP-MARGIN))
+          (alloc start-current-heap)
+          (heap-rem (fx- size-current-heap HEAP-MARGIN))
           (start ($linker-address 'scheme-start))
           (rip ($linker-address 'process-init)))
-      (let* ((sp (fx+ (stack-area area) (fx- STACK-SIZE PROCESS-SAVE-SIZE)))
-             ;; The routine called to start up the Scheme
-             (sp (fx- sp 8)) (_ (put-mem-s61 sp start))
-             ;; Must have RFLAGS to enable #AC and interrupts
-             ;; (relevant if running directly on the hardware).
-             (sp (fx- sp 8)) (_ (put-mem-s61 sp rflags))
-             ;; Memory management stuff for the process vector
-             (sp (fx- sp 8)) (_ (put-mem-s61 sp stack-size))
-             (sp (fx- sp 8)) (_ (put-mem-s61 sp stack-top))
-             (sp (fx- sp 8)) (_ (put-mem-s61 sp size-other-heap))
-             (sp (fx- sp 8)) (_ (put-mem-s61 sp start-other-heap))
-             (sp (fx- sp 8)) (_ (put-mem-s61 sp size-current-heap))
-             (sp (fx- sp 8)) (_ (put-mem-s61 sp start-current-heap))
-             ;; Memory management registers
-             (sp (fx- sp 8)) (_ (put-mem-s61 sp r13))
-             (sp (fx- sp 8)) (_ (put-mem-s61 sp r14))
-             ;; Process entry point
-             (sp (fx- sp 8)) (_ (put-mem-s61 sp rip)))
-        ;; XXX: could send boot-data the same way Unix does it
-        sp)))))
+
+      ;; Allocate a process vector.
+      (let* ((veclen ($pcb-ref PROCESS-VECTOR:LENGTH))
+             (pcb (fx+ alloc (tag 'vector)))
+             (veclen^ (fxand (fx+ (* 8 veclen) 15) -16))
+             (alloc (fx+ alloc veclen^))
+             (heap-remaining (fx- heap-rem veclen^))
+             ;; FIXME: should probably be process-panic?
+             (error-invoker (fx+ ($linker-address '*panic) (tag 'procedure))))
+        (unless (fx>? heap-remaining HEAP-MARGIN)
+          (error '$process-start "The heap is too small" heap-remaining))
+        (letrec ([put (lambda (pcb idx val)
+                        (put-mem-s61 (fx+ pcb (+ (* 8 idx) (- (tag 'vector)))) val))])
+          (put pcb PROCESS-VECTOR:LENGTH (fxarithmetic-shift-left veclen (shift 'fixnum)))
+          (put pcb PROCESS-VECTOR:ERROR-INVOKER error-invoker)
+          (put pcb PROCESS-VECTOR:START-CURRENT-HEAP start-current-heap)
+          (put pcb PROCESS-VECTOR:SIZE-CURRENT-HEAP size-current-heap)
+          (put pcb PROCESS-VECTOR:START-OTHER-HEAP start-other-heap)
+          (put pcb PROCESS-VECTOR:SIZE-OTHER-HEAP size-other-heap)
+          (put pcb PROCESS-VECTOR:STACK-TOP stack-top)
+          (put pcb PROCESS-VECTOR:STACK-SIZE stack-size)
+          (put pcb PROCESS-VECTOR:HEAP-REMAINING heap-remaining) ;FIXME: what about the margin?
+          (put pcb PROCESS-VECTOR:ALLOCATION-POINTER alloc))
+
+        ;; Fill in the stack frame that will be popped by process-init.
+        (let* ((sp (fx+ (stack-area area) (fx- STACK-SIZE PROCESS-SAVE-SIZE)))
+               ;; The routine called to start up the Scheme code
+               (sp (fx- sp 8)) (_ (put-mem-s61 sp start))
+               ;; Must have RFLAGS to enable #AC and interrupts
+               ;; (relevant if running directly on the hardware).
+               (sp (fx- sp 8)) (_ (put-mem-s61 sp rflags))
+               ;; Process vector (pcb)
+               (sp (fx- sp 8)) (_ (put-mem-s61 sp pcb))
+               ;; Process entry point
+               (sp (fx- sp 8)) (_ (put-mem-s61 sp rip)))
+          sp))))))

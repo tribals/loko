@@ -15,6 +15,7 @@
   (export
     codegen)
   (import
+    (loko arch amd64 config)
     (loko arch amd64 objects)
     (loko runtime context)
     (loko compiler recordize)
@@ -29,17 +30,6 @@
 (define (codegen codes primlocs make-init-code?)
   (define who 'simple-cg)
   (define debug #f)
-  (define use-branch-instrumentation #f) ;for AFL
-  (define use-sse4.1 #f)
-  (define use-popcnt #f)
-  (define %heap-rem 'r13)           ;TODO: store in the process vector
-  (define %alloc 'r14)
-  (define %closure 'r15)
-  (define %arg-reg* '(rdi rsi rdx rcx r8 r9))
-  (define %ret-reg* '(rdi rsi rdx rcx r8 r9)) ;XXX: assumed same as %arg-reg*
-  (define %arg-count 'eax)
-  (define %value-count 'r10d)
-  (define %value-count/64 'r10)
   (define code '())
   (define data '())
   (define bss-globals '())
@@ -51,9 +41,11 @@
   ;; most arguments actually used in src/sys/sys/syscallargs.h.
   (define syscall-args '(rax rdi rsi rdx r10 r8 r9 (mem64+ rsp -8)))
 
+  (define (pvec i) (+ (* 8 i) (- (tag 'vector))))
+
   (define (get-global name)
     (or (hashtable-ref globals name #f)
-        (let ((offset (* 8 (+ (+ PROCESS-VECTOR-OFFSET 1) (hashtable-size globals)))))
+        (let ((offset (* 8 (+ PROCESS-VECTOR-OFFSET (hashtable-size globals)))))
           (hashtable-set! globals name offset)
           offset)))
 
@@ -71,14 +63,12 @@
            ;; value stored in the global environment the gensym
            ;; contains an index into the global environment.
            (when gensym-idx
-             ;; Subtract eight to adjust for the length field.
-             (set-car! (cdr gensym-idx) (fx- v 8)))))
+             (set-car! (cdr gensym-idx) v))))
        k* v*))
-    ;; Make it so the global environment looks like a vector. The
-    ;; stop-and-copy GC currently uses this to know where the
-    ;; environment ends. TODO: should use EQU instead
-    `((mov rax ,(immediate (+ (+ PROCESS-VECTOR-OFFSET 1) (hashtable-size globals))))
-      (mov (mem64+ global-environment) rax)))
+    ;; Used in scheme-init when allocating the pcb
+    (emit-data `(%equiv initial-pcb-length
+                        ,(immediate (+ (+ PROCESS-VECTOR-OFFSET 1)
+                                       (hashtable-size globals))))))
 
   ;; Tables for encode-object.
   (define (encode-const const)
@@ -991,14 +981,14 @@
 
   (define (cg-allocation size)
     ;; Generate a heap overflow check. After this code it is ok to
-    ;; use the memory in [%alloc,%alloc+size[.
+    ;; use the memory in [allocptr,allocptr+size[.
     (unless (eqv? size 0)
       (let ((alloc-ok (vector 'alloc-ok)))
-        (emit `(sub ,%heap-rem ,size)
+        (emit `(sub (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:HEAP-REMAINING)) ,size)
               `(jns ,alloc-ok))
-        ;; Indicate where the stack begins. TODO: save and reload
-        ;; registers.
+        ;; Indicate where the stack begins.
         (emit '(mov rdi rsp))
+        ;; TODO: save and reload registers!
         (with-new-frame ()
           (emit '(%comment unlikely))
           (emit '(call stop-and-copy)))
@@ -1125,14 +1115,15 @@
            (emit `(cmp ,op1 ,op2))
            (cg-test ctxt 'rflags.z))))
       ((cons)
-       (let ((CAR (reg)) (CDR (reg)) (PAIR (reg)))
+       (let* ((CAR (reg)) (CDR (reg)) (PAIR (reg)) (alloc (reg)))
          (emit `(mov ,CAR ,(cg (car operand*) 'value env #f)))
          (emit `(mov ,CDR ,(cg (cadr operand*) 'value env #f)))
          (cg-allocation 16)
-         (emit `(mov (mem64+ ,%alloc ,(car-offset)) ,CAR)
-               `(mov (mem64+ ,%alloc ,(cdr-offset)) ,CDR)
-               `(lea ,PAIR (mem+ ,%alloc ,(tag 'pair)))
-               `(add ,%alloc 16))
+         (emit `(mov ,alloc (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)))
+               `(mov (mem64+ ,alloc ,(car-offset)) ,CAR)
+               `(mov (mem64+ ,alloc ,(cdr-offset)) ,CDR)
+               `(lea ,PAIR (mem+ ,alloc ,(tag 'pair)))
+               `(add (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)) 16))
          PAIR))
       ((car caar caaar caaaar cdaaar cdaar cadaar cddaar cdar cadar caadar cdadar
             cddar caddar cdddar cdr cadr caadr caaadr cdaadr cdadr cadadr cddadr cddr
@@ -1594,16 +1585,17 @@
          ret))
 
       (($make-bytevector)             ;UNSAFE
-       (let ((ret (reg)) (len (reg)) (req (reg)))
+       (let ((ret (reg)) (len (reg)) (req (reg)) (alloc (reg)))
          (emit `(mov ,len ,(cg (car operand*) 'value env #f))
                `(mov ,req ,len)
                `(shr ,req ,(shift 'fixnum))
                `(add ,req ,(+ 8 8 15))
                `(and ,req -16))
          (cg-allocation req)
-         (emit `(mov (mem64+ ,%alloc) ,len)
-               `(lea ,ret (mem+ ,%alloc ,(tag 'bytevector)))
-               `(add ,%alloc ,req))
+         (emit `(mov ,alloc (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)))
+               `(mov (mem64+ ,alloc) ,len)
+               `(lea ,ret (mem+ ,alloc ,(tag 'bytevector)))
+               `(add (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)) ,req))
          (let ((seek-tag (reg)))
            ;; Create the seek mark
            (emit `(sub ,req 8)        ;length field not included
@@ -1719,10 +1711,11 @@
                `(lea ,req (mem64+ 8 ,len 15))
                `(and ,req -16))
          (cg-allocation req)
-         (let ((ret (reg)))
-           (emit `(mov (mem64+ ,%alloc) ,len)
-                 `(lea ,ret (mem+ ,%alloc ,(tag 'vector)))
-                 `(add ,%alloc ,req))
+         (let ((ret (reg)) (alloc (reg)))
+           (emit `(mov ,alloc (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)))
+                 `(mov (mem64+ ,alloc) ,len)
+                 `(lea ,ret (mem+ ,alloc ,(tag 'vector)))
+                 `(add (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)) ,req))
            ret)))
       ((vector-ref)
        (let* ((vec (reg)) (idx (reg)) (ret (reg)))
@@ -1763,10 +1756,11 @@
                `(lea ,req (mem64+ 8 ,len 15))
                `(and ,req -16))
          (cg-allocation req)
-         (let ((ret (reg)))
-           (emit `(mov (mem64+ ,%alloc) ,type)
-                 `(lea ,ret (mem+ ,%alloc ,(tag 'box)))
-                 `(add ,%alloc ,req))
+         (let ((ret (reg)) (alloc (reg)))
+           (emit `(mov ,alloc (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)))
+                 `(mov (mem64+ ,alloc) ,type)
+                 `(lea ,ret (mem+ ,alloc ,(tag 'box)))
+                 `(add (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)) ,req))
            ret)))
       (($box-type-set!)               ;VERY UNSAFE
        ;; ($box-type-set! box value)
@@ -1855,16 +1849,18 @@
                                   r))
                               field-op*)))
             (emit `(mov ,rtd-reg ,(cg rtd 'value env #f)))
-            (let ((req (fxand -16 (fx+ 15 (fx* 8 (fx+ 1 (length field*)))))))
+            (let ((req (fxand -16 (fx+ 15 (fx* 8 (fx+ 1 (length field*))))))
+                  (alloc (reg)))
               (cg-allocation req)
-              (emit `(mov (mem64+ ,%alloc) ,rtd-reg))
+              (emit `(mov ,alloc (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)))
+                    `(mov (mem64+ ,alloc) ,rtd-reg))
               (do ((i 8 (fx+ i 8))
                    (field* field* (cdr field*)))
                   ((null? field*))
-                (emit `(mov (mem64+ ,%alloc ,i) ,(car field*))))
+                (emit `(mov (mem64+ ,alloc ,i) ,(car field*))))
               (let ((ret (reg)))
-                (emit `(lea ,ret (mem+ ,%alloc ,(tag 'box)))
-                      `(add ,%alloc ,req))
+                (emit `(lea ,ret (mem+ ,alloc ,(tag 'box)))
+                      `(add (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)) ,req))
                 ret)))]))
       ((vector)
        (let* ((num-args (length operand*))
@@ -1873,29 +1869,32 @@
                                (emit `(mov ,r ,(cg op 'value env #f)))
                                r))
                            operand*)))
-         (let ((req (fxand -16 (fx+ 15 (fx* 8 (fx+ 1 num-args))))))
+         (let ((req (fxand -16 (fx+ 15 (fx* 8 (fx+ 1 num-args)))))
+               (alloc (reg)))
            (cg-allocation req)
-           (emit `(mov (mem64+ ,%alloc) ,(immediate num-args)))
+           (emit `(mov ,alloc (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)))
+                 `(mov (mem64+ ,alloc) ,(immediate num-args)))
            (do ((i 8 (fx+ i 8))
                 (field* field* (cdr field*)))
                ((null? field*))
-             (emit `(mov (mem64+ ,%alloc ,i) ,(car field*))))
+             (emit `(mov (mem64+ ,alloc ,i) ,(car field*))))
            (let ((ret (reg)))
-             (emit `(lea ,ret (mem+ ,%alloc ,(tag 'vector)))
-                   `(add ,%alloc ,req))
+             (emit `(lea ,ret (mem+ ,alloc ,(tag 'vector)))
+                   `(add (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)) ,req))
              ret))))
 
       (($make-string)                 ;UNSAFE
-       (let ((size (reg)) (req (reg)) (ret (reg)))
+       (let ((size (reg)) (req (reg)) (ret (reg)) (alloc (reg)))
          (emit `(mov ,size ,(cg (car operand*) 'value env #f))
                `(mov ,req ,size)
                `(shr ,req ,(fx- (shift 'fixnum) 2)) ;32-bit slots
                `(lea ,req (mem64+ 8 ,req 15))
                `(and ,req -16))
          (cg-allocation req)
-         (emit `(mov (mem64+ ,%alloc) ,size)
-               `(lea ,ret (mem+ ,%alloc ,(tag 'string)))
-               `(add ,%alloc ,req))
+         (emit `(mov ,alloc (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)))
+               `(mov (mem64+ ,alloc) ,size)
+               `(lea ,ret (mem+ ,alloc ,(tag 'string)))
+               `(add (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)) ,req))
          ret))
       (($string-truncate!)              ;UNSAFE
        (match operand*
@@ -1952,23 +1951,24 @@
        (with-new-frame ()
          (emit '(call (mem64+ *debug-put-u8))))
        (cg-void ctxt))
-      (($processor-data-set!)         ;UNSAFE
-       (let ((idx (reg)) (data (reg)))
+      (($pcb-set! $processor-data-set!) ;UNSAFE
+       (let ((idx (reg)) (data (reg))
+             (vec (if (eq? name '$pcb-set!) %pcb %cpu)))
          (emit `(mov ,idx ,(cg (car operand*) 'value env #f)))
          (emit `(mov ,data ,(cg (cadr operand*) 'value env #f)))
          (with-restart-handler (index proceed)
-           (emit `(cmp ,idx (mem64+ fs ,(* 8 CPU-VECTOR:LENGTH)))
+           (emit `(cmp ,idx (mem64+ ,vec ,(- (tag 'vector))))
                  `(jb ,proceed)))
-         (emit `(mov (mem64+ fs ,idx) ,data))
+         (emit `(mov (mem64+ ,vec ,idx ,(- (tag 'vector))) ,data))
          (cg-void ctxt)))
-      (($processor-data-ref)          ;UNSAFE
-       (let ((idx (reg)) (ret (reg)))
+      (($pcb-ref $processor-data-ref)   ;UNSAFE
+       (let ((idx (reg)) (ret (reg))
+             (vec (if (eq? name '$pcb-ref) %pcb %cpu)))
          (emit `(mov ,idx ,(cg (car operand*) 'value env #f)))
          (with-restart-handler (index proceed)
-           ;; Range check could be done with EFER.LMSLE
-           (emit `(cmp ,idx (mem64+ fs ,(* 8 CPU-VECTOR:LENGTH)))
+           (emit `(cmp ,idx (mem64+ ,vec ,(- (tag 'vector))))
                  `(jb ,proceed)))
-         (emit `(mov ,ret (mem64+ fs ,idx)))
+         (emit `(mov ,ret (mem64+ ,vec ,(- (tag 'vector)) ,idx)))
          ret))
       (($boot-loader-type)
        ;; TODO: remove
@@ -2033,17 +2033,15 @@
          (emit `(mov ,r (+ bootstrap-rtds ,(tag 'vector))))
          r))
       (($global-set!)
-       (let ((r (reg)) (v (reg)))
+       (let ((v (reg)))
          (emit `(mov ,v ,(cg (cadr operand*) 'value env #f)))
-         (emit `(mov ,r (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR))))
-         (emit `(mov (mem64+ ,r ,(get-global (constant-value (car operand*)))
+         (emit `(mov (mem64+ ,%pcb ,(get-global (constant-value (car operand*)))
                              ,(- (tag 'vector)))
                      ,v)))
        (cg-void ctxt))
       (($global-ref)
-       (let ((r (reg)) (ret (reg)))
-         (emit `(mov ,r (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR))))
-         (emit `(mov ,ret (mem64+ ,r ,(get-global (constant-value (car operand*)))
+       (let ((ret (reg)))
+         (emit `(mov ,ret (mem64+ ,%pcb ,(get-global (constant-value (car operand*)))
                                   ,(- (tag 'vector)))))
          ret))
 
@@ -2054,15 +2052,11 @@
          (emit `(mov rax ,(cg (cadr operand*) 'value env #f))
                `(mov rdi ,tmp)
                `(sar rdi ,(shift 'fixnum)))
-         (let ((t1 (reg)) (t2 (reg)) (t3 (reg)))
-           (emit `(mov ,t1 (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)))
-                 `(mov ,t2 ,%alloc)
-                 `(mov ,t3 ,%heap-rem))
+         (let ((t1 (reg)))
+           (emit `(mov ,t1 ,%pcb))
            (with-new-frame ()
              (emit '(call switch-stack))) ;rdi, rax
-           (emit `(mov ,%heap-rem ,t3)
-                 `(mov ,%alloc ,t2)
-                 `(mov (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)) ,t1)))
+           (emit `(mov ,%pcb ,t1)))
          (emit `(mov ,%closure ,(lookup %closure env)))
          'rax))
       (($linker-address)
@@ -2077,7 +2071,7 @@
       (($heap-remaining)
        ;; This is for the time-it procedure.
        (let ((tmp (reg)))
-         (emit `(mov ,tmp ,%heap-rem)
+         (emit `(mov ,tmp (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:HEAP-REMAINING)))
                `(sal ,tmp ,(shift 'fixnum)))
          tmp))
 
@@ -3199,28 +3193,31 @@
              (unless (eq? ctxt 'fix)
                ;; The overflow check was already done by fix.
                (cg-allocation (closure-size x)))
-             (emit `(mov (mem64+ ,%alloc) ,(proc-label c)))
-             (emit `(mov (mem64+ ,%alloc 8) (+ ,info ,(tag 'box))))
-             ;; Store the free variables.
-             (do ((free* (closure-free* x) (cdr free*))
-                  (offset (* 2 8) (fx+ offset 8)))
-                 ((null? free*))
+             (let ((alloc (reg)))
+               (emit `(mov ,alloc (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER))))
+               (emit `(mov (mem64+ ,alloc) ,(proc-label c)))
+               (emit `(mov (mem64+ ,alloc 8) (+ ,info ,(tag 'box))))
+               ;; Store the free variables.
+               (do ((free* (closure-free* x) (cdr free*))
+                    (offset (* 2 8) (fx+ offset 8)))
+                   ((null? free*))
+                 (let ((t (reg)))
+                   (emit `(mov ,t ,(lookup (car free*) env)))
+                   (emit `(mov (mem64+ ,alloc ,offset) ,t))))
+               ;; Construct the closure pointer.
                (let ((t (reg)))
-                 (emit `(mov ,t ,(lookup (car free*) env)))
-                 (emit `(mov (mem64+ ,%alloc ,offset) ,t))))
-             ;; Construct the closure pointer.
-             (let ((t (reg)))
-               (emit `(lea ,t (mem+ ,%alloc ,(tag 'procedure))))
-               (emit `(add ,%alloc ,(closure-size x)))
-               t)))))
+                 (emit `(lea ,t (mem+ ,alloc ,(tag 'procedure))))
+                 (emit `(add (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER))
+                             ,(closure-size x)))
+                 t))))))
 
   (define (cg-fix x ctxt env tail?)
     ;; rhs* is always closures (or combinators). tmp points to the
     ;; first closure (which gets filled in later by cg-closure).
-    (cg-allocation (fold-left + 0 (map closure-size
-                                       (fix-rhs* x))))
-    (let ((tmp (reg)))
-      (emit `(lea ,tmp (mem+ ,%alloc ,(tag 'procedure))))
+    (cg-allocation (fold-left + 0 (map closure-size (fix-rhs* x))))
+    (let ((tmp (reg)) (alloc (reg)))
+      (emit `(mov ,alloc (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)))
+            `(lea ,tmp (mem+ ,alloc ,(tag 'procedure))))
       (let lp ((lhs* (fix-lhs* x)) (rhs* (fix-rhs* x)) (env env))
         (cond ((pair? lhs*)
                (with-loc ((env loc) (env (car lhs*)))
@@ -3430,19 +3427,9 @@
                 (cg-labels code label '() #t))
               labels codes))
 
-  ;; Makes the global environment look like a vector.
   (when make-init-code?
-    (let ((end-label (vector 'end-init)))
-      (emit '(%comment procedure)
-            '(%align 8)
-            `(%label init-global-environment ,end-label))
-      (for-each emit (init-globals!))
-      (emit '(xor eax eax)
-            '(ret)
-            `(%label ,end-label)
-            '(%comment procedure-end))))
+    (init-globals!)
 
-  (when make-init-code?
     ;; RTDs that become part of the image
     (let-values ([(_ vs) (hashtable-entries rtds)])
       (let ((bootstrap-rtds (vector->list vs)))

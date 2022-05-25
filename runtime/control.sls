@@ -45,7 +45,6 @@
     (prefix (only (loko system $primitives) $values) sys:)
     (loko system $host)
     (only (loko runtime context)
-          CPU-VECTOR:PROCESS-VECTOR
           PROCESS-VECTOR:ERROR-INVOKER)
     (only (laesare reader) annotation-source->condition))
 
@@ -361,8 +360,7 @@
 ;; Any errors trapped before this is useable results in double
 ;; traps. Any errors trapped before this runs result in a panic.
 (define (register-error-invoker x)
-  (vector-set! ($processor-data-ref CPU-VECTOR:PROCESS-VECTOR)
-               PROCESS-VECTOR:ERROR-INVOKER x))
+  ($pcb-set! PROCESS-VECTOR:ERROR-INVOKER x))
 
 ;;; Promises
 

@@ -10,6 +10,7 @@
   (export
     lib-traps:text lib-traps:data)
   (import
+    (loko arch amd64 config)
     (loko arch amd64 objects)
     (loko runtime context)
     (rnrs (6)))
@@ -20,6 +21,7 @@
 ;; TODO: these handlers should detect when there's an error during GC
 
 (define (lib-traps:text)
+  (define (pvec i) (+ (* 8 i) (- (tag 'vector))))
   (define (invoke-trap category)
     `((mov rax ,(immediate category))
       (jmp invoke-trap)))
@@ -86,8 +88,7 @@
     (mov ,(list-ref %arg-reg* 1) r15)
     (mov ,(list-ref %arg-reg* 2) rdx)
     (mov ,(list-ref %arg-reg* 3) ,(immediate '()))
-    (mov r10 (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)))
-    (mov r15 (mem64+ r10 8 ,(- (tag 'vector)))) ;error invoker
+    (mov r15 (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ERROR-INVOKER)))
     (mov eax ,(immediate -4))                   ;argcount
     (jmp (mem64+ r15 ,(fx- (tag 'procedure))))
 
@@ -150,8 +151,7 @@
     (mov rax (mem64+ rsp))
     (sal rax ,(shift 'fixnum))
     (mov ,(list-ref %arg-reg* 2) rax) ;RIP
-    (mov r10 (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)))
-    (mov r15 (mem64+ r10 8 ,(- (tag 'vector)))) ;error invoker
+    (mov r15 (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ERROR-INVOKER)))
     (mov eax ,(immediate -4))                   ;argcount
     (jmp (mem64+ r15 ,(fx- (tag 'procedure))))
 
@@ -169,8 +169,7 @@
     (sal rax ,(shift 'fixnum))
     (mov ,(list-ref %arg-reg* 2) rax) ;RIP
     (mov ,(list-ref %arg-reg* 3) ,(immediate #f))
-    (mov r10 (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)))
-    (mov r15 (mem64+ r10 8 ,(- (tag 'vector)))) ;error invoker
+    (mov r15 (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ERROR-INVOKER)))
     (mov eax ,(immediate -4))                   ;argcount
     (jmp (mem64+ r15 ,(fx- (tag 'procedure))))
 
@@ -192,8 +191,7 @@
     (sal rax ,(shift 'fixnum))
     (mov ,(list-ref %arg-reg* 2) rax) ;RIP
     (mov ,(list-ref %arg-reg* 3) r12) ;consed arguments
-    (mov r10 (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)))
-    (mov r15 (mem64+ r10 8 ,(- (tag 'vector)))) ;error invoker
+    (mov r15 (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ERROR-INVOKER)))
     (mov eax ,(immediate -4))                   ;argcount
     (jmp (mem64+ r15 ,(fx- (tag 'procedure))))))
 

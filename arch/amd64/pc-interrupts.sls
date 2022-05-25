@@ -16,6 +16,7 @@
   (export text data)
   (import
     (rename (rnrs) (bitwise-arithmetic-shift ash))
+    (loko arch amd64 config)
     (loko arch amd64 registers)
     (loko arch amd64 objects)
     (loko runtime context)
@@ -146,7 +147,7 @@
             ,@(lp (fx+ i 1)))))))
 
 (define (text)
-  (define (pvec i) `(,(+ 8 (* 8 i) (- (tag 'vector)))))
+  (define (pvec i) (+ (* 8 i) (- (tag 'vector))))
   (define all-registers '(rax rcx rdx rbx rbp rsi rdi r8 r9 r10 r11 r12 r13 r14 r15))
 
   `(
@@ -274,8 +275,8 @@
     (%align 16)
     (%label int-generic)
     ,@(let ((iret '#(pc iret)))
-        `((pop (mem64+ fs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-VECTOR))) ;save vector number
-          (cmp (mem64+ fs ,(* 8 CPU-VECTOR:SCHEDULER-SP)) 0)
+        `((pop (mem64+ ,%cpu ,(pvec CPU-VECTOR:LAST-INTERRUPT-VECTOR))) ;save vector number
+          (cmp (mem64+ ,%cpu ,(pvec CPU-VECTOR:SCHEDULER-SP)) 0)
           (je ,iret)                    ;scheduler running, don't preempt
           (test (mem64+ rsp 16) ,(RFLAGS-IOPL 3))
           (jz ,iret)                    ;CPL=0, don't preempt
@@ -284,10 +285,7 @@
           (push rbp)
           (mov rbp rsp)      ;remember rsp
           ;; RBP layout: RBP RIP CS RFLAGS RSP SS
-          ;; Find the process save area. There is no safety check
-          ;; on the vector-ref here.
-          (mov rsp (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)))
-          (mov rsp (mem64+ rsp ,@(pvec PROCESS-VECTOR:SAVE-AREA)))
+          (mov rsp (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:SAVE-AREA)))
           (add rsp ,PROCESS-SAVE-SIZE)
 
           ;; Push the IRETQ return frame, which is consumed by
@@ -297,9 +295,9 @@
           (push (mem64+ rbp ,(* 8 3))) ;RFLAGS
           (push (mem64+ rbp ,(* 8 2))) ;CS
           (push (mem64+ rbp ,(* 8 1))) ;RIP
-          (push (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR))) ;save process-vector
-          (sub rsp ,(* 16 3))         ;(need 16-byte alignment)
-          (movdqa (mem128+ rsp ,(* 16 0)) xmm0)
+          (push ,%pcb)                 ;save process-vector
+          (sub rsp ,(* 16 3))          ;make space for movdqa
+          (movdqa (mem128+ rsp ,(* 16 0)) xmm0) ;movdqa needs 16-byte alignment
           (movdqa (mem128+ rsp ,(* 16 1)) xmm1)
           (movdqa (mem128+ rsp ,(* 16 2)) xmm2)
           (sub rsp 8)
@@ -315,7 +313,7 @@
 
           ;; RCX->RIP, R11->RFLAGS, IA32_STAR[63:48]+16->CS,
           ;; IA32_STAR[63:48]+8->SS.
-          (mov rdi (mem64+ fs ,(* 8 CPU-VECTOR:SCHEDULER-SP)))
+          (mov rdi (mem64+ ,%cpu ,(pvec CPU-VECTOR:SCHEDULER-SP)))
           (mov ecx switch-stack)
           (mov r11d ,(bitwise-ior (RFLAGS-IOPL 3)
                                   (RFLAGS AC)))
@@ -349,7 +347,7 @@
     (movdqa xmm1 (mem128+ rsp ,(* 16 1)))
     (movdqa xmm0 (mem128+ rsp ,(* 16 0)))
     (add rsp ,(* 16 3))
-    (pop (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR))) ;restore process-vector
+    (pop ,%pcb)                         ;restore process-vector
     (iretq)
 
 ;;; Usermode

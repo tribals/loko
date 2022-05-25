@@ -29,6 +29,7 @@
     (rnrs)
     (prefix (loko arch amd64 pc-segments) pc-segments:)
     (loko runtime context)
+    (loko arch amd64 config)
     (loko arch amd64 objects)
     (loko arch amd64 registers)
     (loko arch amd64 pc-ustate))
@@ -70,6 +71,7 @@
     (wrmsr)))
 
 (define (text)
+  (define (pvec i) (+ (* 8 i) (- (tag 'vector))))
   (define syscall-error '#(syscall error))
   (define syscall-usermode-resume-2 '#(syscall umres2))
   `((%align 8)
@@ -177,10 +179,10 @@
 
     ;; Check that we're running from the scheduler and save the
     ;; scheduler's stack pointer.
-    ;; (cmp (mem64+ fs ,(* 8 CPU-VECTOR:SCHEDULER-SP)) 0)
+    ;; (cmp (mem64+ ,%cpu ,(pvec CPU-VECTOR:SCHEDULER-SP)) 0)
     ;; (jne ,syscall-error)
-    (mov (mem64+ fs ,(* 8 CPU-VECTOR:SCHEDULER-SP)) rsp)
-    (sal (mem64+ fs ,(* 8 CPU-VECTOR:SCHEDULER-SP)) ,(shift 'fixnum))
+    (mov (mem64+ ,%cpu ,(pvec CPU-VECTOR:SCHEDULER-SP)) rsp)
+    (sal (mem64+ ,%cpu ,(pvec CPU-VECTOR:SCHEDULER-SP)) ,(shift 'fixnum))
 
     ;; Save all other registers not clobbered by the syscall. XXX:
     ;; Each CPU needs one of these areas so it doesn't really need to
@@ -202,8 +204,8 @@
 
     (mov rsi ,pc-segments:supervisor-addr)
     (or rdi rsi)
-    (mov (mem64+ fs ,(* 8 CPU-VECTOR:USTATE)) rdi)
-    (sal (mem64+ fs ,(* 8 CPU-VECTOR:USTATE)) ,(shift 'fixnum))
+    (mov (mem64+ ,%cpu ,(pvec CPU-VECTOR:USTATE)) rdi)
+    (sal (mem64+ ,%cpu ,(pvec CPU-VECTOR:USTATE)) ,(shift 'fixnum))
     (lidt (mem+ idtr-usermode))
     (lea rsp (mem64+ rdi ,USTATE-IRET-BOTTOM))
     (mov rax (mem64+ rdi ,USTATE:CR3))
@@ -295,7 +297,7 @@
     ;; Return to the scheduler. Restore the stack and the GP registers.
     (mov rsp (mem64+ gs ,(* 8 CPU-VECTOR:SCHEDULER-SP)))
     (sar rsp ,(shift 'fixnum))
-    (mov (mem64+ fs ,(* 8 CPU-VECTOR:SCHEDULER-SP)) 0)
+    (mov (mem64+ ,%cpu ,(pvec CPU-VECTOR:SCHEDULER-SP)) 0)
     (xor rax rax)                       ;returned from sys_urun
 
     (mov rbx (mem64+ rdi ,(+ USTATE-SAVE-AREA (* 8 0))))

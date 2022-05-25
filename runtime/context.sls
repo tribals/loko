@@ -10,11 +10,9 @@
   (export
     CPU-VECTOR-SIZE
     CPU-VECTOR:LENGTH
-    CPU-VECTOR:PROCESS-VECTOR
     CPU-VECTOR:SCHEDULER-SP
     CPU-VECTOR:ALTSIGSTK-BASE
     CPU-VECTOR:ALTSIGSTK-SIZE
-    CPU-VECTOR:CPU-VECTOR-ADDRESS
     CPU-VECTOR:LAST-INTERRUPT-VECTOR
     CPU-VECTOR:BOOT-LOADER-TYPE
     CPU-VECTOR:BOOT-LOADER-DATA
@@ -25,6 +23,7 @@
     CPU-VECTOR:LAST-FAULTING-ADDRESS
     CPU-VECTOR:SCRATCH
     PROCESS-VECTOR-OFFSET
+    PROCESS-VECTOR:LENGTH
     PROCESS-VECTOR:ERROR-INVOKER
     PROCESS-VECTOR:START-CURRENT-HEAP
     PROCESS-VECTOR:SIZE-CURRENT-HEAP
@@ -35,6 +34,8 @@
     PROCESS-VECTOR:STACK-SIZE
     PROCESS-VECTOR:GARBAGE-COLLECTION-COUNT
     PROCESS-VECTOR:HEAP-MARGIN-LIFTED?
+    PROCESS-VECTOR:HEAP-REMAINING
+    PROCESS-VECTOR:ALLOCATION-POINTER
     PROCESS-SAVE-SIZE)
   (import
     (rnrs (6)))
@@ -47,36 +48,39 @@
 
 (define-const CPU-VECTOR-SIZE 128)      ;n * 64
 
-;; Indexes into the per-cpu vector (offset from fs base).
-(define-const CPU-VECTOR:LENGTH 0)
-(define-const CPU-VECTOR:PROCESS-VECTOR 1)
-(define-const CPU-VECTOR:SCHEDULER-SP 2)
-(define-const CPU-VECTOR:ALTSIGSTK-BASE 3)
-(define-const CPU-VECTOR:ALTSIGSTK-SIZE 4)
-(define-const CPU-VECTOR:CPU-VECTOR-ADDRESS 5) ;reserved...?
-(define-const CPU-VECTOR:LAST-INTERRUPT-VECTOR 6)
-(define-const CPU-VECTOR:BOOT-LOADER-TYPE 7)
-(define-const CPU-VECTOR:BOOT-LOADER-DATA 8)
-(define-const CPU-VECTOR:SCHEDULER-RUNNING? 9)
-(define-const CPU-VECTOR:CPU-NUMBER 10)
-(define-const CPU-VECTOR:USTATE 11)
-(define-const CPU-VECTOR:LAST-INTERRUPT-CODE 12)
-(define-const CPU-VECTOR:LAST-FAULTING-ADDRESS 13)
-(define-const CPU-VECTOR:SCRATCH 14)
+;; FIXME: get shorter names for these.
 
-;; Indexes into the process vector (offset from the address stored in
-;; CPU-VECTOR:PROCESS-VECTOR).
+;; Indexes into the per-cpu vector (offset from fs base).
+;; For use with $processor-data-ref.
+(define-const CPU-VECTOR:LENGTH                  0)
+(define-const CPU-VECTOR:SCHEDULER-SP            1)
+(define-const CPU-VECTOR:ALTSIGSTK-BASE          2)
+(define-const CPU-VECTOR:ALTSIGSTK-SIZE          3)
+(define-const CPU-VECTOR:LAST-INTERRUPT-VECTOR   4)
+(define-const CPU-VECTOR:BOOT-LOADER-TYPE        5)
+(define-const CPU-VECTOR:BOOT-LOADER-DATA        6)
+(define-const CPU-VECTOR:SCHEDULER-RUNNING?      7)
+(define-const CPU-VECTOR:CPU-NUMBER              8)
+(define-const CPU-VECTOR:USTATE                  9)
+(define-const CPU-VECTOR:LAST-INTERRUPT-CODE    10)
+(define-const CPU-VECTOR:LAST-FAULTING-ADDRESS  11)
+(define-const CPU-VECTOR:SCRATCH                12)
+
+;; Indexes into the process vector.
+;; For use with $pcb-ref.
 (define-const PROCESS-VECTOR-OFFSET 16) ;offset for top-level environment
-(define-const PROCESS-VECTOR:LENGTH -1)
-(define-const PROCESS-VECTOR:ERROR-INVOKER 0)
-(define-const PROCESS-VECTOR:START-CURRENT-HEAP 1)
-(define-const PROCESS-VECTOR:SIZE-CURRENT-HEAP 2)
-(define-const PROCESS-VECTOR:START-OTHER-HEAP 3)
-(define-const PROCESS-VECTOR:SIZE-OTHER-HEAP 4)
-(define-const PROCESS-VECTOR:STACK-TOP 5)
-(define-const PROCESS-VECTOR:STACK-SIZE 6)
-(define-const PROCESS-VECTOR:GARBAGE-COLLECTION-COUNT 7)
-(define-const PROCESS-VECTOR:HEAP-MARGIN-LIFTED? 8)
+(define-const PROCESS-VECTOR:LENGTH                     0)
+(define-const PROCESS-VECTOR:HEAP-REMAINING             1)
+(define-const PROCESS-VECTOR:ALLOCATION-POINTER         2)
+(define-const PROCESS-VECTOR:START-CURRENT-HEAP         3)
+(define-const PROCESS-VECTOR:SIZE-CURRENT-HEAP          4)
+(define-const PROCESS-VECTOR:START-OTHER-HEAP           5)
+(define-const PROCESS-VECTOR:SIZE-OTHER-HEAP            6)
+(define-const PROCESS-VECTOR:STACK-TOP                  7)
+(define-const PROCESS-VECTOR:STACK-SIZE                 8)
+(define-const PROCESS-VECTOR:GARBAGE-COLLECTION-COUNT   9)
+(define-const PROCESS-VECTOR:HEAP-MARGIN-LIFTED?       10)
+(define-const PROCESS-VECTOR:ERROR-INVOKER             11)
 ;; The save area begins right after the stack.
 (define-const PROCESS-VECTOR:SAVE-AREA PROCESS-VECTOR:STACK-TOP)
 

@@ -26,6 +26,7 @@
     (loko arch amd64 lib-traps)
     (loko arch amd64 lib-valgrind)
     (loko arch amd64 objects)
+    (loko arch amd64 config)
     (loko runtime context)
     (loko config)
     (rnrs (6))
@@ -55,7 +56,8 @@
     (jnb ,error-label)                ;too many CPUs?
     (imul eax ebx ,(/ per-cpu-vector-size (immediate 1)))
     (add rax per-cpu-vector)
-    (mov (mem64+ rax ,(immediate CPU-VECTOR:CPU-NUMBER)) rbx)))
+    (mov (mem64+ rax ,(immediate CPU-VECTOR:CPU-NUMBER)) rbx)
+    (or rax ,(tag 'vector))))
 
 (define (text-allocate-per-cpu-stack)
   ;; This code is used in the bootloader-specific startup routine.
@@ -66,13 +68,7 @@
     (add rax per-cpu-stacks)))
 
 (define (text)
-  ;; TODO: Should be in one common place.
-  (define %heap-rem 'r13)
-  (define %alloc 'r14)
-  (define %arg-reg* '(rdi rsi rdx rcx r8 r9))
-  (define %ret-reg* %arg-reg*)
-
-  (define (pvec i) `(,(+ 8 (* 8 i) (- (tag 'vector)))))
+  (define (pvec i) (+ (* 8 i) (- (tag 'vector))))
 
   `((%comm *debug-put-u8 16 16)        ;routine
     (%comm *panic 16 16)               ;routine
@@ -122,13 +118,13 @@
         ;;                       will not be consed
         ;; Output:    r12      Newly allocated list
         ;; Variable:  rbx      Pointer to the next item from the stack
-        ;;            r10      Temporary register
+        ;;            r10      Scratch register
         ;;            r11      Arguments left to cons up
         ;;            r12      The list being constructed
         ;; Preserved: rax rdi rsi rdx rcx r8 r9 r15 rbx rbp
         `((lea r11 (mem+ rax r10))    ;=-argcount+fixedargs
-          (add ,%heap-rem r11)
-          (add ,%heap-rem r11)
+          (add (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:HEAP-REMAINING)) r11)
+          (add (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:HEAP-REMAINING)) r11)
           (js ,gc)                    ;get more heap
 
           ;; There is now space for the list.
@@ -148,10 +144,11 @@
           (cmp r10 ,(immediate (length %arg-reg*)))
           (jle ,cons-regs)            ;nothing left on the stack?
           (mov r10 (mem64+ rbx))
-          (mov (mem64+ ,%alloc ,(car-offset)) r10)
-          (mov (mem64+ ,%alloc ,(cdr-offset)) r12)
-          (lea r12 (mem+ ,%alloc ,(tag 'pair))) ;set! r12 (cons r10 r12)
-          (add ,%alloc 16)
+          (mov r13 (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)))
+          (mov (mem64+ r13 ,(car-offset)) r10)
+          (mov (mem64+ r13 ,(cdr-offset)) r12)
+          (lea r12 (mem+ r13 ,(tag 'pair))) ;set! r12 (cons r10 r12)
+          (add (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)) 16)
           (add rbx 8)
           (sub r11 8)
           (jnz ,loop)
@@ -179,10 +176,11 @@
               (if (null? reg*)
                   '()
                   `((%label ,(car label*))
-                    (mov (mem64+ ,%alloc ,(car-offset)) ,(car reg*))
-                    (mov (mem64+ ,%alloc ,(cdr-offset)) r12)
-                    (lea r12 (mem+ ,%alloc ,(tag 'pair)))
-                    (add ,%alloc 16)
+                    (mov r10 (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)))
+                    (mov (mem64+ r10 ,(car-offset)) ,(car reg*))
+                    (mov (mem64+ r10 ,(cdr-offset)) r12)
+                    (lea r12 (mem+ r10 ,(tag 'pair)))
+                    (add (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)) 16)
                     ,@(if (null? (cdr reg*))
                           '()
                           `((sub r11 8)
@@ -292,13 +290,15 @@
     ;;;
     (%align 8)
     (%label scheme-init process-init)
-    ;; Jumped to by linux:start or multiboot:start. At this point
-    ;; heap and stack area 0 are mapped into VM. Switch to area #0.
+    ;; Jumped to by linux:start, netbsd:start or multiboot:start.
+
+    ;; At this point heap and stack area 0 are mapped into VM. Switch
+    ;; to area #0.
 
     ,@(let ((stop '#(scheme-init stop))
             (cont '#(scheme-init cont)))
         ;; TODO: Only CPU 0 has a stack and heap...
-        `((mov r10 (mem64+ fs ,(* 8 CPU-VECTOR:CPU-NUMBER)))
+        `((mov r10 (mem64+ ,%cpu ,(- (tag 'vector)) ,(* 8 CPU-VECTOR:CPU-NUMBER)))
           (test r10 r10)
           (jz ,cont)
           (%label ,stop)
@@ -308,34 +308,42 @@
           (%label ,cont)))
 
     (mov rsp ,(+ STACK-0-START STACK-0-SIZE (- PROCESS-SAVE-SIZE)))
-    (mov ,%alloc ,HEAP-0-START)
-    (mov ,%heap-rem ,(- (div HEAP-0-SIZE 2) HEAP-MARGIN))
+
+    ;; Initialize and allocate the process-vector on the heap.
+    (mov ,%pcb ,(+ HEAP-0-START (tag 'vector)))
+    (mov rax initial-pcb-length)
+    (mov (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:LENGTH)) rax)
+    (mov (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ERROR-INVOKER)) (+ *panic ,(tag 'procedure)))
+    (mov rdx ,HEAP-0-START)
+    (mov (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)) rdx)
+    (mov rcx ,(- (div HEAP-0-SIZE 2) HEAP-MARGIN))
+    (mov (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:HEAP-REMAINING)) rcx)
+    (add rax 15)
+    (and rax -16)
+    (add (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)) rax)
+    (sub (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:HEAP-REMAINING)) rax)
 
     ;; Initialize the per-cpu-vector. CPU-VECTOR:CPU-NUMBER is
     ;; already set.
-    (mov (mem64+ fs ,(* 8 CPU-VECTOR:LENGTH)) ,(immediate (/ (- per-cpu-vector-size 8) 8)))
-    (mov (mem64+ fs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-VECTOR)) ,(immediate #f))
-    (mov (mem64+ fs ,(* 8 CPU-VECTOR:SCHEDULER-RUNNING?)) ,(immediate #t)) ;scheduler running
-    (%comm global-environment 8 16)
-    (call init-global-environment)    ;XXX: for lack of EQU
-    (call allocate-process-vector)
+    (mov (mem64+ ,%cpu ,(pvec CPU-VECTOR:LENGTH)) ,(immediate (/ (- per-cpu-vector-size 8) 8)))
+    (mov (mem64+ ,%cpu ,(pvec CPU-VECTOR:LAST-INTERRUPT-VECTOR)) ,(immediate #f))
+    (mov (mem64+ ,%cpu ,(pvec CPU-VECTOR:SCHEDULER-RUNNING?)) ,(immediate #t)) ;scheduler running
 
     ;; Set memory management parameters.
-    (mov rax (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)))
     (mov rdx ,HEAP-0-START)
-    (mov (mem64+ rax ,@(pvec PROCESS-VECTOR:START-CURRENT-HEAP)) rdx)
+    (mov (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:START-CURRENT-HEAP)) rdx)
     (mov ecx ,(div HEAP-0-SIZE 2))
-    (mov (mem64+ rax ,@(pvec PROCESS-VECTOR:SIZE-CURRENT-HEAP)) rcx)
-    (mov (mem64+ rax ,@(pvec PROCESS-VECTOR:SIZE-OTHER-HEAP)) rcx)
+    (mov (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:SIZE-CURRENT-HEAP)) rcx)
+    (mov (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:SIZE-OTHER-HEAP)) rcx)
     (add rdx rcx)
-    (mov (mem64+ rax ,@(pvec PROCESS-VECTOR:START-OTHER-HEAP)) rdx)
-    (mov (mem64+ rax ,@(pvec PROCESS-VECTOR:STACK-TOP)) rsp)
+    (mov (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:START-OTHER-HEAP)) rdx)
+    (mov (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:STACK-TOP)) rsp)
     (mov edx ,(- (- STACK-0-SIZE PROCESS-SAVE-SIZE) 4096))
-    (mov (mem64+ rax ,@(pvec PROCESS-VECTOR:STACK-SIZE)) rdx)
+    (mov (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:STACK-SIZE)) rdx)
 
     ;; Start with zeroed registers
     ,@(map (lambda (r) `(xor ,r ,r))
-           '(eax ecx edx ebx ebp esi edi r8d r9d r10d r11d r12d #;r13d #;r14d r15d))
+           '(eax ecx edx ebx ebp esi edi r8d r9d r10d r11d r12d r13d #;r14d r15d))
     (ldmxcsr (mem32+ mxcsr-default))
     ,@(map (lambda (r) `(xorpd ,r ,r))
            '(xmm0 xmm1 xmm2 xmm3 xmm4 xmm5 xmm6 xmm7 xmm8 xmm9 xmm10 xmm11 xmm12 xmm13 xmm14 xmm15))
@@ -348,55 +356,22 @@
     ;;; The entry point for newly created processes.
     ;;;
     (%align 8)
-    (%label process-init allocate-process-vector)
+    (%label process-init)
     ;; This routine is called from a scheduler process that is
-    ;; starting up a new process. RSP is already set. XXX: It is
-    ;; stupid to update boot-loader-type every time. It is needed
-    ;; once. TODO: this routine actually needs to allocate a vector
-    ;; to store per-process info the runtime needs. XXX: this could
-    ;; be scheme-init instead, if the bootloader code sets things up
-    ;; like this.
+    ;; starting up a new process. RSP is already set. The stack is
+    ;; created by $process-start.
     (mov rax ,(immediate 'scheme))
     (mov (mem64+ boot-loader-type) rax)
     (mov (mem64+ boot-loader-data) 0)
-    (pop r14)
-    (pop r13)
-    (call allocate-process-vector)
-    (mov rax (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)))
-    (pop (mem64+ rax ,@(pvec PROCESS-VECTOR:START-CURRENT-HEAP)))
-    (pop (mem64+ rax ,@(pvec PROCESS-VECTOR:SIZE-CURRENT-HEAP)))
-    (pop (mem64+ rax ,@(pvec PROCESS-VECTOR:START-OTHER-HEAP)))
-    (pop (mem64+ rax ,@(pvec PROCESS-VECTOR:SIZE-OTHER-HEAP)))
-    (pop (mem64+ rax ,@(pvec PROCESS-VECTOR:STACK-TOP)))
-    (pop (mem64+ rax ,@(pvec PROCESS-VECTOR:STACK-SIZE)))
+    (pop ,%pcb)
     ,@(map (lambda (r) `(xor ,r ,r))
-           '(eax ecx edx ebx ebp esi edi r8d r9d r10d r11d r12d #;r13d #;r14d r15d))
+           '(eax ecx edx ebx ebp esi edi r8d r9d r10d r11d r12d r13d #;r14d r15d))
     (ldmxcsr (mem32+ mxcsr-default))
     ,@(map (lambda (r) `(xorpd ,r ,r))
            '(xmm0 xmm1 xmm2 xmm3 xmm4 xmm5 xmm6 xmm7 xmm8 xmm9 xmm10 xmm11 xmm12 xmm13 xmm14 xmm15))
     ;; (vzeroall)
     (popfq)                           ;also enables interrupts
-    (mov (mem64+ fs ,(* 8 CPU-VECTOR:SCHEDULER-RUNNING?)) ,(immediate #f)) ;not currently yielding
-    (ret)
-
-    ;;;
-    ;;; Allocate a process vector.
-    ;;;
-    (%align 8)
-    (%label allocate-process-vector)
-    ;; Build the process vector. Assumes that the heap can fit the
-    ;; vector...
-    (mov rdx (mem64+ global-environment)) ;XXX:size of process-vector. implement EQU?
-    (mov (mem64+ ,%alloc) rdx)
-    (lea rax (mem64+ ,%alloc ,(tag 'vector)))
-    (add rdx 15)
-    (and rdx -16)
-    (add ,%alloc rdx)
-    (sub ,%heap-rem rdx)
-    (mov (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)) rax)
-    ;; Set default error invoker.
-    (mov (mem64+ rax ,@(pvec PROCESS-VECTOR:ERROR-INVOKER))
-         (+ *panic ,(tag 'procedure)))
+    (mov (mem64+ ,%cpu ,(pvec CPU-VECTOR:SCHEDULER-RUNNING?)) ,(immediate #f)) ;not currently yielding
     (ret)
 
 ;;; Other libraries

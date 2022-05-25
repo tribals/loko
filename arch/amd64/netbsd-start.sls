@@ -10,6 +10,7 @@
   (export
     text data)
   (import
+    (loko arch amd64 config)
     (loko arch amd64 netbsd-numbers)
     (loko arch amd64 registers)
     (loko arch amd64 objects)
@@ -46,7 +47,7 @@
 ;;; .text
 
 (define (text)
-  (define (pvec i) `(,(+ 8 (* 8 i) (- (tag 'vector)))))
+  (define (pvec i) (+ (* 8 i) (- (tag 'vector))))
   `(
     ;;;
     ;;; NetBSD-specific initialization
@@ -76,8 +77,8 @@
     ;; Alternate signal stack, so the kernel doesn't smash our stack
     ,@(lib:text-allocate-per-cpu-stack)
     (sal rax ,(shift 'fixnum))
-    (mov (mem64+ fs ,(* 8 CPU-VECTOR:ALTSIGSTK-BASE)) rax)
-    (mov (mem64+ fs ,(* 8 CPU-VECTOR:ALTSIGSTK-SIZE)) ,(immediate lib:per-cpu-stack-size))
+    (mov (mem64+ ,%cpu ,(pvec CPU-VECTOR:ALTSIGSTK-BASE)) rax)
+    (mov (mem64+ ,%cpu ,(pvec CPU-VECTOR:ALTSIGSTK-SIZE)) ,(immediate lib:per-cpu-stack-size))
 
     (jmp scheme-init)
 
@@ -147,12 +148,12 @@
     (jmp netbsd:panic)                  ;TODO: not ported yet
     ,@(let ((preempt (vector 'preempt))
             (exit (vector 'exit)))
-        `((mov rbp (mem64+ fs ,(* 8 CPU-VECTOR:SCHEDULER-SP)))
+        `((mov rbp (mem64+ ,%cpu ,(pvec CPU-VECTOR:SCHEDULER-SP)))
           (test rbp rbp)
           (jz ,exit)                  ;is the scheduler already running?
           (mov eax ,(immediate #f))
           (mov edx ,(immediate #t))
-          (cmpxchg (mem64+ fs ,(* 8 CPU-VECTOR:SCHEDULER-RUNNING?)) rdx)
+          (cmpxchg (mem64+ ,%cpu ,(pvec CPU-VECTOR:SCHEDULER-RUNNING?)) rdx)
           (je ,preempt)                 ;not already yielding?
           (%label ,exit)
           (ret)
@@ -160,10 +161,10 @@
           ;; Save the alternate stack in the process's save area. It
           ;; is important that the alternate stack + 8 can't be
           ;; bigger than the save area. DF is clear (AMD64 ABI).
-          (mov rbx (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)))
-          (mov rdi (mem64+ rbx ,@(pvec PROCESS-VECTOR:SAVE-AREA)))
-          (mov rcx (mem64+ fs ,(* 8 CPU-VECTOR:ALTSIGSTK-BASE))) ;alternate stack
-          (add rcx (mem64+ fs ,(* 8 CPU-VECTOR:ALTSIGSTK-SIZE)))
+          (mov rbx ,%pcb)
+          (mov rdi (mem64+ rbx ,(pvec PROCESS-VECTOR:SAVE-AREA)))
+          (mov rcx (mem64+ ,%cpu ,(pvec CPU-VECTOR:ALTSIGSTK-BASE))) ;alternate stack
+          (add rcx (mem64+ ,%cpu ,(pvec CPU-VECTOR:ALTSIGSTK-SIZE)))
           (sar rcx ,(shift 'fixnum))
           (sub rcx rsp)               ;rcx = bytes to save
           (mov rsi rsp)               ;copy destination
@@ -182,7 +183,7 @@
           ;; Switch back to the scheduler.
           (mov rdi rbp)               ;scheduler's rsp
           (sar rdi ,(shift 'fixnum))
-          (mov rsp (mem64+ rbx ,@(pvec PROCESS-VECTOR:SAVE-AREA))) ;rsp for resume
+          (mov rsp (mem64+ rbx ,(pvec PROCESS-VECTOR:SAVE-AREA))) ;rsp for resume
           (mov rax ,(immediate 'preempted)) ;TODO: must be unforgeable
           (jmp switch-stack)))
 
@@ -193,14 +194,14 @@
     (%align 8)
     (%label netbsd:resume)
     (jmp netbsd:panic)                  ;TODO: not ported yet
-    (pop (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)))
+    (pop ,%pcb)
     (pop rcx)                         ;quads to restore
     (pop rdi)                         ;copy destination
     (mov rsi rsp)                     ;copy source
     ;; Seems that the next instruction disables SIGURG delivery
     (mov rsp rdi)                     ;restore alternate stack pointer
     (rep.movs (mem64+ rdi) (mem64+ rsi)) ;restore sigreturn data
-    (mov (mem64+ fs ,(* 8 CPU-VECTOR:SCHEDULER-RUNNING?)) ,(immediate #f)) ;not currently yielding
+    (mov (mem64+ ,%cpu ,(pvec CPU-VECTOR:SCHEDULER-RUNNING?)) ,(immediate #f)) ;not currently yielding
     (ret)
 
     ;;; Debug output

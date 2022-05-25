@@ -10,18 +10,15 @@
   (export
     lib-stacks:text lib-stacks:data)
   (import
+    (loko arch amd64 config)
     (only (loko arch amd64 registers) RFLAGS)
     (loko arch amd64 objects)
     (loko runtime context)
     (rnrs (6)))
 
 (define (lib-stacks:text)
-  (define %heap-rem 'r13)
-  (define %alloc 'r14)
-  (define %value-count 'r10d)
-  (define %ret-reg* '(rdi rsi rdx rcx r8 r9))
-
-  (define (pvec i) `(,(+ 8 (* 8 i) (- (tag 'vector)))))
+  (define alloc 'r13)
+  (define (pvec i) (+ (* 8 i) (- (tag 'vector))))
 
   `((%align 8)
     ;;;
@@ -36,22 +33,20 @@
     ;; Remove anything on the stack that isn't live. TODO: this
     ;; would not be necessary if the GC could recognize that it is
     ;; starting to trace inside a copied stack.
-    (mov r8 (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)))
     (mov rbx rsp)
-    (mov rbp (mem64+ r8 ,@(pvec PROCESS-VECTOR:STACK-TOP)))
+    (mov rbp (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:STACK-TOP)))
     (call cleanup-stack)
 
     ;; Find the length and do the heap overflow check.
-    (mov rcx (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR))) ;get process-vector
-    (mov rcx (mem64+ rcx 8 ,(* 8 PROCESS-VECTOR:STACK-TOP) ,(- (tag 'vector))))
+    (mov rcx (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:STACK-TOP)))
     (sub rcx rsp)
     (lea rdx (mem+ 8 8 rcx 15))
     (and rdx -16)
-    (sub ,%heap-rem rdx)
+    (sub (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:HEAP-REMAINING)) rdx)
     ,@(let ((skip-gc '#(copy-stack-skip-gc)))
         `((jns ,skip-gc)
           (shl rcx 3)
-          (mov rdi (mem64+ r8 ,@(pvec PROCESS-VECTOR:STACK-TOP))) ;don't clean again
+          (mov rdi (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:STACK-TOP))) ;don't clean again
           (add rdi 8)                 ;readjusted in stop-and-copy
           (push rdx)
           (push rcx)
@@ -61,12 +56,14 @@
           (sar rcx 3)
           (%label ,skip-gc)))
     ;; Initialize the box header
-    (mov (mem64+ ,%alloc) ,(immediate 'stack)) ;store type
-    (mov (mem64+ ,%alloc 8) rcx)      ;store length
+    (mov ,alloc (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)))
+    (mov (mem64+ ,alloc) ,(immediate 'stack)) ;store type
+    (mov (mem64+ ,alloc 8) rcx)      ;store length
     ;; Allocate the box
-    (lea rax (mem+ ,%alloc ,(tag 'box))) ;return value
-    (lea ,%alloc (mem64+ ,%alloc 8 8 rcx 15))
-    (and ,%alloc -16)
+    (lea rax (mem+ ,alloc ,(tag 'box))) ;return value
+    (lea ,alloc (mem64+ ,alloc 8 8 rcx 15))
+    (and ,alloc -16)
+    (mov (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)) ,alloc)
     ;; Copy the stack into the box
     (shr rcx 3)                       ;copy 64 bits at a time
     (mov rsi rsp)
@@ -83,8 +80,7 @@
     ;; * rax is the return value (unpacked by call/cc)
 
     ;; Find the top of the stack
-    (mov rdi (mem+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)))
-    (mov rdi (mem64+ rdi 8 ,(* 8 PROCESS-VECTOR:STACK-TOP) ,(- (tag 'vector))))
+    (mov rdi (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:STACK-TOP)))
 
     ;; Restore the stack
     (mov rcx (mem+ rdx 8 ,(- (tag 'box)))) ;length of saved stack
@@ -109,8 +105,8 @@
     ;; (pushfq)
     ;; (and (mem64+ rsp) ,(fxnot (RFLAGS IF))) ;attempt to do CLI
     ;; (popfq)
-    (mov (mem64+ fs ,(* 8 CPU-VECTOR:SCHEDULER-SP)) rsp)
-    (sal (mem64+ fs ,(* 8 CPU-VECTOR:SCHEDULER-SP)) ,(shift 'fixnum))
+    (mov (mem64+ ,%cpu ,(pvec CPU-VECTOR:SCHEDULER-SP)) rsp)
+    (sal (mem64+ ,%cpu ,(pvec CPU-VECTOR:SCHEDULER-SP)) ,(shift 'fixnum))
     (mov rsp rdi)
     (ret)
 
@@ -135,7 +131,7 @@
         ;; rsi points to the first return address slot that should
         ;; be inspected. rbp points to the top of the stack. See
         ;; (loko arch amd64 analyzer) for a description of the live
-        ;; masks. Must preserve r8, r13 and r14.
+        ;; masks.
         `((%label ,next-return)
           (cmp rbx rbp)
           (je ,exit)                  ;XXX: jea would mask bugs
@@ -207,8 +203,7 @@
           (lea rax (mem64+ rbx -8))
           (sal rax ,(shift 'kill-mark))
           (or rax ,(tag 'kill-mark))
-          ;; (mov r9 (mem64+ fs ,(* 8 CPU-VECTOR:PROCESS-VECTOR)))
-          ;; (mov r9 (mem64+ r8 ,@(pvec PROCESS-VECTOR:GARBAGE-COLLECTION-COUNT)))
+          ;; (mov r9 (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:GARBAGE-COLLECTION-COUNT)))
           ;; (sal r9 54)
           ;; (or rax r9)
           (mov (mem64+ rbx -8) rax)   ;kill the reference

@@ -288,7 +288,7 @@
        ((unavailable)
         ;; Registers always unavailable for register
         ;; assignment/allocation.
-        (register-set 'r13 'r14 'r15 'rsp))
+        (register-set 'r14 'r15 'rsp))
        ((scratch)
         (bitwise-ior
          rFLAGS
@@ -537,7 +537,7 @@
        [('call 'consargs)
         (values 'fastcall
                 (bitwise-ior rFLAGS
-                             (register-set 'r10 'r11 'r12))
+                             (register-set 'r10 'r11 'r12 'r13))
                 (bitwise-ior (register-set 'rax 'r10 'rsp)
                              (operand (cadr inst))))]
        [('call 'stop-and-copy)
@@ -548,7 +548,7 @@
                 (bitwise-ior rFLAGS
                              (register-set 'rax 'rcx 'rdx 'rsi 'rdi
                                            'r8 'r9 'r10 'r11 'r12
-                                           'r13 'r14 #;'r15))
+                                           'r13 #;'r14 #;'r15))
                 (bitwise-ior (register-set 'rdi 'rsp 'r13 'r14)
                              (operand (cadr inst))))]
        [('call (or 'copy-stack 'switch-stack))
@@ -756,7 +756,7 @@
      ;; Uses r15 so that the error handler can find where the error
      ;; came from.
      (values 'trap 0 (register 'r15)))
-    ((%comment %align %u8 nop)
+    ((%comment %align %u8 %equiv nop)
      (match inst
        [('%comment 'call call-type numargs . _)
         ;; FIXME: the code generator must also tell which stack

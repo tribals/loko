@@ -26,19 +26,17 @@
     (only (loko system $primitives) $box? $box-ref $box-type
           $object->fixnum
           $procedure-info $procedure-length $procedure-ref
-          $processor-data-ref
+          $pcb-ref
           $heap-remaining
           $valgrind)
     (loko match)
     (loko arch amd64 disassembler)
     (only (loko runtime context)
-          CPU-VECTOR:PROCESS-VECTOR
           PROCESS-VECTOR:STACK-TOP
           PROCESS-VECTOR:GARBAGE-COLLECTION-COUNT))
 
 (define (collections)
-  (vector-ref ($processor-data-ref CPU-VECTOR:PROCESS-VECTOR)
-              PROCESS-VECTOR:GARBAGE-COLLECTION-COUNT))
+  ($pcb-ref PROCESS-VECTOR:GARBAGE-COLLECTION-COUNT))
 
 (define (time-it what thunk)
   (define (print . x) (for-each display x) (newline))
