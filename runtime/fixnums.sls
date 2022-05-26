@@ -83,8 +83,8 @@
 (define (fxzero? x) (sys:fxzero? x))
 (define (fxpositive? x) (sys:fxpositive? x))
 (define (fxnegative? x) (sys:fxnegative? x))
-(define (fxodd? x) (not (fxzero? (fxand x #b1))))
-(define (fxeven? x) (fxzero? (fxand x #b1)))
+(define (fxodd? x) (sys:fxodd? x #b1))
+(define (fxeven? x) (sys:fxeven? x #b1))
 
 (define fxmax
   (case-lambda
