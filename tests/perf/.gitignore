@@ -2,5 +2,6 @@
 #
 # SPDX-License-Identifier: EUPL-1.2+
 
-fxbit-count
 cons*
+fxbit-count
+fxbit-set?

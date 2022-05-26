@@ -275,7 +275,7 @@
   (assert (fx>=? k 0))
   (if (fx>=? k (fx- (fixnum-width) 1))
       (fxnegative? n)
-      (not (sys:fxzero? (sys:fxand #b1 (sys:fxarithmetic-shift-right n k))))))
+      (eqv? #b1 (sys:fxand #b1 (sys:fxarithmetic-shift-right n k)))))
 
 (define (fxcopy-bit n k bit)
   (assert (fx<=? 0 bit 1))
