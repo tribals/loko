@@ -4,6 +4,62 @@ SPDX-FileCopyrightText: 2022 Göran Weinholt <goran@weinholt.se>
 SPDX-License-Identifier: EUPL-1.2+
 -->
 
+# Version 0.11.0
+
+This version is distributed under a different licence than previous
+versions. It fixes serious bugs, improves performance and adds
+features. Some notable changes follow. See git for a full list of
+changes.
+
+## New licence
+
+Loko Scheme is now licensed under the EUPL-1.2-or-later.
+See <https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12>
+for information on this licence.
+
+The EUPL-1.2 is a copyleft licence with a SaaS clause, but it's more
+suitable for Loko Scheme than the GNU AGPL was. The EUPL-1.2 follows a
+different legal tradition, wherein the SaaS aspects of the license
+apply to Loko Scheme itself; not to other code that happens to be
+compiled by Loko. Please refer to the manual for more details
+(available at <https://scheme.fail/manual/loko.html#Loko-License>).
+
+The source code is now also compliant with the REUSE
+specification: <https://reuse.software/spec/>.
+
+## Compiler
+
+* The `--verbose` flag makes Loko print information about the
+  compilation process.
+
+## Runtime
+
+* Fixed a serious bug in number->string for binary bases.
+* Fixed the return value of (angle -0.0).
+* Faster implementation of fxbit-count.
+* The native eol-style is now none. Automatic end-of-line conversion
+  is not done for this eol-style.
+
+## Drivers
+
+* There is a new AHCI driver that provides SATA support.
+* The video BIOS is copied from the system ROM if there is no
+  expansion ROM on the video card. This means framebuffer support is
+  available on more legacy PC systems than before.
+* Video now works on EFI-based PC systems running GRUB 2, and other
+  multiboot bootloaders that pass framebuffer information.
+* The virtio-net driver is no longer broken.
+* Work has been started on ACPI support, initially with an AML
+  interpreter.
+
+## Architecture support (amd64)
+
+* The process vector is now directly available via the r14 register.
+  The memory allocation information has been moved into this
+  structure, which frees up r13 for register allocation.
+* Fixed a crash that could be triggered by using rest arguments when
+  there's so little free heap memory that the GC is invoked.
+
 # Version 0.10.0
 
 This version fixes bugs, improves performance and adds features.

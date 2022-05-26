@@ -197,8 +197,9 @@ difficult in practice. The EUPL gets around this problem.
 @item
 The files under the srfi directory are published under the terms of
 the MIT license. This license is conventional for SRFI implementations
-and makes it easier to adapt them for use as reference
-implementations.
+and makes it easier to adapt them for use with other Scheme
+implementations, which you are encouraged to do. Just don't remove the
+copyright and licence notices.
 
 @end itemize
 
