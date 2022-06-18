@@ -84,7 +84,7 @@
     ;; Do NOT clobber the stack, it's a Scheme stack!
 
     (swapgs)
-    (cmp (mem64+ gs ,(* 8 CPU-VECTOR:USTATE)) 0)
+    (cmp (mem64+ gs ,(pvec CPU-VECTOR:USTATE)) 0)
     (jne syscall-usermode-vector)       ;usermode?
 
     (cmp rax ,NR-hlt)
@@ -112,11 +112,11 @@
     ;; stack belongs to usermode, the usermode page table is active.
     ;; Arguments are in rax rdi rsi rdx r10 r8 r9. Saved rflags are in
     ;; r11, saved rip is in rcx.
-    (mov (mem64+ gs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-VECTOR)) ,(immediate -1))
-    (mov (mem64+ gs ,(* 8 CPU-VECTOR:SCRATCH)) rsp)
+    (mov (mem64+ gs ,(pvec CPU-VECTOR:LAST-INTERRUPT-VECTOR)) ,(immediate -1))
+    (mov (mem64+ gs ,(pvec CPU-VECTOR:SCRATCH)) rsp)
 
     ;; Find the ustate and update the data for syscall-usermode-run.
-    (mov rsp (mem64+ gs ,(* 8 CPU-VECTOR:USTATE)))
+    (mov rsp (mem64+ gs ,(pvec CPU-VECTOR:USTATE)))
     (sar rsp ,(shift 'fixnum))
     (mov (mem64+ rsp ,USTATE:RBP) rbp)
     (lea rbp (mem64+ rsp ,USTATE:RBP))  ;hacky
@@ -124,11 +124,11 @@
 
     ;; Save data for iretq
     (push ,pc-segments:data-PL3)                 ;SS
-    (push (mem64+ gs ,(* 8 CPU-VECTOR:SCRATCH))) ;RSP
+    (push (mem64+ gs ,(pvec CPU-VECTOR:SCRATCH))) ;RSP
     (push r11)                                   ;RFLAGS
     (push ,pc-segments:code-PL3)                 ;CS
     (push rcx)                                   ;RIP
-    (mov (mem64+ gs ,(* 8 CPU-VECTOR:SCRATCH)) 0)
+    (mov (mem64+ gs ,(pvec CPU-VECTOR:SCRATCH)) 0)
 
     ;; Save the process state and switch back to the scheduler. For
     ;; reasons, RBP should point to RBP.
@@ -242,7 +242,7 @@
 
     ;; RBP layout: RBP RIP CS RFLAGS RSP SS
     ;; Find the ustate and update the data for syscall-usermode-run.
-    (mov rsp (mem64+ gs ,(* 8 CPU-VECTOR:USTATE)))
+    (mov rsp (mem64+ gs ,(pvec CPU-VECTOR:USTATE)))
     (sar rsp ,(shift 'fixnum))
     (add rsp ,USTATE-IRET-TOP)
 
@@ -264,9 +264,9 @@
     (lidt (mem+ idtr))          ;restore the normal interrupt handlers
 
     ;; No longer running from usermode
-    (mov rdi (mem64+ gs ,(* 8 CPU-VECTOR:USTATE)))
+    (mov rdi (mem64+ gs ,(pvec CPU-VECTOR:USTATE)))
     (sar rdi ,(shift 'fixnum))
-    (mov (mem64+ gs ,(* 8 CPU-VECTOR:USTATE)) 0)
+    (mov (mem64+ gs ,(pvec CPU-VECTOR:USTATE)) 0)
 
     ;; Save the usermode FSBASE and GSBASE
     (mov ecx ,(MSR IA32_FS_BASE))
@@ -295,7 +295,7 @@
     (wrmsr)
 
     ;; Return to the scheduler. Restore the stack and the GP registers.
-    (mov rsp (mem64+ gs ,(* 8 CPU-VECTOR:SCHEDULER-SP)))
+    (mov rsp (mem64+ gs ,(pvec CPU-VECTOR:SCHEDULER-SP)))
     (sar rsp ,(shift 'fixnum))
     (mov (mem64+ ,%cpu ,(pvec CPU-VECTOR:SCHEDULER-SP)) 0)
     (xor rax rax)                       ;returned from sys_urun

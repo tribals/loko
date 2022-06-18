@@ -360,12 +360,12 @@
     (%label fault-usermode-PF*)
     (swapgs)
     (sal (mem64+ rsp) ,(shift 'fixnum))
-    (pop (mem64+ gs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-CODE)))
-    (mov (mem64+ gs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-VECTOR)) ,(immediate 14))
+    (pop (mem64+ gs ,(pvec CPU-VECTOR:LAST-INTERRUPT-CODE)))
+    (mov (mem64+ gs ,(pvec CPU-VECTOR:LAST-INTERRUPT-VECTOR)) ,(immediate 14))
     (push rax)
     (mov rax cr2)
     (sal rax ,(shift 'fixnum))
-    (mov (mem64+ gs ,(* 8 CPU-VECTOR:LAST-FAULTING-ADDRESS)) rax)
+    (mov (mem64+ gs ,(pvec CPU-VECTOR:LAST-FAULTING-ADDRESS)) rax)
     (pop rax)
     (jmp syscall-usermode-resume)
 
@@ -375,8 +375,8 @@
                     `((%label ,label)
                       (swapgs)
                       (sal (mem64+ rsp) ,(shift 'fixnum))
-                      (pop (mem64+ gs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-CODE)))
-                      (mov (mem64+ gs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-VECTOR))
+                      (pop (mem64+ gs ,(pvec CPU-VECTOR:LAST-INTERRUPT-CODE)))
+                      (mov (mem64+ gs ,(pvec CPU-VECTOR:LAST-INTERRUPT-VECTOR))
                            ,(immediate vector-number))
                       (jmp syscall-usermode-resume)))
                   '(10 11 12 13 17)
@@ -391,7 +391,7 @@
     (%align 16)
     (%label int-usermode-generic)
     (swapgs)
-    (pop (mem64+ gs ,(* 8 CPU-VECTOR:LAST-INTERRUPT-VECTOR))) ;save vector number
+    (pop (mem64+ gs ,(pvec CPU-VECTOR:LAST-INTERRUPT-VECTOR))) ;save vector number
     (jmp syscall-usermode-resume)))
 
 (define (data)
