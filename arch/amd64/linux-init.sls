@@ -248,11 +248,12 @@
           (sys_mmap addr length prot flags fd offset)))))
 
 (define (linux-init-heap memory-map)
-  ;; Just a modest little heap for use with dma-allocate/dma-free on
-  ;; Linux.
+  ;; A heap for use with dma-allocate/dma-free on Linux. Would be
+  ;; better if this could grow dynamically, but in practice this
+  ;; largish heap uses very little memory until it is actually used.
   (define tiny-heap
     (let ((base (* 4 1024 1024 1024))
-          (size (* 2 1024 1024)))
+          (size (* 512 1024 1024)))
       (mmap-mark! memory-map base size (fxior PROT_READ PROT_WRITE) 'dma-heap #f)
       (linux-mmap-huge-maybe base size (fxior PROT_READ PROT_WRITE)
                              (fxior MAP_PRIVATE MAP_FIXED MAP_ANONYMOUS)
