@@ -261,6 +261,7 @@ install: all
 	$(INSTALL) -m 0644 drivers/ps2/mouse.sls         $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers/ps2
 
 	$(INSTALL) -m 0644 lib/apropos.sls               $(DESTDIR)$(PREFIX)/share/r6rs/loko
+	$(INSTALL) -m 0644 lib/dlists.sls                $(DESTDIR)$(PREFIX)/share/r6rs/loko
 	$(INSTALL) -m 0644 lib/match.sls                 $(DESTDIR)$(PREFIX)/share/r6rs/loko
 	$(INSTALL) -m 0644 lib/queues.sls                $(DESTDIR)$(PREFIX)/share/r6rs/loko
 	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/loko/font
@@ -276,6 +277,11 @@ install: all
 	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/loko/kernel
 	$(INSTALL) -m 0644 kernel/binfmt-elf.sls         $(DESTDIR)$(PREFIX)/share/r6rs/loko/kernel
 	$(INSTALL) -m 0644 kernel/osabi-linux.sls        $(DESTDIR)$(PREFIX)/share/r6rs/loko/kernel
+
+	$(INSTALL) -m 0644 valand/valand.sls             $(DESTDIR)$(PREFIX)/share/r6rs/loko
+	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/loko/valand
+	$(INSTALL) -m 0644 valand/valand/drawing.sls     $(DESTDIR)$(PREFIX)/share/r6rs/loko/valand
+	$(INSTALL) -m 0644 valand/valand/internal.sls    $(DESTDIR)$(PREFIX)/share/r6rs/loko/valand
 
 	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/srfi
 	$(INSTALL) -m 0644 srfi/19.loko.sls              $(DESTDIR)$(PREFIX)/share/r6rs/srfi/%3a19.loko.sls

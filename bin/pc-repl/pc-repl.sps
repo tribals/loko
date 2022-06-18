@@ -1,7 +1,7 @@
 #!/usr/bin/env scheme-script
 ;; SPDX-License-Identifier: EUPL-1.2+
-;; Loko Scheme PC bare-metal graphical REPL
-;; Copyright © 2019-2021 Göran Weinholt
+;; Loko Scheme PC bare-metal GUI
+;; Copyright © 2019-2022 Göran Weinholt
 #!r6rs
 
 ;;; REPL that runs on a framebuffer.
@@ -10,13 +10,11 @@
 
 (import
   (rnrs)
-  (rnrs eval)
-  (rnrs mutable-strings)
-  (only (loko) parameterize make-parameter pretty-print include library-directories
-        port-buffer-mode-set!)
-  (only (loko system r7rs) current-output-port* current-input-port* current-error-port*)
+  (srfi :98)
+
+  (only (loko) parameterize include library-directories)
   (loko match)
-  (loko queues)
+
   (loko system fibers)
   (loko system logging)
   (loko system time)
@@ -24,9 +22,7 @@
 
   (only (loko system $primitives) $void?)
   (only (loko runtime repl) banner repl)
-  (only (loko system r7rs) current-output-port* current-error-port*)
-
-  (only (psyntax expander) interaction-environment new-interaction-environment)
+  (only (loko system r7rs) current-output-port* current-input-port* current-error-port*)
 
   (loko drivers pci)
   (loko drivers video bga)
@@ -69,7 +65,7 @@
   (fs partitions mbr)
   (fs partitions gpt)
   (fs fatfs)
-  (only (loko system $host) install-vfs dma-allocate)
+  (only (loko system $host) install-vfs)
 
   (loko net internet)
   (loko net dhcpv4-client)
@@ -80,12 +76,16 @@
   (loko drivers net rtl8169)
   (loko drivers net virtio)
 
-  (loko kernel osabi-linux)
-  (srfi :98)
+  (loko valand)
+  (loko valand drawing)
 
-  (text-mode console)
-  (text-mode console events)
-  (text-mode console model))
+  (loko pc-repl repl-window)
+  (text-mode console events))
+
+(define devs (pci-scan-bus #f))
+
+(define font-h 13)
+(define font-w 6)
 
 (define (log/x severity . x*)
   (send-log severity
@@ -97,23 +97,9 @@
 (define (log/info . x*) (apply log/x INFO x*))
 (define (log/error . x*) (apply log/x ERROR x*))
 
-(define devs (pci-scan-bus #f))
-
-(define font-h 13)
-(define font-w 6)
-
 ;;; VBE graphics or Bochs Graphics Array
 
-;; TODO: Make a nice API for getting any kind of fb working, with a
-;; mouse. Could be based on the direct rendering manager API, it seems
-;; pretty solid.
-
-(define w 1024)
-(define h 768)
-(define fb-bpp 32)
-(define fb-pitch (* w (/ fb-bpp 8)))
-
-(define framebuffer
+(define the-display
   (cond
 
     ((get-environment-variable "BOOT_FRAMEBUFFER") =>
@@ -121,18 +107,22 @@
        (display "Using the framebuffer from the bootloader information...\n")
        (match (read (open-string-input-port fbinfo))
          [(addr width height bpp pitch color-info)
-          (set! w width)
-          (set! h height)
-          (set! fb-bpp bpp)
-          (set! fb-pitch pitch)
-          addr])))
+          ;; FIXME: use bpp and color-info
+          (let ((format VL_FORMAT_XRGB8888))
+            (make-vl_display (make-vl_buffer width height pitch addr format)))])))
 
     ((find probe·pci·bga? devs) =>
      (lambda (dev)
        (display "Initializing Bochs graphics...\n")
-       (let ((bga (make·pci·bga dev)))
-         (bga-set-mode bga w h fb-bpp #t #t)
-         (bga-framebuffer-address bga))))
+       (let ((bga (make·pci·bga dev))
+             (width 1920)
+             (height 1080)
+             (bpp 32)
+             (format VL_FORMAT_XRGB8888))
+         (bga-set-mode bga width height bpp #t #t)
+         (let* ((stride (* width 4))
+                (addr (bga-framebuffer-address bga)))
+           (make-vl_display (make-vl_buffer width height stride addr format))))))
 
     ;; XXX: This needs to be commented out for this to work work with
     ;; UEFI on QEMU. It triggers some really weird bug when the
@@ -140,7 +130,9 @@
     ((find probe·pci·vbe? devs) =>
      (lambda (dev)
        (display "Attempting to set a graphics mode with VBE...\n")
-       (let ((VBE (make·pci·vbe dev)))
+       (let ((VBE (make·pci·vbe dev))
+             (width 1024)
+             (height 768))
          (define (get-modes vbe)
            (let ((BIOS (vbe-bios vbe))
                  (info (vbe-supervga-info vbe)))
@@ -160,8 +152,8 @@
                      modes)
            (cond
              ((find (lambda (info)
-                      (and (eqv? (supervga-mode-XResolution info) w)
-                           (eqv? (supervga-mode-YResolution info) h)
+                      (and (eqv? (supervga-mode-XResolution info) width)
+                           (eqv? (supervga-mode-YResolution info) height)
                            (eqv? (supervga-mode-BitsPerPixel info) 32)
                            (eqv? (supervga-mode-MemoryModel info) 6)))
                     modes)
@@ -175,12 +167,17 @@
                            (vector-sort (lambda (x y) (> (car x) (car y)))
                                         (hashtable-keys supported-modes))))
                 (vesa-set-mode (vbe-bios VBE) (supervga-mode-Number mode) 'lfb #f #f)
-                (let ((modeinfo (vesa-get-mode-info (vbe-bios VBE)
-                                                    (vesa-get-mode (vbe-bios VBE)))))
-                  ;; TODO: the mode info has a bunch of more information
-                  ;; about the layout of the framebuffer that can't just be
-                  ;; ignored like it is here.
-                  (supervga-mode-PhysBasePtr modeinfo))))
+                (let* ((modeinfo (vesa-get-mode-info (vbe-bios VBE)
+                                                     (vesa-get-mode (vbe-bios VBE))))
+                       ;; TODO: Support other graphics modes (at least
+                       ;; 16- and 24-bit graphics)
+                       (format VL_FORMAT_XRGB8888))
+                  (make-vl_display
+                   (make-vl_buffer (supervga-mode-XResolution modeinfo)
+                                   (supervga-mode-YResolution modeinfo)
+                                   (supervga-mode-BytesPerScanLine modeinfo)
+                                   (supervga-mode-PhysBasePtr modeinfo)
+                                   format)))))
              (else
               (display "Did not find a suitable direct color graphics mode\n")
               (display modes)
@@ -190,112 +187,36 @@
     (else
      (error #f "Could not find a graphical framebuffer"))))
 
-(define fb-size (fxand -4 (fx+ 3 (fx* h fb-pitch))))
+;;; Valand setup
 
-(define framebuffer-copy
-  (let ((&buf (dma-allocate fb-size -16)))
-    (do ((i 0 (fx+ i 4)))
-        ((fx>=? i (fx* h fb-pitch)))
-      (put-mem-u32 (fx+ &buf i) 0))
-    &buf))
+(vl_display-initialize! the-display)
 
-(define set-pixel
-  (case fb-bpp
-    ((16)
-     (lambda (x y c)
-       (let ((offset (fx+ (fx* fb-pitch y) (fx* x 2))))
-         (when (fx<? 0 offset fb-size)
-           (let ((addr (fx+ framebuffer-copy offset)))
-             (put-mem-u16 addr c))))))
-    ((24)
-     (lambda (x y c)
-       (let ((offset (fx+ (fx* fb-pitch y) (fx* x 3))))
-         (when (fx<? 0 offset fb-size)
-           (let ((addr (fx+ framebuffer-copy offset)))
-             (put-mem-u8 addr (fxbit-field c 0 8))
-             (put-mem-u8 (fx+ addr 1) (fxbit-field c 8 16))
-             (put-mem-u8 (fx+ addr 2) (fxbit-field c 16 24)))))))
-    ((32)
-     (lambda (x y c)
-       (let ((offset (fx+ (fx* fb-pitch y) (fx* x 4))))
-         (when (fx<? 0 offset fb-size)
-           (put-mem-u32 (fx+ framebuffer-copy offset) c)))))
-    (else
-     (error #f "Framebuffer bpp not supported" fb-bpp))))
+(define mouse-surface
+  (vl_display-find-reverse the-display ID-CURSOR-START))
 
-;; Mouse pointer by Paer Martinsson
-(include "pointer.scm")
+(begin
+  (define backsurf (vl_display-find-reverse the-display ID-BACKGROUND))
+  (define menusurf (vl_display-find-reverse the-display ID-SYSTEM-MENU))
 
-(define mouse-x (div w 2))
-(define mouse-y (div h 2))
-(define mouse-w 32)
-(define mouse-h 32)
-(define mouse-hx 0)
-(define mouse-hy 0)
+  (let ()
+    (vl_buffer-draw-horizontal-gradient (vl_surface-buffer backsurf)
+                                        0 0 0   0 .58 .58)
+    (vl_surface-damage! backsurf))
 
-(define bounding-box                    ;x0,y0--x1,y2
-  (vector #f #f #f #f))
+  (let ((mouse-w 32)
+        (mouse-h 32))
+    ;; Mouse pointer by Paer Martinsson
+    (include "pointer.scm")
+    (let ((buf (vl_surface-buffer mouse-surface)))
+      (vl_buffer-fill! buf (vl_buffer-color/argb buf 0 0 0 0))
+      (vl_buffer-copy-from-bytevector buf 0 0 pointer
+                                      mouse-w mouse-h (* mouse-w 4)
+                                      VL_FORMAT_ARGB8888))
+    (vl_surface-damage! mouse-surface)
+    (vl_display-refill-z-buffer! the-display mouse-surface))
 
-(define (extend-bounding-box! x y)
-  (let ((x (fxmin (fxmax 0 x) (fx- w 1)))
-        (y (fxmin (fxmax 0 y) (fx- h 1))))
-    (match bounding-box
-      [#(x0 y0 x1 y1)
-       (cond ((not x0)
-              (vector-set! bounding-box 0 x)
-              (vector-set! bounding-box 1 y)
-              (vector-set! bounding-box 2 (fx+ x 1))
-              (vector-set! bounding-box 3 (fx+ y 1)))
-             (else
-              (vector-set! bounding-box 0 (fxmin x0 x))
-              (vector-set! bounding-box 1 (fxmin y0 y))
-              (vector-set! bounding-box 2 (fxmax x1 (fx+ x 1)))
-              (vector-set! bounding-box 3 (fxmax y1 (fx+ y 1)))))])))
-
-(define (framebuffer-redraw)
-  (when framebuffer
-    ;; Redraw all pixels within the bounding box
-    (match bounding-box
-      [#(x0 y0 x1 y1)
-       (when x0
-         (let ((bytes/pixel (div fb-bpp 8)))
-           (do ((y y0 (fx+ y 1))
-                (fy (fx* y0 fb-pitch) (fx+ fy fb-pitch)))
-               ((fx=? y y1))
-             (do ((idx (fxand -4 (fx+ fy (fx* x0 bytes/pixel)))
-                       (fx+ idx 4))
-                  (end (fxand -4 (fx+ 3 (fx+ fy (fx* x1 bytes/pixel))))))
-                 ((fx>=? idx end))
-               (put-mem-u32 (fx+ framebuffer idx) (get-mem-u32 (fx+ framebuffer-copy idx))))))
-         (vector-set! bounding-box 0 #f))])
-    ;; Draw the mouse pointer. Proper graphics hardware usually has some
-    ;; special way to do this.
-    (do ((y 0 (fx+ y 1)))
-        ((fx=? y mouse-h))
-      (do ((x 0 (fx+ x 1)))
-          ((fx=? x mouse-w))
-        (let ((x (fx+ mouse-x x)) (y (fx+ mouse-y y))
-              (c (bytevector-u32-ref pointer (fx* 4 (fx+ x (fx* y mouse-w))) (endianness little))))
-          (unless (eqv? 0 (fxarithmetic-shift-right c 24)) ;alpha
-            (when (and (fx<? -1 x w) (fx<? -1 y h))
-              (case fb-bpp
-                ((24)
-                 (let ((offset (fx+ (fx* fb-pitch y) (fx* x 3))))
-                   (put-mem-u8 (fx+ framebuffer offset) (fxbit-field c 0 8))
-                   (put-mem-u8 (fx+ framebuffer (fx+ offset 1)) (fxbit-field c 8 16))
-                   (put-mem-u8 (fx+ framebuffer (fx+ offset 2)) (fxbit-field c 16 24))))
-                ((32)
-                 (let ((offset (fx+ (fx* fb-pitch y) (fx* x 4))))
-                   (put-mem-u32 (fx+ framebuffer offset) c)))))))))))
-
-(define (move-mouse-cursor x y)
-  (extend-bounding-box! mouse-x mouse-y)
-  (extend-bounding-box! (fx+ mouse-x mouse-w) (fx+ mouse-y mouse-h))
-  (set! mouse-x x)
-  (set! mouse-y y)
-  (extend-bounding-box! mouse-x mouse-y)
-  (extend-bounding-box! (fx+ mouse-x mouse-w) (fx+ mouse-y mouse-h))
-  (framebuffer-redraw))
+  (vl_buffer-draw-system-menu (vl_surface-buffer menusurf) font font-w font-h)
+  (vl_surface-damage! menusurf))
 
 ;;; text-mode backend for the framebuffer
 
@@ -335,83 +256,12 @@
                            (driver·PS/2·hotplug port hotplug-channel))))))])
     (lp)))
 
-;; Convert a text-mode color to a framebuffer color
-(define (tm-color->fb-color c) c)
+(define *replwin* #f)
 
-(define (draw-character font x y fg bg ch)
-  (extend-bounding-box! x y)
-  (extend-bounding-box! (fx+ x font-w) (fx+ y font-h))
-  (let lp ((ch ch))
-    (let* ((i (char->integer ch))
-           (page-num (fxarithmetic-shift-right i 8)))
-      (cond ((fx<? page-num (vector-length font))
-             (let* ((page (vector-ref font page-num))
-                    (bitmap (and (vector? page)
-                                 (vector-ref page (fxand i #xff)))))
-               (if (bytevector? bitmap)
-                   (do ((i 0 (fx+ i 1)))
-                       ((fx=? i font-h))
-                     (do ((y (fx+ y i))
-                          (bitmask (bytevector-u8-ref bitmap i))
-                          (xm #x80 (fxarithmetic-shift-right xm 1))
-                          (xe (fx+ x font-w))
-                          (x x (fx+ x 1)))
-                         ((fx=? x xe))
-                       (let ((c (if (eqv? 0 (fxand xm bitmask))
-                                    (if (fx=? bg Default)
-                                        (fxdiv y 4)
-                                        bg)
-                                    (if (fx=? fg Default)
-                                        (rgb-color #xaa #xaa #xaa)
-                                        fg))))
-                         (set-pixel x y c))))
-                   (lp #\nul))))
-            (else
-             (lp #\nul))))))
-
-(define text-cursor-color Gray)
-
-(define text-mode-event-ch (make-channel))
-
-(define (framebuffer-textmode-backend)
-  (define cols (fxdiv w font-w))
-  (define rows (fxdiv h font-h))
-  (lambda (cmd arg)
-    (case cmd
-      [(get-size)
-       (values cols rows w h)]
-      [(init)
-       #f]
-      [(update redraw)
-       (let* ((c arg)
-              ;; Cursor location in absolute coordinates
-              (cx (fx+ (console-x c) (console-x1 c)))
-              (cy (fx+ (console-y c) (console-y1 c))))
-         (assert (fx=? cols (console-full-cols c)))
-         (assert (fx=? rows (console-full-rows c)))
-         (do ((y 0 (fx+ y 1))) ((fx=? y rows))
-           (let ((ch-y (fx* font-h y)))
-             (when (console-row-dirty? c y 'absolute)
-               (let-values ([(buf mbuf fgbuf bgbuf abuf idx) (%index/nowin c 0 y)])
-                 (do ((x 0 (fx+ x 1))) ((fx=? x cols))
-                   (if (and (eqv? x cx) (eqv? y cy))
-                       (draw-character font (fx* font-w cx) ch-y
-                                       (rgb-color 0 0 0) text-cursor-color
-                                       #\space)
-                       ;; TODO: Bold, italics, etc
-                       (let ((ch (text-ref buf (fx+ idx x))))
-                         (unless (textcell-unused? ch)
-                           (let ((fg (tm-color->fb-color (fg-ref fgbuf (fx+ idx x))))
-                                 (bg (tm-color->fb-color (bg-ref bgbuf (fx+ idx x))))
-                                 (ch-x (fx* font-w x)))
-                             (draw-character font ch-x ch-y fg bg ch))))))))))
-         (clear-console-dirty! c)
-         (set-console-dirty! c (console-y c))
-         (framebuffer-redraw))]
-      [(read-event)
-       (get-message text-mode-event-ch)]
-      [else
-       #f])))
+(define (send-text-mode-event event)
+  (when *replwin*
+    (put-message (replwin-text-mode-event-ch *replwin*)
+                 event)))
 
 (define (text-mode-keyboard&mouse-driver)
   (define (hid->key-symbol page usage)
@@ -452,7 +302,7 @@
   (let lp ()
     ;; XXX: It is tempting to separate the keyboard and the mouse, but
     ;; the user can hold modifiers on the keyboard while using the
-    ;; mouse
+    ;; mouse.
     (match (perform-operation
             (choice-operation
              (wrap-operation (get-operation
@@ -462,490 +312,27 @@
                               (keyboard-event-channel keyboard-manager))
                              (lambda (x) (cons 'kbd x)))))
       [('mouse . #(xd yd zd buttons _))
-       (let ((x (fxmax 0 (fxmin (* mouse-scale (fx- w 1)) (fx+ mouse-x xd))))
-             (y (fxmax 0 (fxmin (* mouse-scale (fx- h 1)) (fx+ mouse-y yd)))))
-         ;;(println (list x y 'mouse xd yd buttons))
-         (move-mouse-cursor x y)
-         (lp))]
+       ;; (println (list x y 'mouse xd yd buttons))
+       (vl_display-move-surface-relative! the-display mouse-surface
+                                          (round (* mouse-scale xd))
+                                          (round (* mouse-scale yd)))
+       (vl_display-render the-display)
+       (lp)]
       [('kbd . #(make/break _ page usage (leds mods key)))
        (let ((modifiers (hid->modifier-set leds mods)))
          (when (eq? make/break 'make)
            (cond
              ((hid->key-symbol page usage) =>
               (lambda (keysym)
-                (put-message text-mode-event-ch
-                             (make-key-press-event modifiers key keysym 'standard))))
+                (send-text-mode-event (make-key-press-event modifiers key keysym 'standard))))
              ((char? key)
-              (put-message text-mode-event-ch
-                           (make-key-press-event modifiers key key 'standard)))
+              (send-text-mode-event (make-key-press-event modifiers key key 'standard)))
              (else
-              (put-message text-mode-event-ch
-                           (make-unknown-event 'keyboard (list page usage key)))))))
+              (send-text-mode-event (make-unknown-event 'keyboard (list page usage key)))))))
        (lp)]
       [('kbd . event)
-       (put-message text-mode-event-ch (make-unknown-event 'keyboard event))
+       (send-text-mode-event (make-unknown-event 'keyboard event))
        (lp)])))
-
-(current-console (make-console (framebuffer-textmode-backend)))
-
-;;; the repl
-
-(define (buffer-channel in-ch out-ch len)
-  (define q (make-queue))
-  (assert (and (channel? in-ch) (channel? out-ch) (fixnum? len)))
-  (spawn-fiber
-   (lambda ()
-     (let lp ((qlen 0))
-       (match (perform-operation (choice-operation
-                                  (wrap-operation (get-operation in-ch)
-                                                  (lambda (x) (cons 'get x)))
-                                  (if (queue-empty? q)
-                                      (choice-operation)
-                                      (wrap-operation (put-operation out-ch (queue-front q))
-                                                      (lambda _ 'put)))))
-         [('get . msg)
-          (cond ((fx>? qlen len)
-                 ;; Drop the oldest message.
-                 (dequeue! q)
-                 (enqueue! q msg)
-                 (lp qlen))
-                (else
-                 (enqueue! q msg)
-                 (lp (fx+ qlen 1))))]
-         ['put
-          (dequeue! q)
-          (lp (fx- qlen 1))])))))
-
-(define (println/newlines str)
-  (let ((p (open-string-input-port str)))
-    (let lp ()
-      (let ((line (get-line p)))
-        (unless (eof-object? line)
-          (println line)
-          (lp))))))
-
-(define (print/write datum)
-  (print
-   (call-with-string-output-port
-     (lambda (p) (write datum p)))))
-
-;; TODO: Support styles on the standard implementation of print-condition
-(define (print-condition exn)
-  (cond ((condition? exn)
-         (let ((c* (simple-conditions exn)))
-           (text-color LightRed)
-           (println "An unhandled condition was raised:")
-           (do ((i 1 (fx+ i 1))
-                (c* c* (cdr c*)))
-               ((null? c*))
-             (let* ((c (car c*))
-                    (rtd (record-rtd c)))
-               (text-color Default)
-               (print " ")
-               (let loop ((rtd rtd))
-                 (text-attribute 'bold (eq? rtd (record-rtd c)))
-                 (print (record-type-name rtd))
-                 (text-attribute 'bold #f)
-                 (cond ((record-type-parent rtd) =>
-                        (lambda (rtd)
-                          (unless (eq? rtd (record-type-descriptor &condition))
-                            (print " ")
-                            (loop rtd))))))
-               (let loop ((rtd rtd))
-                 (do ((f* (record-type-field-names rtd))
-                      (i 0 (fx+ i 1)))
-                     ((fx=? i (vector-length f*))
-                      (cond ((record-type-parent rtd) => loop)))
-                   (println)
-                   (print "  ")
-                   (text-color Default)
-                   (text-attribute 'italic #t)
-                   (print (vector-ref f* i))
-                   (print ": ")
-                   (text-attribute 'italic #f)
-                   (let ((x ((record-accessor rtd i) c)))
-                     (cond ((and (eq? rtd (record-type-descriptor &irritants))
-                                 (pair? x) (list? x))
-                            (print "(")
-                            (let ((list-x (wherex)))
-                              (text-color LightRed)
-                              (print/write (car x))
-                              (for-each (lambda (value)
-                                          (println)
-                                          (gotoxy list-x (wherey))
-                                          (print/write value))
-                                        (cdr x)))
-                            (text-color Default)
-                            (print ")"))
-                           (else
-                            (text-color LightRed)
-                            (print/write x)))))))
-             (println))))
-        (else
-         (println "A non-condition object was raised:")
-         (print/write exn))))
-
-(define tui-output-ch (make-channel))
-
-(define (make-console-output-port color bufmode)
-  (define id "console")
-  (define (write! str start count)
-    ;; TODO: Parse ANSI codes
-    (put-message tui-output-ch (list color (substring str start (+ start (min 200 count)))))
-    count)
-  (letrec ((close
-            (lambda ()
-              ;; TODO: Maybe it's better to allow this and then repair it
-              (error 'close-port "Closing the console ports is not permitted" p)))
-           (p (make-custom-textual-output-port id write! #f #f close)))
-    (port-buffer-mode-set! p bufmode)
-    p))
-
-(current-output-port* (make-console-output-port Default (buffer-mode line)))
-(current-error-port* (make-console-output-port LightRed (buffer-mode none)))
-
-(define (eval-expr datum env)
-  (call/cc
-    (lambda (k)
-      (with-exception-handler
-        (lambda (exn)
-          (send-log WARNING
-                    (call-with-string-output-port
-                      (lambda (p)
-                        (display "Exception from the expression " p)
-                        (write datum p)))
-                    'EXCEPTION exn)
-          (when (serious-condition? exn)
-            (k #t)))
-        (lambda ()
-          (call-with-values
-            (lambda ()
-              (let-values ((v* (eval datum env)))
-                (flush-output-port (current-output-port))
-                (flush-output-port (current-error-port))
-                (apply values v*)))
-            (case-lambda
-              ((x)
-               (unless ($void? x)
-                 (pretty-print x)))
-              (() #f)
-              (x*
-               (for-each pretty-print x*))))
-          (flush-output-port (current-output-port))
-          (flush-output-port (current-error-port)))))))
-
-(define (spawn-program cmdline)
-  ;; XXX: This is a pretty cheap command line parser that's just meant
-  ;; to be used to launch some initial program which then does more
-  ;; advanced shell stuff.
-  (define (parse-cmdline cmdline)
-    (let ((p (open-string-input-port cmdline)))
-      (let f ()
-        (let-values ([(strp extract) (open-string-output-port)])
-          (let lp ((prev #f))
-            (let ((c (get-char p)))
-              (cond ((eof-object? c)
-                     (if prev
-                         (list (extract))
-                         '()))
-                    ((char-whitespace? c)
-                     (cond
-                       ((not prev)
-                        (lp prev))
-                       ((char-whitespace? prev)
-                        (lp c))
-                       (else
-                        (cons (extract) (f)))))
-                    ((eqv? c #\")
-                     (let lp* ()
-                       (let ((c (get-char p)))
-                         (cond ((eof-object? c)
-                                (error 'spawn-program "Unterminated quote" cmdline))
-                               ((eqv? c #\")
-                                (cons (extract) (f)))
-                               (else
-                                (put-char strp c)
-                                (lp*))))))
-                    (else
-                     (put-char strp c)
-                     (lp c)))))))))
-  (guard (exn
-          ((serious-condition? exn)
-           (send-log ERROR "Command start failed"
-                     'EXCEPTION exn)))
-    (let ((command-line (parse-cmdline cmdline)))
-      (when (null? command-line)
-        (error 'spawn-program "Empty command line" cmdline))
-      (spawn-linux-process (car command-line)
-                           (map string->utf8 command-line)
-                           (map (lambda (var)
-                                  (string->utf8
-                                   (string-append (car var) "=" (cdr var))))
-                                (get-environment-variables))))))
-
-(define env (make-parameter #f))
-
-(define (tui)
-  (define log-ch (make-channel))
-  (define event-ch (make-channel))
-  (define line "")
-  (define cur 0)
-  (define prev #f)
-  (define prompty (wherey))
-  (define outputx 0)
-  (define outputy (wherey))
-  (define visible-severity INFO)
-
-  (define (redraw-prompt)
-    (gotoxy 0 prompty)
-    (text-color LightGreen)
-    (print "> ")
-    (let ((prompt-width (wherex)))
-      (text-color Default)
-      (print line)
-      (clreol)
-      (gotoxy (fx+ cur prompt-width) (wherey))))
-
-  ;; Receive logs, with buffering
-  (current-log-callback
-   (let ((logw-ch (make-channel)))
-     (buffer-channel logw-ch log-ch 100)
-     (lambda (e) (put-message logw-ch e))))
-  ;; Receive text-mode events
-  (spawn-fiber (lambda ()
-                 (let lp ()
-                   (put-message event-ch (read-event))
-                   (lp))))
-
-  ;; TODO: This process should receive messages for windows, wait for
-  ;; input and dispatch it to either another process or the window
-  ;; handling, and output screen updates.
-
-  (redraw-prompt)
-
-  (unless (interaction-environment)
-    (interaction-environment (new-interaction-environment)))
-  (do ((stop #f)) (stop)
-    (match (perform-operation
-            (choice-operation
-             (wrap-operation (get-operation log-ch) (lambda (x) (cons 'log x)))
-             (wrap-operation (get-operation event-ch) (lambda (x) (cons 'event x)))
-             (wrap-operation (get-operation tui-output-ch) (lambda (x) (cons 'output x)))))
-      ;; An input event
-      [('event . ev)
-
-       (set! text-cursor-color Gray)
-
-       (when #f
-         ;; Debug event handling
-         (cond
-           ((key-press-event? ev)
-            (log/debug (list 'press (enum-set->list (keyboard-event-mods ev))
-                             (keyboard-event-char ev) (keyboard-event-key ev)
-                             (keyboard-event-location ev))))
-           ((unknown-event? ev)
-            (log/debug (list 'unknown (unknown-event-source ev)
-                             (if (integer? (unknown-event-data ev))
-                                 (number->string (unknown-event-data ev) 16)
-                                 (unknown-event-data ev)))))
-           (else
-            (log/debug ev))))
-
-       (cond
-         ((and (key-press-event? ev)
-               (enum-set=? (keyboard-event-mods ev) (modifier-set ctrl))
-               (eqv? (keyboard-event-key ev) #\l))
-          (clrscr)
-          (set! prompty 0)
-          (set! outputx 0)
-          (set! outputy 0))
-
-         ((resize-event? ev)
-          #f)
-
-         ((and (key-press-event? ev)
-               (or (and
-                     (enum-set=? (keyboard-event-mods ev) (modifier-set ctrl))
-                     (eqv? (keyboard-event-key ev) #\a))
-                   (eq? (keyboard-event-key ev) 'Home)))
-          (set! cur 0))
-
-         ((and (key-press-event? ev)
-               (or (and
-                     (enum-set=? (keyboard-event-mods ev) (modifier-set ctrl))
-                     (eqv? (keyboard-event-key ev) #\e))
-                   (eq? (keyboard-event-key ev) 'End)))
-          (set! cur (string-length line)))
-
-         ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'Backspace)
-               (enum-set=? (enum-set-difference (keyboard-event-mods ev)
-                                                (modifier-set shift))
-                           (modifier-set)))
-          (unless (eqv? cur 0)
-            (set! line (string-append (substring line 0 (fx- cur 1))
-                                      (substring line cur (string-length line))))
-            (set! cur (fx- cur 1))))
-
-         ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'ArrowLeft)
-               (not (keyboard-event-has-modifiers? ev)))
-          (unless (eqv? cur 0)
-            (set! cur (fx- cur 1))))
-
-         ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'ArrowRight)
-               (not (keyboard-event-has-modifiers? ev)))
-          (unless (eqv? cur (string-length line))
-            (set! cur (fx+ cur 1))))
-
-         ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'ArrowUp)
-               (not (keyboard-event-has-modifiers? ev)))
-          (set! line prev)
-          (set! cur (string-length line)))
-
-         ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'Tab)
-               (not (keyboard-event-has-modifiers? ev)))
-          #f)
-
-         ((and (key-press-event? ev) (eq? (keyboard-event-key ev) 'Enter)
-               (not (keyboard-event-has-modifiers? ev)))
-          (cond
-            ((equal? line ""))
-
-            ((char=? (string-ref line 0) #\@)
-             ;; Program invocation
-             (set! prev line)
-             (let ((cmdline (substring line 1 (string-length line))))
-               (set! line "")
-               (set! cur 0)
-               (println)
-               (clreol)
-               (set! prompty (wherey))
-               (set! outputx 0)
-               (set! outputy (wherey))
-               (spawn-program cmdline)))
-
-            (else
-             ;; Scheme expression
-             (set! prev line)
-             (call/cc
-               (lambda (k)
-                 (guard (exn ((lexical-violation? exn)
-                              (set! text-cursor-color LightRed)
-                              (k #t)))
-                   (let* ((line-p (open-string-input-port line))
-                          (datum (read line-p)))
-                     (set! line (if (port-eof? line-p) "" (get-string-all line-p)))
-                     (set! cur 0)
-                     (println)
-                     (clreol)
-                     (set! prompty (wherey))
-                     (set! outputx 0)
-                     (set! outputy (wherey))
-                     (spawn-fiber
-                      (lambda ()
-                        (eval-expr datum (interaction-environment))
-                        (update-screen+time))))))))))
-
-         ((and (key-press-event? ev) (eq? (keyboard-event-char ev) #\+)
-               (enum-set=? (keyboard-event-mods ev) (modifier-set ctrl)))
-          (unless (eqv? visible-severity DEBUG)
-            (set! visible-severity (fx+ visible-severity 1))))
-
-         ((and (key-press-event? ev) (eqv? (keyboard-event-char ev) #\-)
-               (enum-set=? (keyboard-event-mods ev) (modifier-set ctrl)))
-          (unless (eqv? visible-severity EMERGENCY)
-            (set! visible-severity (fx- visible-severity 1))))
-
-         ((and (key-press-event? ev) (keyboard-event-char ev)) =>
-          (lambda (char)
-            (set! line (string-append (substring line 0 cur)
-                                      (string char)
-                                      (substring line cur (string-length line))))
-            (set! cur (fx+ cur 1)))))
-
-       ;; Update the screen immediately after handling user input
-       (redraw-prompt)
-       (update-screen+time)]
-
-      [('log . e)
-       (let ((severity (cdr (assq 'SEVERITY e)))
-             (message (cdr (assq 'MESSAGE e)))
-             (subsystem (cond ((assq 'SUBSYSTEM e) => cdr)
-                              (else #f))))
-         (when (fx<=? severity visible-severity)
-           (gotoxy 0 prompty)
-           (clreol)
-           (gotoxy outputx outputy)
-
-           (cond ((assq 'JIFFY e) =>
-                  (lambda (x)
-                    (text-color Gray)
-                    (print (cdr x))
-                    (print " "))))
-           (when subsystem
-             (text-color DarkGray)
-             (print subsystem)
-             (print " "))
-           (text-color Default)
-           (print "[")
-           (cond ((eqv? severity DEBUG) (text-color White))
-                 ((eqv? severity INFO) (text-color LightGreen))
-                 ((eqv? severity ERROR) (text-color LightRed))
-                 ((eqv? severity WARNING) (text-color Yellow))
-                 ((eqv? severity CRITICAL) (text-color LightMagenta))
-                 (else (text-color Default)))
-           (print (severity->symbol severity))
-           (text-color Default)
-           (print "] ")
-           (println message)
-           (cond ((assq 'EXCEPTION e) =>
-                  (lambda (exn)
-                    (print-condition (cdr exn)))))
-           (set! outputx (wherex))
-           (set! outputy (wherey))
-           (unless (eqv? 0 outputx)
-             (println))
-
-           (set! prompty (wherey))))
-       (redraw-prompt)]
-
-      [('output color str)
-       (gotoxy 0 prompty)
-       (clreol)
-       (gotoxy outputx outputy)
-       (text-color color)
-       (do ((buf (make-string 1))
-            (i 0 (fx+ i 1)))
-           ((fx=? i (string-length str)))
-         (let ((c (string-ref str i)))
-           (cond ((eqv? c #\newline)
-                  (println))
-                 (else
-                  ;; XXX: The text-mode API is a bit unfortunate for
-                  ;; this particular use case.
-                  (string-set! buf 0 c)
-                  (print buf)))))
-       (set! outputx (wherex))
-       (set! outputy (wherey))
-       (unless (eqv? 0 outputx)
-         (println)
-         (when (fx=? outputy (wherey))
-           (set! outputy (fx- outputy 1))))
-       (set! prompty (wherey))
-       (redraw-prompt)])))
-
-(define (print-lines string)
-  (let ((p (open-string-input-port string)))
-    (let lp ()
-      (let ((line (get-line p)))
-        (unless (eof-object? line)
-          (println line)
-          (lp))))))
-
-(clrscr)
-(gotoxy 0 0)
-(text-color Gray)
-(print-lines (call-with-string-output-port banner))
-(update-screen)
 
 (spawn-fiber
  (lambda ()
@@ -955,37 +342,129 @@
 
 (spawn-fiber text-mode-keyboard&mouse-driver)
 
-(spawn-fiber tui)
+(spawn-fiber (lambda ()
+               (set! *replwin* (start-new-repl-window the-display 30 50 #f))))
 
-;;; Screen refresh
+#;
+(spawn-fiber (lambda ()
+               ;; FIXME: support for multiple repl windows
+               (start-new-repl-window the-display 30 450 #f)))
 
-(define update-screen+time
-  (let ((prev-time ""))
-    (lambda ()
-      ;; Always show the date and time in the upper-left corner of the screen
-      (let ((now (current-date)))
-        (let ((x (wherex)) (y (wherey))
-              (str (if (not now)
-                       "????-??-?? ??:?? UTC"
-                       (date->string now "~Y-~m-~d ~H:~M UTC"))))
-          (unless (string=? prev-time str)
-            (set! prev-time str)
-            (gotoxy (fx- (window-maxx) (string-length str)) 0)
-            (text-color Yellow)
-            (print str)
-            (gotoxy x y))))
-      ;; Get the screen contents onto the framebuffer
-      (update-screen))))
+(spawn-fiber (lambda ()
+               (start-new-repl-window the-display 550 50 #t)))
 
-(define (screen-refresh)
-  (extend-bounding-box! 0 0)
-  (extend-bounding-box! w h)
-  (let lp ()
-    (update-screen+time)
-    (sleep 1/10)
-    (lp)))
+;;; Raw fun
 
-;;; Real-time clock
+(define (run-lines-demo surface)
+  (define max-x (- (vl_surface-width surface) 5))
+  (define max-y (- (vl_surface-height surface) 5))
+  (define buf (vl_surface-buffer surface))
+  (define (color r g b)
+    (vl_buffer-color/rgb buf (/ r 255) (/ g 255) (/ b 255)))
+  (define colors                       ;Pastels.gpl from gimp 2.0
+    (vector (color 226 145 145)
+            (color 153 221 146)
+            (color 147 216 185)
+            (color 148 196 211)
+            (color 148 154 206)
+            (color 179 148 204)
+            (color 204 150 177)
+            (color 204 164 153)
+            (color 223 229 146)
+            (color 255 165 96)
+            (color 107 255 99)
+            (color 101 255 204)
+            (color 101 196 255)
+            (color 101 107 255)
+            (color 173 101 255)
+            (color 255 101 244)
+            (color 255 101 132)
+            (color 255 101 101)))
+  (define bg (vl_buffer-color/rgb buf 0 0 0))
+  (define-record-type line
+    (sealed #t)
+    (fields (mutable color)
+            (mutable x0) (mutable y0)
+            (mutable x1) (mutable y1)))
+  (define lines (make-vector 12))
+  (do ((i 0 (fx+ i 1)))
+      ((fx=? i (vector-length lines)))
+    (vector-set! lines i (make-line (vector-ref colors 0) 10 12 10 12)))
+  (vl_buffer-fill! (vl_surface-buffer surface) bg)
+  (vl_surface-damage! surface)
+  (let lp ((prev (vector-ref lines 0))
+           (idx 1)
+           (color-idx 0)
+           (dx0 2) (dy0 3) (dx1 4) (dy1 5))
+    (let ((line (vector-ref lines idx)))
+      (vl_buffer-draw-line (vl_surface-buffer surface)
+                           (line-x0 line) (line-y0 line)
+                           (line-x1 line) (line-y1 line)
+                           bg)
+      (line-color-set! line (vector-ref colors color-idx))
+      (line-x0-set! line (fx+ (line-x0 prev) dx0))
+      (line-y0-set! line (fx+ (line-y0 prev) dy0))
+      (line-x1-set! line (fx+ (line-x1 prev) dx1))
+      (line-y1-set! line (fx+ (line-y1 prev) dy1))
+      (vl_buffer-draw-line (vl_surface-buffer surface)
+                           (line-x0 line) (line-y0 line)
+                           (line-x1 line) (line-y1 line)
+                           (line-color line))
+      (vl_surface-damage! surface)
+      (sleep 1/16)
+      (letrec ((flip-x (lambda (x dx) (if (fx<=? 5 x max-x) dx (fx- dx))))
+               (flip-y (lambda (y dy) (if (fx<=? 5 y max-y) dy (fx- dy)))))
+        (lp line
+            (fxmod (fx+ idx 1) (vector-length lines))
+            (fxmod (fx+ color-idx 1) (vector-length colors))
+            (flip-x (line-x0 line) dx0)
+            (flip-y (line-y0 line) dy0)
+            (flip-x (line-x1 line) dx1)
+            (flip-y (line-y1 line) dy1))))))
+
+;; Run the lines demo as a dockapp.
+(let* ((y (- (vl_display-height the-display) 60))
+       (lines-dockapp
+        ;; FIXME: Valand should do automatic placing of dockapps
+        (vl_display-allocate-user-surface the-display VL_FORMAT_XRGB8888
+                                          61 y 60 60)))
+  (vl_display-add-dockapp-surface! the-display lines-dockapp)
+  (spawn-fiber (lambda ()
+                 (run-lines-demo lines-dockapp))))
+
+
+;;; Real-time clock dockapp
+
+(spawn-fiber
+ (lambda ()
+   (let* ((y (- (vl_display-height the-display) 60))
+          (clock-dockapp
+           (vl_display-allocate-user-surface the-display VL_FORMAT_XRGB8888
+                                             0 y 60 60)))
+     (vl_display-add-dockapp-surface! the-display clock-dockapp)
+     (let* ((buf (vl_surface-buffer clock-dockapp))
+            (bg (vl_buffer-color/rgb buf 0 0 0))
+            (fg (vl_buffer-color/rgb buf 1 1 1)))
+       (let lp ((prev #f))
+         (let* ((now (current-date))
+                (str (if (not now)
+                         "\n  ??:??\n\n????-??-??"
+                         (date->string now "\n  ~H:~MZ\n\n~Y-~m-~d\n"))))
+           (unless (equal? str prev)
+             (vl_buffer-fill! buf bg)
+             (let lp ((i 0) (x 0) (y 0))
+               (unless (eqv? i (string-length str))
+                 (let ((ch (string-ref str i)))
+                   (case ch
+                     ((#\linefeed)
+                      (lp (fx+ i 1) 0 (fx+ y font-h)))
+                     (else
+                      (vl_buffer-draw-character buf font x y font-w font-h
+                                                fg bg ch)
+                      (lp (fx+ i 1) (fx+ x font-w) y))))))
+             (vl_surface-damage! clock-dockapp))
+           (sleep 1)
+           (lp str)))))))
 
 (let ((rtc (make-rtc-device)))
   (spawn-fiber
@@ -995,7 +474,7 @@
    (lambda ()
      ;; Update the system clock from the RTC once at boot. (It's
      ;; certainly possible to do much better than this, but then you
-     ;; should look in to how NTP works).
+     ;; should look into how NTP works).
      (let retry ()
        (let-values ([(now ticks) (rtc-device-get-date rtc)])
          (cond (now
@@ -1005,7 +484,6 @@
                 (retry))))))))
 
 ;;; USB
-
 
 (define (find-hid-driver hiddev)
   (cond
@@ -1448,4 +926,8 @@
                    (driver·pci·uhci dev controller))))))
           devs)
 
-(screen-refresh)
+
+(let lp ()
+  (vl_display-render the-display)
+  (sleep 1/60)
+  (lp))

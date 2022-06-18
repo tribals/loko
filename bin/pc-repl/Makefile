@@ -8,7 +8,7 @@ export LOKO_SOURCE=$(ROOT)/.akku/lib
 SYSLINUX_LIB = /usr/lib/SYSLINUX
 SYSLINUX_MODS_BIOS = /usr/lib/syslinux/modules/bios
 OVMF_CODE = /usr/share/ovmf/OVMF.fd
-OVMF_VARS = /usr/share/ovmf/OVMF_VARS.fd
+OVMF_VARS = /usr/share/OVMF/OVMF_VARS.fd
 
 # Source files to be embedded in the image
 EMBED_SRC =
