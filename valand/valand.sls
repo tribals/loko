@@ -45,6 +45,7 @@
     vl_buffer-stride
     vl_buffer-&data
     vl_buffer-format
+    vl_buffer-size
     vl_buffer-color/rgb
     vl_buffer-color/argb
     vl_buffer-fill!
@@ -686,6 +687,9 @@
                         (dlist-tail (vl_display-surfaces disp))
                         surface)
   (vl_display-move-surface-relative! disp surface 0 0))
+
+(define (vl_buffer-size buf)
+  (fx* (vl_buffer-stride buf) (vl_buffer-height buf)))
 
 (define (vl_buffer-color/rgb buf r g b)
   (let ((format (vl_buffer-format buf)))
