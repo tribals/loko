@@ -22,6 +22,7 @@
   (import
     (rnrs)
     (srfi :98 os-environment-variables)
+    (loko queues)
     (only (loko runtime init) init-set!)
     (loko system unsafe)
     (loko arch amd64 pc-ap-boot)
@@ -536,7 +537,7 @@
   (protocol
    (lambda (p)
      (lambda (pid sp usermode? parent)
-       (p pid #f #f sp 'run #f #f #f '() usermode? parent)))))
+       (p pid #f #f sp 'run #f #f #f (make-queue) usermode? parent)))))
 
 (define (pcb-link! q np)
   (cond ((or (not q) (eq? q np))
@@ -567,15 +568,8 @@
            c))))
 
 (define (pcb-enqueue-message! pcb msg)
-  ;; TODO: real messages and real queues
   ;; (log/debug "Message to " (pcb-pid pcb) ":" (wrt msg))
-  (pcb-queue-set! pcb (cons msg (pcb-queue pcb))))
-
-(define (pcb-dequeue-message! pcb)
-  (let* ((rd (reverse (pcb-queue pcb)))
-         (ret (car rd)))
-    (pcb-queue-set! pcb (reverse (cdr rd)))
-    ret))
+  (queue-push! (pcb-queue pcb) msg))
 
 (define (nanoseconds->TSC cpu-freq t)
   ;; Converts from nanoseconds to CPU cycles.
@@ -669,12 +663,12 @@
                         (error 'scheduler
                                "A process is in the wait queue without a wait vector"
                                (pcb-pid pcb)))
-                      (cond ((not (null? (pcb-queue pcb)))
+                      (cond ((not (queue-empty? (pcb-queue pcb)))
                              (when wakeup
                                (vector-set! wv 1 (TSC->nanoseconds
                                                   cpu-freq
                                                   (- wakeup current-time))))
-                             (vector-set! wv 2 (pcb-dequeue-message! pcb))
+                             (vector-set! wv 2 (dequeue! (pcb-queue pcb)))
                              (set! *runq* (pcb-link! *runq* pcb))
                              (pcb-status-set! pcb 'runnable)
                              (pcb-wakeup-set! pcb #f)
@@ -723,7 +717,7 @@
          ;; TODO: if the queue is not empty, then take a message
          ;; immediately
          (let ((timeout (vector-ref msg 1)))
-           (cond ((null? (pcb-queue pcb))
+           (cond ((queue-empty? (pcb-queue pcb))
                   (when timeout
                     ;; Minimum wait in nanoseconds, unless awoken by a
                     ;; message.
@@ -738,7 +732,7 @@
                  (else
                   (let ((wv msg))
                     (vector-set! wv 1 timeout)
-                    (vector-set! wv 2 (pcb-dequeue-message! pcb))
+                    (vector-set! wv 2 (dequeue! (pcb-queue pcb)))
                     (pcb-msg-set! pcb 'message))))))
         ((allocate)
          (let ((size (vector-ref msg 1))
@@ -910,7 +904,7 @@
            (sys_hlt)
            (scheduler-loop))
           (else
-           ;; Schedule the next runnable process
+           ;; Give a time slice to the next runnable process
            (when DEBUG
              (display #\R))
            (let ((pcb *runq*))
