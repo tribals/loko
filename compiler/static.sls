@@ -154,6 +154,7 @@
                              '())
                        "loko/arch/amd64/pc-usermode"
                        "loko/arch/amd64/pc-ap-boot"
+                       "loko/dlists"
                        "loko/arch/amd64/pc-init")
                      '())
                ,@(if (and (memq 'eval options)

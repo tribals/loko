@@ -16,7 +16,10 @@
     dnode-data
     dnode-next
 
+    dlist-empty?
     dlist-prepend!
+    dlist-append!
+    dlist-remove!
     dlist-insert-after!
     dlist-insert-before!
     dlist-print
@@ -39,6 +42,9 @@
           (mutable data)
           (mutable next)))
 
+(define (dlist-empty? dlist)
+  (not (dlist-head dlist)))
+
 ;; Add to the front of the dlist
 (define (dlist-prepend! dlist data)
   (let ((new (make-dnode #f data (dlist-head dlist))))
@@ -50,7 +56,30 @@
       (dlist-tail-set! dlist new))
     new))
 
-;; Insert new before next in the dlist
+;; Add to the end of the dlist
+(define (dlist-append! dlist data)
+  (let ((new (make-dnode (dlist-tail dlist) data #f)))
+    (cond ((dlist-tail dlist) =>
+           (lambda (tail)
+             (dnode-next-set! tail new))))
+    (dlist-tail-set! dlist new)
+    (when (not (dlist-head dlist))
+      (dlist-head-set! dlist new))
+    new))
+
+(define (dlist-remove! dlist dnode)
+  (when (eq? (dlist-head dlist) dnode)
+    (dlist-head-set! dlist (dnode-next dnode)))
+  (when (eq? (dlist-tail dlist) dnode)
+    (dlist-tail-set! dlist (dnode-prev dnode)))
+  (cond ((dnode-next dnode) =>
+         (lambda (next)
+           (dnode-prev-set! next (dnode-prev dnode)))))
+  (cond ((dnode-prev dnode) =>
+         (lambda (prev)
+           (dnode-next-set! prev (dnode-next dnode))))))
+
+;; Insert data after prev in the dlist
 (define (dlist-insert-after! dlist prev data)
   (assert prev)
   (let ((new (make-dnode prev data (dnode-next prev))))
@@ -62,7 +91,7 @@
       (dlist-tail-set! dlist new))
     new))
 
-;; Insert new before next in the dlist
+;; Insert data before next in the dlist
 (define (dlist-insert-before! dlist next data)
   (assert next)
   (let ((new (make-dnode (dnode-prev next) data next)))

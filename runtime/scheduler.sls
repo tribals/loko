@@ -48,6 +48,7 @@
     (rnrs (6))
     (loko match)
     (loko system $primitives)
+    (loko system logging)
     (loko runtime buddy)
     (loko runtime fibers)
     (loko runtime mmap)
@@ -59,6 +60,16 @@
     (only (loko runtime context) CPU-VECTOR:SCHEDULER-RUNNING?
           CPU-VECTOR:SCHEDULER-SP)
     (prefix (srfi :98 os-environment-variables) srfi-98:))
+
+(define (log/x severity . x*)
+  (send-log severity
+            (call-with-string-output-port
+              (lambda (p)
+                (for-each (lambda (x) (display x p)) x*)))))
+
+(define (log/error . x*) (apply log/x ERROR x*))
+(define (wrt x)
+  (call-with-string-output-port (lambda (p) (write x p))))
 
 (define ($process-yield msg)
   (let ((sched-sp ($processor-data-ref CPU-VECTOR:SCHEDULER-SP)))
@@ -183,6 +194,12 @@
     (unless (eq? s 'ok)
       (error 'dma-free "Memory release failed" addr))))
 
+;; Makes a vector that is passed directly to the scheduler, and which
+;; is filled in when the wait is over. If $process-yield returns
+;; 'message then it is filled in with a message.
+(define (make-wait-vector ns-timeout)
+  (vector 'wait ns-timeout #f #f))
+
 (define (scheduler-wait ns-timeout)
   ;; TODO: this message should take a number back from the scheduler
   ;; that indicates for how long it slept. This is so that if the
@@ -191,7 +208,7 @@
   ;; for the current time.
   (when ns-timeout
     (assert (fxpositive? ns-timeout)))
-  (let ((vec (vector 'wait ns-timeout #f)))
+  (let ((vec (make-wait-vector ns-timeout)))
     (handle-scheduler-wait-reply vec ($process-yield vec)
                                  'scheduler-wait)))
 
@@ -215,22 +232,33 @@
     ((timeout)
      #f)
     ((message)
-     (let ((msg (vector-ref vec 2)))
-       (cond ((and (fixnum? msg) (vector-ref *interrupt-cvars* msg))
-              => (lambda (cvar)
-                   ;; An IRQ was received by the processor.
-                   (vector-set! *interrupt-seq* msg (+ 1 (vector-ref *interrupt-seq* msg)))
-                   (signal-cvar! cvar)))
-             ;; FIXME: This message should be split across multiple
-             ;; slots of the wait vector. The pair belongs to the
-             ;; scheduler's heap.
-             ((and (pair? msg) (hashtable-ref subprocesses (car msg) #f))
-              => (lambda (pid)
-                   ;; A subprocess has been suspended due to a trap or
-                   ;; syscall. Some fiber should be waiting around to
-                   ;; handle this and then do process-resume.
-                   (pid-msg-set! pid (cdr msg))
-                   (signal-cvar! (pid-msg-cvar pid)))))))
+     (let ((msg (vector-ref vec 2))
+           (payload (vector-ref vec 3)))
+       (cond ((and (not payload)
+                   (fixnum? msg)
+                   (fx<? -1 msg (vector-length *interrupt-cvars*)))
+              (cond
+                ((vector-ref *interrupt-cvars* msg)
+                 => (lambda (cvar)
+                      ;; An IRQ was received by the processor. Wake up
+                      ;; whatever fibers were waiting for it.
+                      (vector-set! *interrupt-seq* msg (+ 1 (vector-ref *interrupt-seq* msg)))
+                      (signal-cvar! cvar)))
+                (else
+                 (log/error "Unknown IRQ signalled: " msg))))
+             (else
+              (let ((process-id msg))
+                (cond
+                  ((hashtable-ref subprocesses process-id #f)
+                   => (lambda (pid)
+                        ;; A subprocess has been suspended due to a
+                        ;; trap or syscall. Some fiber should be
+                        ;; waiting around for this.
+                        (pid-msg-set! pid payload)
+                        (signal-cvar! (pid-msg-cvar pid))))
+                  (else
+                   (log/error "Unknown message from the scheduler: "
+                              (wrt vec)))))))))
     (else
      (error who "Unknown reply from scheduler" reply))))
 
@@ -256,7 +284,7 @@
     (when (> servicing latest-acked)
       (vector-set! *interrupt-ack* irq latest)
       (vector-set! *interrupt-cvars* irq (make-cvar))
-      (let ((vec (vector 'wait 0 #f)))
+      (let ((vec (make-wait-vector 0)))
         (handle-scheduler-wait-reply vec ($process-yield `#(acknowledge-irq ,irq ,vec))
                                      'acknowledge-irq)))))
 

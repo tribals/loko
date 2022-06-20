@@ -22,6 +22,7 @@
   (import
     (rnrs)
     (srfi :98 os-environment-variables)
+    (loko dlists)
     (loko queues)
     (only (loko runtime init) init-set!)
     (loko system unsafe)
@@ -524,52 +525,36 @@
 (define-record-type pcb
   (sealed #t)
   (fields (immutable pid)
-          (mutable next)
-          (mutable prev)
-          (mutable sp)               ;if usermode?=#t then this is ustate
+          (mutable sp)               ;if usermode?=#t then this is ustate.
           (mutable status)
           (mutable msg)
           (mutable wakeup)
           (mutable wait-vector)
-          (mutable queue)
-          (mutable usermode?)
-          (mutable parent))
+          queue
+          usermode?
+          parent
+          (mutable dnode))
   (protocol
    (lambda (p)
      (lambda (pid sp usermode? parent)
-       (p pid #f #f sp 'run #f #f #f (make-queue) usermode? parent)))))
-
-(define (pcb-link! q np)
-  (cond ((or (not q) (eq? q np))
-         (pcb-prev-set! np np)
-         (pcb-next-set! np np)
-         np)
-        (else
-         (let ((a (pcb-prev q))
-               (b np)
-               (c q))
-           (pcb-next-set! a b)
-           (pcb-prev-set! b a)
-           (pcb-next-set! b c)
-           (pcb-prev-set! c b)
-           q))))
-
-(define (pcb-unlink! q)
-  ;; q must also be the currently pointed to entry.
-  (let ((a (pcb-prev q))
-        (c (pcb-next q)))
-    (pcb-next-set! q #f)
-    (pcb-prev-set! q #f)
-    (cond ((eq? a q)
-           #f)
-          (else
-           (pcb-next-set! a c)
-           (pcb-prev-set! c a)
-           c))))
+       (p pid sp 'runnable #f #f #f (make-queue) usermode? parent #f)))))
 
 (define (pcb-enqueue-message! pcb msg)
   ;; (log/debug "Message to " (pcb-pid pcb) ":" (wrt msg))
   (queue-push! (pcb-queue pcb) msg))
+
+;; The wait vector was allocated by make-wait-vector and lives in
+;; pcb's heap. Take one message from the queue and place it in the
+;; wait vector. Be careful with these; the wait vector mustn't contain
+;; any pointers from the scheduler's heap.
+(define (pcb-dequeue-message! pcb wv)
+  (let ((msg (dequeue! (pcb-queue pcb))))
+    (cond ((pair? msg)
+           (vector-set! wv 2 (car msg))
+           (vector-set! wv 3 (cdr msg)))
+          (else
+           (vector-set! wv 2 msg)
+           (vector-set! wv 3 #f)))))
 
 (define (nanoseconds->TSC cpu-freq t)
   ;; Converts from nanoseconds to CPU cycles.
@@ -581,7 +566,7 @@
 ;; Pid 0 for Loko on PC
 (define (pc-scheduler cpu-freq interval buddies)
   (define DEBUG #f)
-  (define *runq* #f)
+  (define *runq* (make-dlist))
   (define *waitq* '())
   (define *irq-vectors* (make-vector 256 #f))
   (define *next-pid* 2)
@@ -653,12 +638,15 @@
                  (flush-output-port (current-output-port))))))))
   (define (handle-wait-queue current-time)
     ;; Make runnable any process where there is a message in the queue
-    ;; or the wakeup time is in the past. TODO: this implementation is
-    ;; O(n).
+    ;; or the wakeup time is in the past. TODO: use (pfds heaps).
     (set! *waitq*
           (filter (lambda (pcb)
                     (let ((wakeup (pcb-wakeup pcb))
                           (wv (pcb-wait-vector pcb)))
+                      (unless (eq? 'wait (pcb-status pcb))
+                        (error 'scheduler
+                               "Non-waiting process in the wait queue"
+                               pcb))
                       (unless (vector? wv)
                         (error 'scheduler
                                "A process is in the wait queue without a wait vector"
@@ -668,27 +656,68 @@
                                (vector-set! wv 1 (TSC->nanoseconds
                                                   cpu-freq
                                                   (- wakeup current-time))))
-                             (vector-set! wv 2 (dequeue! (pcb-queue pcb)))
-                             (set! *runq* (pcb-link! *runq* pcb))
-                             (pcb-status-set! pcb 'runnable)
-                             (pcb-wakeup-set! pcb #f)
-                             (pcb-msg-set! pcb 'message)
+                             (pcb-dequeue-message! pcb wv)
+                             (pcb-move-to-runnable! pcb 'message)
                              #f)
-                            ((not wakeup))
-                            ((<= current-time wakeup))
+                            ((not wakeup) #t)
+                            ((<= current-time wakeup) #t)
                             (else
-                             ;; (display "WAKING UP: ")
-                             ;; (display current-time)
-                             ;; (newline)
                              (vector-set! wv 1 (TSC->nanoseconds
                                                 cpu-freq
                                                 (- wakeup current-time)))
-                             (set! *runq* (pcb-link! *runq* pcb))
-                             (pcb-status-set! pcb 'runnable)
-                             (pcb-wakeup-set! pcb #f)
-                             (pcb-msg-set! pcb 'timeout)
+                             (pcb-move-to-runnable! pcb 'timeout)
                              #f))))
                   *waitq*)))
+
+  (define (pcb-move-to-waiting! pcb msg)
+    #;
+    (log/debug "Moving to waiting " (pcb-pid pcb))
+    (assert (pcb-dnode pcb))
+    (pcb-status-set! pcb 'wait)
+    (pcb-wait-vector-set! pcb msg)
+    (dlist-remove! *runq* (pcb-dnode pcb))
+    (pcb-dnode-set! pcb #f)
+    (set! *waitq* (cons pcb *waitq*)))
+
+  (define (pcb-add-to-runnable! pcb)
+    #;
+    (log/debug "Adding to runnable " (pcb-pid pcb))
+    (assert (not (pcb-dnode pcb)))
+    (let ((dnode (dlist-prepend! *runq* pcb)))
+      (pcb-dnode-set! pcb dnode))
+    (hashtable-set! *pids* (pcb-pid pcb) pcb))
+
+  (define (pcb-move-to-runnable! pcb msg)
+    #;
+    (log/debug "Moving to runnable " (pcb-pid pcb))
+    (when (eq? (pcb-status pcb) 'wait)
+      (set! *waitq* (remq pcb *waitq*)))
+    (assert (not (pcb-dnode pcb)))
+    (pcb-dnode-set! pcb (dlist-prepend! *runq* pcb))
+    (pcb-status-set! pcb 'runnable)
+    (pcb-wakeup-set! pcb #f)
+    (pcb-msg-set! pcb msg))
+
+  (define (pcb-remove! pcb)
+    ;; TODO: Free the memory allocated to the target process
+    #;
+    (log/debug "Remove " (pcb-pid pcb))
+    (when (eq? (pcb-status pcb) 'wait)
+      (set! *waitq* (remq pcb *waitq*)))
+    (cond ((pcb-dnode pcb) =>
+           (lambda (dnode)
+             (dlist-remove! *runq* dnode))))
+    (pcb-dnode-set! pcb #f)
+    (pcb-status-set! pcb 'dead)
+    (hashtable-delete! *pids* (pcb-pid pcb)))
+
+  (define (pcb-suspend! pcb)
+    #;
+    (log/debug "Suspending " (pcb-pid pcb))
+    (dlist-remove! *runq* (assert (pcb-dnode pcb)))
+    (pcb-dnode-set! pcb #f)
+    (pcb-status-set! pcb 'suspend))
+
   (define (handle-message pcb msg current-time)
     ;; These messages should be cleaned up already by wrappers around
     ;; $process-yield, so no error catching is necessary here.
@@ -714,8 +743,6 @@
                   ;; There is no such process...
                   (pcb-msg-set! pcb #f)))))
         ((wait)
-         ;; TODO: if the queue is not empty, then take a message
-         ;; immediately
          (let ((timeout (vector-ref msg 1)))
            (cond ((queue-empty? (pcb-queue pcb))
                   (when timeout
@@ -723,16 +750,13 @@
                     ;; message.
                     (let ((wakeup (+ current-time
                                      (nanoseconds->TSC cpu-freq timeout))))
-                      (pcb-wakeup-set! pcb wakeup)))
-                  ;; The process is now waiting.
-                  (pcb-status-set! pcb 'wait)
-                  (pcb-wait-vector-set! pcb msg)
-                  (set! *runq* (pcb-unlink! pcb))
-                  (set! *waitq* (cons pcb *waitq*)))
+                      (pcb-wakeup-set! pcb wakeup))
+                    ;; The process is now waiting.
+                    (pcb-move-to-waiting! pcb msg)))
                  (else
                   (let ((wv msg))
                     (vector-set! wv 1 timeout)
-                    (vector-set! wv 2 (dequeue! (pcb-queue pcb)))
+                    (pcb-dequeue-message! pcb wv)
                     (pcb-msg-set! pcb 'message))))))
         ((allocate)
          (let ((size (vector-ref msg 1))
@@ -790,9 +814,7 @@
          (let* ((pid *next-pid*)
                 (sp ($process-start pid))
                 (npcb (make-pcb pid sp #f pcb)))
-           ;; (display "new process\n")
-           (set! *runq* (pcb-link! *runq* npcb))
-           (hashtable-set! *pids* pid npcb)
+           (pcb-add-to-runnable! npcb)
            (pcb-msg-set! pcb 'ok)
            (vector-set! msg 1 pid)
            (set! *next-pid* (+ *next-pid* 1))))
@@ -805,13 +827,13 @@
                (display "new usermode process, ustate=#x")
                (display (number->string ustate 16))
                (newline))
-             (set! *runq* (pcb-link! *runq* npcb))
-             (hashtable-set! *pids* pid npcb)
+             (pcb-add-to-runnable! npcb)
              (pcb-msg-set! pcb 'ok)
              (vector-set! msg 1 pid)
              (set! *next-pid* (+ *next-pid* 1)))))
 
         ((resume-process)
+         ;; XXX: This is meant for resuming usermode processes
          (let ((pid (vector-ref msg 2)))
            (let ((target (hashtable-ref *pids* pid #f)))
              (when DEBUG
@@ -819,10 +841,10 @@
                (newline))
              (cond
                ((and target (eq? 'suspend (pcb-status target)))
-                (set! *runq* (pcb-link! *runq* target))
-                (pcb-status-set! target 'runnable)
+                (pcb-move-to-runnable! target #f)
                 (pcb-msg-set! pcb 'ok))
                (else
+                (log/warning "Attempt to resume a non-suspended process: " target)
                 (pcb-msg-set! pcb 'fail))))))
 
         ((exit-process)
@@ -836,11 +858,7 @@
                (newline))
              (cond
                ((pcb? target)
-                ;; TODO: Free the memory allocated to the target process
-                (hashtable-set! *pids* (pcb-pid target) #f)
-                (when (pcb-next target)
-                  (set! *runq* (pcb-unlink! target)))
-                (pcb-status-set! target 'exited)
+                (pcb-remove! target)
                 (pcb-msg-set! pcb 'ok))
                (else
                 (pcb-msg-set! pcb 'fail))))))
@@ -872,17 +890,17 @@
          (display "Process " (current-error-port))
          (display (pcb-pid pcb) (current-error-port))
          (display ": out of heap memory\n" (current-error-port))
-         (set! *runq* (pcb-unlink! pcb)))
+         (pcb-remove! pcb))
         (else
          (log/warning "bad message: " (wrt msg))))))
 
   ;; Start the boot process.
   (let ((boot (make-pcb 1 ($process-start 1) #f #f)))
-    (set! *runq* (pcb-link! *runq* boot))
     (log/notice "Starting the first process, hold on to your hat!")
+    (pcb-add-to-runnable! boot)
     (hashtable-set! *pids* (pcb-pid boot) boot))
 
-  (let scheduler-loop ()
+  (let scheduler-loop ((dnode #f))
     (define current-time (rdtsc)) ;FIXME: can wrap
     (handle-irq)
     (handle-wait-queue current-time)
@@ -891,63 +909,68 @@
     (write-timer-initial-count interval)
     (write-timer-vector (fxior APIC-vector-timer LVT-TMM))
     (write-timer-divide apic-divisor)
-    (cond ((not *runq*)
-           (when (null? *waitq*)
-             (error 'scheduler "The last process has exited"))
-           ;; FIXME: Poll the PICs for interrupts that were asserted
-           ;; but never delivered (they are set in ISR).
-           (when DEBUG
-             (display #\H)
-             (display (list (number->string (pic-get-isr) 2)
-                            (number->string (pic-get-irr) 2)))
-             (display " "))
-           (sys_hlt)
-           (scheduler-loop))
-          (else
-           ;; Give a time slice to the next runnable process
-           (when DEBUG
-             (display #\R))
-           (let ((pcb *runq*))
-             (if (pcb-usermode? pcb)
-                 (let* ((msg (sys_urun (pcb-sp pcb)))
-                        (vec ($processor-data-ref CPU-VECTOR:LAST-INTERRUPT-VECTOR)))
-                   (when DEBUG
-                     (write (cons 'U vec)))
-                   (cond
-                     ((not (fixnum? vec))
-                      (log/debug "Bad LAST-INTERRUPT-VECTOR: " (wrt vec)))
-                     ((fx>=? vec 32)
-                      ;; The usermode process was preempted by an interrupt
-                      (handle-irq))
-                     ((fx<=? 0 vec 31)
-                      ;; The usermode process triggered a fault/trap
-                      (put-mem-s61 (fx+ (pcb-sp pcb) USTATE:FAULT-NUMBER) vec)
-                      (put-mem-s61 (fx+ (pcb-sp pcb) USTATE:FAULT-CODE)
-                                   ($processor-data-ref CPU-VECTOR:LAST-INTERRUPT-CODE))
-                      (when (eqv? vec 14)
-                        (put-mem-s61 (fx+ (pcb-sp pcb) USTATE:CR2)
-                                     ($processor-data-ref CPU-VECTOR:LAST-FAULTING-ADDRESS)))
-                      (pcb-status-set! pcb 'suspend)
-                      (set! *runq* (pcb-unlink! pcb))
-                      (pcb-enqueue-message! (pcb-parent pcb)
-                                            `(,(pcb-pid pcb) . trap)))
-                     (else
-                      ;; The usermode process performed a syscall
-                      (pcb-status-set! pcb 'suspend)
-                      (set! *runq* (pcb-unlink! pcb))
-                      (pcb-enqueue-message! (pcb-parent pcb)
-                                            `(,(pcb-pid pcb) . syscall)))))
-                 (let ((msg ($switch-stack (pcb-sp pcb) (pcb-msg pcb))))
-                   (pcb-sp-set! pcb (get-saved-sp!))
-                   ;; (write-timer-vector LVT-MASK)
-                   (when (and DEBUG (eq? msg 'preempted))
-                     (display #\P))
-                   (unless (eq? msg 'preempted)
-                     (pcb-msg-set! pcb #f))
-                   (handle-message pcb msg current-time)))
-             (when *runq*
-               (set! *runq* (pcb-next *runq*)))
-             (scheduler-loop))))))
+    (cond
+      ((not dnode)
+       (cond
+         ((dlist-head *runq*) => scheduler-loop)
+         (else
+          (when (null? *waitq*)
+            (error 'scheduler "No runnable or waiting processes!"))
+          ;; FIXME: Poll the PICs for interrupts that were asserted
+          ;; but never delivered (they are set in ISR).
+          (when DEBUG
+            (display #\H)
+            (display (list (number->string (pic-get-isr) 2)
+                           (number->string (pic-get-irr) 2)))
+            (display " "))
+          (sys_hlt)                     ;this should make something runnable
+          (scheduler-loop #f))))
+
+      (else
+       ;; Give a time slice to the next runnable process
+       (when DEBUG
+         (display #\R))
+       (let ((pcb (dnode-data dnode)) (next-pcb (dnode-next dnode)))
+         (cond
+           ((pcb-usermode? pcb)
+            (let* ((msg (sys_urun (pcb-sp pcb)))
+                   (vec ($processor-data-ref CPU-VECTOR:LAST-INTERRUPT-VECTOR)))
+              (when DEBUG
+                (write (cons 'U vec)))
+              (cond
+                ((not (fixnum? vec))
+                 (log/debug "Bad LAST-INTERRUPT-VECTOR: " (wrt vec)))
+                ((fx>=? vec 32)
+                 ;; The usermode process was preempted by an interrupt
+                 (handle-irq))
+                ((fx<=? 0 vec 31)
+                 ;; The usermode process triggered a fault/trap
+                 (log/warning "Pid " (pcb-pid pcb) " triggered trap " vec)
+                 (put-mem-s61 (fx+ (pcb-sp pcb) USTATE:FAULT-NUMBER) vec)
+                 (put-mem-s61 (fx+ (pcb-sp pcb) USTATE:FAULT-CODE)
+                              ($processor-data-ref CPU-VECTOR:LAST-INTERRUPT-CODE))
+                 (when (eqv? vec 14)
+                   (put-mem-s61 (fx+ (pcb-sp pcb) USTATE:CR2)
+                                ($processor-data-ref CPU-VECTOR:LAST-FAULTING-ADDRESS)))
+                 (pcb-enqueue-message! (pcb-parent pcb)
+                                       `(,(pcb-pid pcb) . trap))
+                 (pcb-suspend! pcb))
+                (else
+                 ;; The usermode process performed a syscall
+                 (pcb-enqueue-message! (pcb-parent pcb)
+                                       `(,(pcb-pid pcb) . syscall))
+                 (pcb-suspend! pcb)))))
+           (else
+            (let ((msg ($switch-stack (pcb-sp pcb) (pcb-msg pcb))))
+              (pcb-sp-set! pcb (get-saved-sp!))
+              ;; (write-timer-vector LVT-MASK)
+              (when (and DEBUG (eq? msg 'preempted))
+                (display #\P))
+              (unless (eq? msg 'preempted)
+                (pcb-msg-set! pcb #f))
+              (handle-message pcb msg current-time))))
+
+         (scheduler-loop next-pcb))))))
 
 ;;; Multiboot initialization
 
