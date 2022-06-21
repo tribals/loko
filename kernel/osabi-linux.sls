@@ -22,6 +22,7 @@
     (loko system fibers)
     (loko system logging)
     (loko system random)
+    (loko system time)
     (loko system unsafe)
     (loko match)
     (loko kernel binfmt-elf)
@@ -39,6 +40,7 @@
 
 (define (log/debug . x*) (log/x DEBUG x*))
 (define (log/warning . x*) (log/x WARNING x*))
+(define (log/error . x*) (log/x ERROR x*))
 (define (log/critical . x*) (log/x CRITICAL x*))
 
 (define-record-type *nix-process
@@ -73,7 +75,7 @@
                     (i 0 (fx+ i 1)))
                    ((fx=? i n)
                     (set! &paddr (fx+ &paddr n))
-                    (set! psize (fx- psize 1))
+                    (set! psize (fx- psize n))
                     (set! vaddr (fx+ vaddr n))
                     n)
                  (bytevector-u8-set! bv (fx+ start i)
@@ -105,7 +107,7 @@
                 (i 0 (fx+ i 1)))
                ((fx=? i n)
                 (set! &paddr (fx+ &paddr n))
-                (set! psize (fx- psize 1))
+                (set! psize (fx- psize n))
                 (set! vaddr (fx+ vaddr n))
                 n)
              (put-mem-u8 (fx+ &paddr i)
@@ -131,21 +133,30 @@
       (else
        (let ((umem (open-user-memory-output-port pt)))
          (set-port-position! umem vaddr)
-         (let ((resp-ch (make-channel)))
-           (put-message fdesc (list resp-ch size))
-           (match (get-message resp-ch)
-             [bv
-              (log/warning "FOO: " (list 'bv bv 'size size))
-              (guard (exn
-                      ((serious-condition? exn)
-                       (log/warning "Hmm, EFAULT " exn)
-                       ;; XXX: data loss
-                       (- EFAULT)))
-                (cond ((eof-object? bv)
-                       0)
-                      (else
-                       (put-bytevector umem bv)
-                       (bytevector-length bv))))])))))))
+         (cond ((channel? fdesc)
+                (let ((resp-ch (make-channel)))
+                  (put-message fdesc (list resp-ch size))
+                  (match (get-message resp-ch)
+                    [bv
+                     (log/warning "FOO: " (list 'bv bv 'size size))
+                     (guard (exn
+                             ((serious-condition? exn)
+                              (log/warning "Hmm, EFAULT " exn)
+                              ;; XXX: data loss
+                              (- EFAULT)))
+                       (cond ((eof-object? bv)
+                              0)
+                             (else
+                              (put-bytevector umem bv)
+                              (bytevector-length bv))))])))
+               (else
+                (let ((bv (get-bytevector-n fdesc (fxmin (* 128 1024) size))))
+                  (cond ((eof-object? bv)
+                         0)
+                        (else
+                         (put-bytevector umem bv)
+                         (flush-output-port umem)
+                         (bytevector-length bv)))))))))))
 
 (define (linux-write pt ustate fdesc vaddr size)
   (let ((size (fxmin #x7ffff000 size)))
@@ -212,6 +223,36 @@
                 (bytevector-fill! bv 0)
                 (put-bytevector umem bv)))
             0)))))
+
+(define (linux-clock_nanosleep pt ustate clockid flags *req *rem)
+  ;; TODO: handle clockid and flags
+  (let ((umem (open-user-memory-input-port pt)))
+    (set-port-position! umem *req)
+    (let ((bv (get-bytevector-n umem 16)))
+      (if (or (eof-object? bv) (not (eqv? (bytevector-length bv) 16)))
+          (- EFAULT)
+          (let ((tv_sec (bytevector-u64-native-ref bv 0))
+                (tv_nsec (bytevector-u64-native-ref bv 8)))
+            ;; (log/warning "sleep " (+ tv_sec (/ tv_nsec (expt 10 9))))
+            (sleep (+ tv_sec (/ tv_nsec (expt 10 9))))
+            (when (not (eqv? *rem 0))
+              (let ((umem (open-user-memory-output-port pt)))
+                (set-port-position! umem *rem)
+                (bytevector-fill! bv 0)
+                (put-bytevector umem bv)))
+            0)))))
+
+(define (linux-clock_gettime pt ustate process clk-id *tp)
+  ;; TODO: handle clk-id
+  (let ((bv (make-bytevector 16 0))
+        (time (current-time/utc)))
+    (bytevector-u64-native-set! bv 0 (time-second time))
+    (bytevector-u64-native-set! bv 8 (time-nanosecond time))
+    (when (not (eqv? *tp 0))
+      (let ((umem (open-user-memory-output-port pt)))
+        (set-port-position! umem *tp)
+        (put-bytevector umem bv)))
+    0))
 
 (define (linux-brk pt ustate process brk)
   (define (align-up x n)
@@ -284,7 +325,7 @@
     ((and (eqv? 0 addr)
           (eqv? 0 (fxand flags MAP_FIXED))
           (not (eqv? 0 (fxand flags MAP_PRIVATE)))
-          (fx<? length (* 2 1024 1024)))
+          (fx<? length (* 256 1024 1024)))
      ;; Allocate a dynamic address. Just fib it for now to get
      ;; something kind of working.
      (let ((addr (*nix-process-mmap-start process))
@@ -295,7 +336,8 @@
             (end (fx+ addr length)))
            ((fx>=? vaddr end)
             (*nix-process-mmap-start-set! process vaddr)
-            (log/debug "mmap => " (number->string addr 16))
+            (log/debug "mmap " (number->string addr 16) "-"
+                       (number->string vaddr 16))
             addr)
          (let-values ([(&paddr^ _) (page-table-lookup pt vaddr #t)])
            (unless &paddr^
@@ -304,6 +346,63 @@
     (else
      (log/warning "TODO: implement mmap properly")
      (- ENOMEM))))
+
+(define (linux-openat pt ustate process dfd *pathname flags mode)
+  (cond
+    ((not (eqv? dfd AT_FDCWD))
+     (- EINVAL))
+    (else
+     (let ((umem (open-user-memory-input-port pt)))
+       (set-port-position! umem *pathname)
+       (let ((fn (utf8->string
+                  (call-with-bytevector-output-port
+                    (lambda (p)
+                      (let lp ((c 0))
+                        (unless (eqv? c 4096) ;XXX: maybe not needed
+                          (let ((b (get-u8 umem)))
+                            (unless (eqv? b 0)
+                              (put-u8 p b)
+                              (lp (fx+ c 1)))))))))))
+
+         (guard (exn
+                 ((i/o-file-does-not-exist-error? exn) (- ENOENT))
+                 ((i/o-filename-error? exn) (- EINVAL)))
+           (let ((fds (*nix-process-fds process))
+                 (fd 47))                ;FIXME
+             (hashtable-set! fds fd (open-file-input-port fn))
+             fd)))))))
+
+(define (linux-close pt ustate process fd)
+  (let ((fdesc (hashtable-ref (*nix-process-fds process) fd #f)))
+    (hashtable-delete! (*nix-process-fds process) fd)
+    (cond ((not fdesc)
+           (- EBADFD))
+          ((port? fdesc)
+           (close-port fdesc)
+           0)
+          (else
+           (log/warning "TODO: Close wrapped ports")
+           0))))
+
+(define (linux-lseek pt ustate process fd offset whence)
+  ;;(log/warning "seek " fd " " offset " " whence)
+  (let ((fdesc (hashtable-ref (*nix-process-fds process) fd #f)))
+    (cond ((not fdesc) (- EBADFD))
+          ((channel? fdesc) (- ESPIPE))
+          ((not (and (port-has-set-port-position!? fdesc)
+                     (port-has-port-position? fdesc)))
+           (- ESPIPE))
+          (else
+           (cond ((eqv? whence SEEK_SET)
+                  (set-port-position! fdesc offset)
+                  offset)
+                 ((eqv? whence SEEK_CUR)
+                  (let ((pos (+ offset (port-position fdesc))))
+                    (set-port-position! fdesc pos)
+                    pos))
+                 (else
+                  (log/warning "TODO: more seek modes: " whence)
+                  (- EINVAL)))))))
 
 (define (wrap-output-port output-port ch)
   (spawn-fiber (lambda ()
@@ -350,24 +449,32 @@
                        (put-message resp-ch buf)
                        (lp kept))))]))))))
 
+(define (u32->s32 x)
+  (if (fx>? x (- (expt 2 31) 1))
+      (fx- x (expt 2 32))
+      x))
+
 (define (handle-linux-process pid pt ustate fds)
   ;; FIXME: Find the program break automatically. On the first brk()
   ;; call, scan below the stack. Or something. It's not well defined
   ;; and even Linux gives weird results when Loko calls brk().
   (define process
-    (let ((brk #x100000000)
-          (mmap-start #x1000000000))
+    (let ((brk #x200000000)
+          (mmap-start #x3000000000))
       (make-*nix-process pid pt ustate brk brk fds mmap-start)))
   (define (loop)
     (match (perform-operation (wait-process-operation pid))
       ('syscall
+       ;; Syscall arguments are: rdi rsi rdx r10 r8 r9
        (let ((rax (get-mem-s61 (fx+ ustate USTATE:RAX)))
              (rdi (get-mem-s61 (fx+ ustate USTATE:RDI)))
              (rsi (get-mem-s61 (fx+ ustate USTATE:RSI)))
-             (rdx (get-mem-s61 (fx+ ustate USTATE:RDX))))
+             (rdx (get-mem-s61 (fx+ ustate USTATE:RDX)))
+             (r10 (get-mem-s61 (fx+ ustate USTATE:R10))))
          (define __NR_brk 12)
          (define __NR_writev 20)
          (define __NR_nanosleep 35)
+         (define __NR_clock_nanosleep 230)
          (log/debug (list 'syscall rax
                           'rdi (number->string rdi 16)
                           'rsi (number->string rsi 16)
@@ -409,7 +516,7 @@
                   (length rsi)
                   (prot rdx)
                   (flags (get-mem-s61 (fx+ ustate USTATE:R10)))
-                  (fd (get-mem-s61 (fx+ ustate USTATE:R8)))
+                  (fd (u32->s32 (get-mem-s61 (fx+ ustate USTATE:R8))))
                   (offset (get-mem-s61 (fx+ ustate USTATE:R9))))
               (put-mem-s61 (fx+ ustate USTATE:RAX)
                            (linux-mmap pt ustate process addr length prot flags fd offset))
@@ -419,6 +526,12 @@
            ((eqv? rax __NR_nanosleep)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
                          (linux-nanosleep pt ustate rdi rsi))
+            (process-resume pid)
+            (loop))
+
+           ((eqv? rax __NR_clock_nanosleep)
+            (put-mem-s61 (fx+ ustate USTATE:RAX)
+                         (linux-clock_nanosleep pt ustate rdi rsi rdx r10))
             (process-resume pid)
             (loop))
 
@@ -444,6 +557,33 @@
             (process-resume pid)
             (loop))
 
+           ((eqv? rax __NR_openat)
+            (let ((dfd (u32->s32 rdi)))
+              (put-mem-s61 (fx+ ustate USTATE:RAX)
+                           (linux-openat pt ustate process dfd rsi rdx r10)))
+            (process-resume pid)
+            (loop))
+
+           ((eqv? rax __NR_close)
+            (put-mem-s61 (fx+ ustate USTATE:RAX)
+                         (linux-close pt ustate process rdi))
+            (process-resume pid)
+            (loop))
+
+           ((eqv? rax __NR_lseek)
+            (put-mem-s61 (fx+ ustate USTATE:RAX)
+                         (linux-lseek pt ustate process rdi rsi rdx))
+            (process-resume pid)
+            (loop))
+
+           ;; TODO: newfstatat
+
+           ((eqv? rax __NR_clock_gettime)
+            (put-mem-s61 (fx+ ustate USTATE:RAX)
+                         (linux-clock_gettime pt ustate process rdi rsi))
+            (process-resume pid)
+            (loop))
+
            (else
             (log/warning "Unimplemented Linux syscall " rax)
             (put-mem-s61 (fx+ ustate USTATE:RAX) (- ENOSYS))
@@ -451,11 +591,22 @@
             (loop)))))
 
       ('trap
-       (log/critical "Traps are not implemented yet. "
-                     (list 'rip (number->string (get-mem-s61 (fx+ ustate USTATE:RIP)) 16)
-                           'fault (get-mem-s61 (fx+ ustate USTATE:FAULT-NUMBER))
-                           'code (get-mem-s61 (fx+ ustate USTATE:FAULT-CODE))
-                           'cr2 (number->string (get-mem-s61 (fx+ ustate USTATE:CR2)) 16)))
+       (let ((fault (get-mem-s61 (fx+ ustate USTATE:FAULT-NUMBER))))
+         (cond ((eqv? fault 14)
+                (let ((cr2 (get-mem-s61 (fx+ ustate USTATE:CR2))))
+                  (log/error "Page fault at"
+                             " RIP=#x" (number->string
+                                       (get-mem-s61 (fx+ ustate USTATE:RIP)) 16)
+                             " code=#b" (number->string
+                                         (get-mem-s61 (fx+ ustate USTATE:FAULT-CODE))
+                                         2)
+                             " CR2=#x" (number->string cr2 16))))
+               (else
+                (log/critical "Traps are not implemented yet. "
+                              (list 'rip (number->string
+                                          (get-mem-s61 (fx+ ustate USTATE:RIP)) 16)
+                                    'fault fault
+                                    'code (get-mem-s61 (fx+ ustate USTATE:FAULT-CODE)))))))
        #f)
 
       (x
