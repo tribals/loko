@@ -27,8 +27,8 @@ all: pc-repl
 .akku/env:
 	akku install
 
-pc-repl: pc-repl.sps pointer.scm .akku/env $(ROOT)/loko
-	.akku/env $(ROOT)/loko -feval -ftarget=pc --compile $< --output $@
+pc-repl: pc-repl.sps repl-window.sls pointer.scm .akku/env $(ROOT)/loko
+	.akku/env $(ROOT)/loko --verbose -feval -ftarget=pc --compile $< --output $@
 
 run: pc-repl loko-hdd.img
 	qemu-system-x86_64 $(QEMU_OPTIONS) -nic user,model=virtio-net-pci

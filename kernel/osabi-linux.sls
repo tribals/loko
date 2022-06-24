@@ -13,6 +13,10 @@
 ;; It is intended for Loko on bare metal. For running Linux program on
 ;; the Linux kernel, see (pre-srfi processes).
 
+;; It has been extended with support for Valand to get simple
+;; graphical programs working, but it's kind of dumb to do it that
+;; way in the Linux support.
+
 (library (loko kernel osabi-linux)
   (export
     spawn-linux-process)
@@ -26,11 +30,17 @@
     (loko system unsafe)
     (loko match)
     (loko kernel binfmt-elf)
-    (only (loko) port-buffer-mode-set! loko-version)
+    (only (loko) port-buffer-mode-set! loko-version parameterize)
+    (only (loko runtime scheduler) pid-id)
 
     (loko arch amd64 pc-ustate)
     (loko arch amd64 linux-numbers)
-    (only (machine-code format elf) PF-R PF-W PF-X))
+    (only (machine-code format elf) PF-R PF-W PF-X)
+
+    (struct pack)
+
+    (loko valand)
+    (loko valand drawing))
 
 (define (log/x severity x*)
   (send-log severity
@@ -43,6 +53,8 @@
 (define (log/error . x*) (log/x ERROR x*))
 (define (log/critical . x*) (log/x CRITICAL x*))
 
+(define (fxtest a b) (not (eqv? 0 (fxand a b))))
+
 (define-record-type *nix-process
   (sealed #t)
   (fields pid
@@ -52,7 +64,21 @@
           initial-brk
           fds
           ;; FIXME: this is obviously not a proper allocator
-          (mutable mmap-start)))
+          (mutable mmap-start)
+          valand-display))
+
+(define-record-type fdesc
+  (sealed #t)
+  (fields read
+          write
+          ioctl
+          mmap-helper))
+
+(define (*nix-process-next-free-fd process)
+  (let ((fds (*nix-process-fds process)))
+    (do ((i 0 (fx+ i 1)))
+        ((not (hashtable-contains? fds i))
+         i))))
 
 (define (allocate-page)
   (dma-allocate 4096 (fxnot 4095)))
@@ -259,7 +285,7 @@
     (fxand (fx+ x (fx- n 1))
            (fxnot (fx- n 1))))
   (let ((old-brk (*nix-process-brk process)))
-    (log/warning "brk: " (number->string brk 16) " old: " (number->string old-brk 16))
+    (log/debug "brk: " (number->string brk 16) " old: " (number->string old-brk 16))
     (cond ((fx<? brk (*nix-process-initial-brk process))
            old-brk)
           ((fx=? brk old-brk)
@@ -315,6 +341,7 @@
       0)))
 
 (define (linux-mmap pt ustate process addr length prot flags fd offset)
+  (define fdesc (hashtable-ref (*nix-process-fds process) fd #f))
   (log/debug "mmap " (list 'addr (number->string addr 16)
                            'length length
                            'prot (number->string prot 16)
@@ -322,17 +349,29 @@
                            'fd fd
                            'offset offset))
   (cond
+    ((or (not (eqv? 0 (fxand offset 4095)))
+         (fx<? offset 0))
+     (log/warning "Invalid mmap offset: " offset)
+     (- EINVAL))
+    ((or (not (eqv? 0 (fxand addr 4095)))
+         (fx<? addr 0))
+     (log/warning "Invalid mmap address: " addr)
+     (- EINVAL))
+    ((not (or (eqv? 0 (fxand prot MAP_ANONYMOUS))
+              fdesc))
+     (log/warning "mmap that is neither anonymous nor backed by a file")
+     (- EBADFD))
     ((and (eqv? 0 addr)
           (eqv? 0 (fxand flags MAP_FIXED))
-          (not (eqv? 0 (fxand flags MAP_PRIVATE)))
           (fx<? length (* 256 1024 1024)))
      ;; Allocate a dynamic address. Just fib it for now to get
      ;; something kind of working.
      (let ((addr (*nix-process-mmap-start process))
-           (flags (fxior (if (not (eqv? 0 (fxand prot PROT_READ))) PF-R 0)
-                         (if (not (eqv? 0 (fxand prot PROT_WRITE))) PF-W 0)
-                         (if (not (eqv? 0 (fxand prot PROT_EXEC))) PF-X 0))))
+           (flags (fxior (if (fxtest prot PROT_READ) PF-R 0)
+                         (if (fxtest prot PROT_WRITE) PF-W 0)
+                         (if (fxtest prot PROT_EXEC) PF-X 0))))
        (do ((vaddr addr (fx+ vaddr 4096))
+            (offset offset (fx+ offset 4096))
             (end (fx+ addr length)))
            ((fx>=? vaddr end)
             (*nix-process-mmap-start-set! process vaddr)
@@ -341,7 +380,11 @@
             addr)
          (let-values ([(&paddr^ _) (page-table-lookup pt vaddr #t)])
            (unless &paddr^
-             (let ((paddr (allocate-page)))
+             (let ((paddr (if fdesc
+                              ((fdesc-mmap-helper fdesc) process offset)
+                              (allocate-page))))
+               (when (not paddr)
+                 (error 'linux-mmap "No physical address available" fd offset))
                (page-table-map! pt vaddr paddr flags #t allocate-page)))))))
     (else
      (log/warning "TODO: implement mmap properly")
@@ -352,25 +395,23 @@
     ((not (eqv? dfd AT_FDCWD))
      (- EINVAL))
     (else
-     (let ((umem (open-user-memory-input-port pt)))
-       (set-port-position! umem *pathname)
-       (let ((fn (utf8->string
-                  (call-with-bytevector-output-port
-                    (lambda (p)
-                      (let lp ((c 0))
-                        (unless (eqv? c 4096) ;XXX: maybe not needed
-                          (let ((b (get-u8 umem)))
-                            (unless (eqv? b 0)
-                              (put-u8 p b)
-                              (lp (fx+ c 1)))))))))))
-
-         (guard (exn
-                 ((i/o-file-does-not-exist-error? exn) (- ENOENT))
-                 ((i/o-filename-error? exn) (- EINVAL)))
-           (let ((fds (*nix-process-fds process))
-                 (fd 47))                ;FIXME
-             (hashtable-set! fds fd (open-file-input-port fn))
-             fd)))))))
+     ;; FIXME: This should be relative to dfd.
+     (let* ((fn (copy-pathname-from-user pt *pathname))
+            (fn (if (and (>= (string-length fn) 1)
+                         (not (eqv? (string-ref fn 0) #\/)))
+                    (string-append "/" fn)
+                    fn)))
+       (guard (exn
+               ((i/o-file-does-not-exist-error? exn) (- ENOENT))
+               ((i/o-filename-error? exn) (- EINVAL)))
+         (let ((fds (*nix-process-fds process))
+               (fd (*nix-process-next-free-fd process))
+               (port
+                (cond ((equal? fn "/dev/valand")
+                       (open-valand-fdesc (*nix-process-valand-display process)))
+                      (else (open-file-input-port fn)))))
+           (hashtable-set! fds fd port)
+           fd))))))
 
 (define (linux-close pt ustate process fd)
   (let ((fdesc (hashtable-ref (*nix-process-fds process) fd #f)))
@@ -449,19 +490,126 @@
                        (put-message resp-ch buf)
                        (lp kept))))]))))))
 
+(define (copy-from-user pt addr len)
+  (let ((umem (open-user-memory-input-port pt)))
+    (set-port-position! umem addr)
+    (let ((bv (get-bytevector-n umem len)))
+      (cond ((and (bytevector? bv) (eqv? (bytevector-length bv) len))
+             bv)
+            (else #f)))))
+
+(define (copy-to-user pt addr bv)
+  (let ((umem (open-user-memory-output-port pt)))
+    (set-port-position! umem addr)
+    (put-bytevector umem bv)))
+
+(define (copy-pathname-from-user pt addr)
+  (define PATH_MAX 4096)
+  (let ((umem (open-user-memory-input-port pt)))
+    (set-port-position! umem addr)
+    (utf8->string
+     (call-with-bytevector-output-port
+       (lambda (p)
+         (let lp ((c 0))
+           (unless (eqv? c PATH_MAX)
+             (let ((b (get-u8 umem)))
+               (unless (eqv? b 0)
+                 (put-u8 p b)
+                 (lp (fx+ c 1)))))))))))
+
+(define (open-valand-fdesc disp)
+  (define VALAND_SIMPLE_SURFACE #x40087601)
+  (define VALAND_DAMAGE_FULL_SURFACE #x40047602)
+  (define app-surface #f)
+  (define (valand-ioctl process req *arg)
+    (cond ((eqv? req VALAND_SIMPLE_SURFACE)
+           (cond (app-surface
+                  (log/warning "The process already has a window")
+                  (- EINVAL))
+                 ((copy-from-user (*nix-process-page-table process)
+                                  *arg (format-size "SSL"))
+                  =>
+                  (lambda (arg)
+                    (let-values ([(resx resy format) (unpack "SSL" arg)])
+                      (log/debug "New " resx "x" resy " window with format #x"
+                                 (number->string format 16))
+                      ;; FIXME: use the dimensions from the request
+                      (let ((window (vl_display-allocate-user-surface disp format
+                                                                      30 500
+                                                                      resx resy)))
+                        (vl_display-add-window-surface! disp window)
+                        (vl_surface-draw-simple-decorations window)
+                        (set! app-surface window)
+                        0))))
+                 (else
+                  (log/warning "Bad VALAND_SIMPLE_SURFACE argument")
+                  (- EINVAL))))
+          ((eqv? req VALAND_DAMAGE_FULL_SURFACE)
+           (cond (app-surface
+                  (vl_surface-damage! app-surface)
+                  0)
+                 (else
+                  (log/warning "The process does not have a window")
+                  (- ENODEV))))
+          (else
+           (log/warning "Bad ioctl request" req)
+           (- EINVAL))))
+  (define (valand-mmap-helper process offset)
+    (cond ((not app-surface)
+           (- EINVAL))
+          (else
+           (let* ((buf (vl_surface-buffer app-surface))
+                  (&data (vl_buffer-&data buf))
+                  (size (vl_buffer-size buf)))
+             (cond ((<= (+ offset 4096) size)
+                    (fx+ &data offset))
+                   (else #f))))))
+  (make-fdesc #f #f valand-ioctl valand-mmap-helper))
+
+(define (linux-ioctl pt ustate process fd request &arg)
+  (let ((fdesc (hashtable-ref (*nix-process-fds process) fd #f)))
+    (cond ((and (fdesc? fdesc) (fdesc-ioctl fdesc))
+           => (lambda (ioctl) (ioctl process request &arg)))
+          (else
+           (- EBADFD)))))
+
+(define (linux-newfstatat pt ustate process dirfd *pathname *statbuf flag)
+  (cond
+    ((fxtest flag AT_EMPTY_PATH)
+     (cond
+       ((hashtable-ref (*nix-process-fds process) dirfd #f) =>
+        (lambda (fdesc)
+          (let ((stat (make-bytevector sizeof-stat)))
+            (let ((mode (cond ((channel? fdesc) (fxior S_IFCHR #o620))
+                              ((fdesc? fdesc) (fxior S_IFCHR #o620))
+                              (else S_IFREG)))
+                  (rdev (cond ((channel? fdesc) #x8800)
+                              ((fdesc? fdesc) #x8800)
+                              (else 0)))
+                  (nlink 1))
+              (bytevector-u16-native-set! stat offsetof-stat-st_nlink nlink)
+              (bytevector-u32-native-set! stat offsetof-stat-st_mode mode)
+              (bytevector-u16-native-set! stat offsetof-stat-st_rdev rdev))
+            (copy-to-user pt *statbuf stat)
+            0)))
+       (else (- EBADFD))))
+    (else
+     ;; TODO: more stuff
+     (- ENOSYS))))
+
 (define (u32->s32 x)
   (if (fx>? x (- (expt 2 31) 1))
       (fx- x (expt 2 32))
       x))
 
-(define (handle-linux-process pid pt ustate fds)
+(define (handle-linux-process pid pt ustate fds valand-display)
   ;; FIXME: Find the program break automatically. On the first brk()
   ;; call, scan below the stack. Or something. It's not well defined
   ;; and even Linux gives weird results when Loko calls brk().
   (define process
     (let ((brk #x200000000)
           (mmap-start #x3000000000))
-      (make-*nix-process pid pt ustate brk brk fds mmap-start)))
+      (make-*nix-process pid pt ustate brk brk fds mmap-start valand-display)))
   (define (loop)
     (match (perform-operation (wait-process-operation pid))
       ('syscall
@@ -480,6 +628,12 @@
                           'rsi (number->string rsi 16)
                           'rdx (number->string rdx 16)))
          (cond
+           ((eqv? rax __NR_clock_gettime)
+            (put-mem-s61 (fx+ ustate USTATE:RAX)
+                         (linux-clock_gettime pt ustate process rdi rsi))
+            (process-resume pid)
+            (loop))
+
            ((eqv? rax __NR_read)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
                          (linux-read pt ustate (hashtable-ref fds rdi #f)
@@ -502,10 +656,8 @@
             (loop))
 
            ((eqv? rax __NR_brk)
-            (let ((v (linux-brk pt ustate process rdi)))
-              (log/warning "brk returns " (number->string v 16))
-              (put-mem-s61 (fx+ ustate USTATE:RAX)
-                           v))
+            (put-mem-s61 (fx+ ustate USTATE:RAX)
+                         (linux-brk pt ustate process rdi))
 
             ;; FIXME: always resume the process! it's too easy to forget!
             (process-resume pid)
@@ -576,11 +728,15 @@
             (process-resume pid)
             (loop))
 
-           ;; TODO: newfstatat
-
-           ((eqv? rax __NR_clock_gettime)
+           ((eqv? rax __NR_ioctl)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
-                         (linux-clock_gettime pt ustate process rdi rsi))
+                         (linux-ioctl pt ustate process rdi rsi rdx))
+            (process-resume pid)
+            (loop))
+
+           ((eqv? rax __NR_newfstatat)
+            (put-mem-s61 (fx+ ustate USTATE:RAX)
+                         (linux-newfstatat pt ustate process rdi rsi rdx r10))
             (process-resume pid)
             (loop))
 
@@ -619,12 +775,13 @@
                                    'EXCEPTION exn)
                          #f))
                   (loop))))
+    ;; FIXME: mark the window as dead
     (log/debug "exit status: " status)
     (process-exit pid status)
     (page-table-free! pt)
     ($free-ustate ustate)))
 
-(define (spawn-linux-process path command-line environment)
+(define (spawn-linux-process path command-line environment valand-display)
   (define fds (make-eqv-hashtable))
   (define auxv
     `((,AT_PAGESZ . 4096)
@@ -651,5 +808,8 @@
     (define pid (new-usermode-process ustate))
     (spawn-fiber
      (lambda ()
-       (handle-linux-process pid pt ustate fds)))
+       (parameterize ([current-log-fields
+                       (append `(_PID ,(pid-id pid) _EXE ,path)
+                               (current-log-fields))])
+         (handle-linux-process pid pt ustate fds valand-display))))
     pid)))

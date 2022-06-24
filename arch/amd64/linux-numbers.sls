@@ -11,10 +11,12 @@
     __NR_accept4
     __NR_arch_prctl
     __NR_bind
+    __NR_brk
     __NR_chdir
     __NR_chown
     __NR_clock_getres
     __NR_clock_gettime
+    __NR_clock_nanosleep
     __NR_clone3
     __NR_close
     __NR_connect
@@ -70,6 +72,8 @@
     __NR_mmap
     __NR_mprotect
     __NR_munmap
+    __NR_nanosleep
+    __NR_newfstatat
     __NR_open
     __NR_openat
     __NR_pipe2
@@ -113,6 +117,7 @@
     __NR_wait4
     __NR_waitid
     __NR_write
+    __NR_writev
     sizeof-gid_t
     sizeof-int
     sizeof-void*
@@ -1298,10 +1303,12 @@
 (define-inlined __NR_accept4 288)
 (define-inlined __NR_arch_prctl 158)
 (define-inlined __NR_bind 49)
+(define-inlined __NR_brk 12)
 (define-inlined __NR_chdir 80)
 (define-inlined __NR_chown 92)
 (define-inlined __NR_clock_getres 229)
 (define-inlined __NR_clock_gettime 228)
+(define-inlined __NR_clock_nanosleep 230)
 (define-inlined __NR_clone3 435)
 (define-inlined __NR_close 3)
 (define-inlined __NR_connect 42)
@@ -1357,6 +1364,8 @@
 (define-inlined __NR_mmap 9)
 (define-inlined __NR_mprotect 10)
 (define-inlined __NR_munmap 11)
+(define-inlined __NR_nanosleep 35)
+(define-inlined __NR_newfstatat 262)
 (define-inlined __NR_open 2)
 (define-inlined __NR_openat 257)
 (define-inlined __NR_pipe2 293)
@@ -1400,6 +1409,7 @@
 (define-inlined __NR_wait4 61)
 (define-inlined __NR_waitid 247)
 (define-inlined __NR_write 1)
+(define-inlined __NR_writev 20)
 (define-inlined sizeof-gid_t 4)
 (define-inlined sizeof-int 4)
 (define-inlined sizeof-void* 8)

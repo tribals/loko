@@ -6,10 +6,12 @@
 __NR_accept4
 __NR_arch_prctl
 __NR_bind
+__NR_brk
 __NR_chdir
 __NR_chown
 __NR_clock_getres
 __NR_clock_gettime
+__NR_clock_nanosleep
 __NR_clone3
 __NR_close
 __NR_connect
@@ -65,6 +67,8 @@ __NR_mknodat
 __NR_mmap
 __NR_mprotect
 __NR_munmap
+__NR_nanosleep
+__NR_newfstatat
 __NR_open
 __NR_openat
 __NR_pipe2
@@ -108,6 +112,7 @@ __NR_utimensat
 __NR_wait4
 __NR_waitid
 __NR_write
+__NR_writev
 
 (sizeof gid_t)
 (sizeof int)

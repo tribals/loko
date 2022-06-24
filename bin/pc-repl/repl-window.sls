@@ -50,7 +50,8 @@
 
 (define-record-type replwin
   (sealed #t)
-  (fields window
+  (fields display
+          window
           (mutable text-cursor-color)   ;TODO: maybe use cursor attr from text-mode
           text-mode-event-ch
           tui-output-ch))
@@ -275,7 +276,7 @@
           (flush-output-port (current-output-port))
           (flush-output-port (current-error-port)))))))
 
-(define (spawn-program cmdline)
+(define (spawn-program replwin cmdline)
   ;; XXX: This is a pretty cheap command line parser that's just meant
   ;; to be used to launch some initial program which then does more
   ;; advanced shell stuff.
@@ -322,7 +323,8 @@
                            (map (lambda (var)
                                   (string->utf8
                                    (string-append (car var) "=" (cdr var))))
-                                (get-environment-variables))))))
+                                (get-environment-variables))
+                           (replwin-display replwin)))))
 
 (define (log-view console outport errport replwin)
   (define visible-severity INFO)
@@ -362,7 +364,8 @@
        (let ((severity (cdr (assq 'SEVERITY e)))
              (message (cdr (assq 'MESSAGE e)))
              (subsystem (cond ((assq 'SUBSYSTEM e) => cdr)
-                              (else #f))))
+                              (else #f)))
+             (exe (cond ((assq '_EXE e) => cdr) (else #f))))
          (when (fx<=? severity visible-severity)
            (cond ((assq 'JIFFY e) =>
                   (lambda (x)
@@ -373,6 +376,15 @@
              (text-color DarkGray)
              (print subsystem)
              (print " "))
+           (when exe
+             (text-color White)
+             (print exe)
+             (text-color Default)
+             (print "[")
+             (text-color White)
+             (print (cond ((assq '_PID e) => cdr) (else #f)))
+             (text-color Default)
+             (print "] "))
            (text-color Default)
            (print "[")
            (cond ((eqv? severity DEBUG) (text-color White))
@@ -519,7 +531,7 @@
                (set! prompty (wherey))
                (set! outputx 0)
                (set! outputy (wherey))
-               (spawn-program cmdline)))
+               (spawn-program replwin cmdline)))
 
             (else
              ;; Scheme expression
@@ -593,7 +605,7 @@
                                       x y (+ 2 (* font-w 80)) (* font-h 25)))
 
   (define replwin
-    (make-replwin window Gray (make-channel) (make-channel)))
+    (make-replwin disp window Gray (make-channel) (make-channel)))
 
   #;
   (vl_buffer-draw-horizontal-gradient (vl_surface-buffer window)
