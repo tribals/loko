@@ -29,6 +29,7 @@
     (loko system time)
     (loko system unsafe)
     (loko match)
+    (loko queues)
     (loko kernel binfmt-elf)
     (only (loko) port-buffer-mode-set! loko-version parameterize)
     (only (loko runtime scheduler) pid-id)
@@ -175,6 +176,8 @@
                              (else
                               (put-bytevector umem bv)
                               (bytevector-length bv))))])))
+               ((and (fdesc? fdesc) (fdesc-read fdesc))
+                => (lambda (read) (read pt vaddr size)))
                (else
                 (let ((bv (get-bytevector-n fdesc (fxmin (* 128 1024) size))))
                   (cond ((eof-object? bv)
@@ -501,7 +504,8 @@
 (define (copy-to-user pt addr bv)
   (let ((umem (open-user-memory-output-port pt)))
     (set-port-position! umem addr)
-    (put-bytevector umem bv)))
+    (put-bytevector umem bv)
+    (bytevector-length bv)))
 
 (define (copy-pathname-from-user pt addr)
   (define PATH_MAX 4096)
@@ -521,6 +525,18 @@
   (define VALAND_SIMPLE_SURFACE #x40087601)
   (define VALAND_DAMAGE_FULL_SURFACE #x40047602)
   (define app-surface #f)
+  (define queue (make-queue))
+  (define (valand-fdesc-kbd ev)
+    (guard (exn
+            (else (log/warning "Error when handling keyboard event: " exn)))
+      (match ev
+        [#(make/break page usage key mods _)
+         (enqueue! queue
+                   (pack "QSSlL 12x"
+                         0 page usage
+                         (if (char? key) (char->integer key) -1)
+                         (if (eq? make/break 'make) 1 0)))]
+        [x (log/warning "valand-fdesc: Unhandled keyboard event: " x)])))
   (define (valand-ioctl process req *arg)
     (cond ((eqv? req VALAND_SIMPLE_SURFACE)
            (cond (app-surface
@@ -539,6 +555,9 @@
                                                                       resx resy)))
                         (vl_display-add-window-surface! disp window)
                         (vl_surface-draw-simple-decorations window)
+                        (vl_surface-input-callbacks-set! window
+                                                         #f
+                                                         valand-fdesc-kbd)
                         (set! app-surface window)
                         0))))
                  (else
@@ -552,7 +571,7 @@
                   (log/warning "The process does not have a window")
                   (- ENODEV))))
           (else
-           (log/warning "Bad ioctl request" req)
+           (log/warning "Bad ioctl request: " (number->string req 16))
            (- EINVAL))))
   (define (valand-mmap-helper process offset)
     (cond ((not app-surface)
@@ -564,7 +583,19 @@
              (cond ((<= (+ offset 4096) size)
                     (fx+ &data offset))
                    (else #f))))))
-  (make-fdesc #f #f valand-ioctl valand-mmap-helper))
+  (define (valand-read pt vaddr size)
+    (cond ((not app-surface)
+           0)
+          ((not (eqv? size 32))
+           (- EINVAL))
+          ((not (queue-empty? queue))
+           (copy-to-user pt vaddr (dequeue! queue)))
+          (else
+           (- EAGAIN))))
+  (make-fdesc valand-read
+              #f
+              valand-ioctl
+              valand-mmap-helper))
 
 (define (linux-ioctl pt ustate process fd request &arg)
   (let ((fdesc (hashtable-ref (*nix-process-fds process) fd #f)))

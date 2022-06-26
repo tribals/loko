@@ -67,6 +67,7 @@
 
 (define (log/debug . x*) (apply log/x DEBUG x*))
 (define (log/info . x*) (apply log/x INFO x*))
+(define (log/warning . x*) (apply log/x WARNING x*))
 (define (log/error . x*) (apply log/x ERROR x*))
 
 (define (buffer-channel in-ch out-ch len)
@@ -655,7 +656,8 @@
       ;; types for this stuff. The inner vector is the one from
       ;; keyboard-manager, the outer vector comes from what was added
       ;; to let Valand understand the key.
-      [('kbd . #(_ _ _ #(make/break _x page usage (leds mods key))))
+      [('kbd . #(_make/break _page _usage _key _mods
+                             #(make/break _x page usage (leds mods key))))
        ;; (log/info "kbd: " (vector make/break _x page usage (list leds mods key)))
        (let ((modifiers (hid->modifier-set leds mods)))
          (when (eq? make/break 'make)
@@ -669,6 +671,7 @@
               (send-text-mode-event (make-unknown-event 'keyboard (list page usage key)))))))
        (lp)]
       [('kbd . event)
+       (log/warning "Unhandled keyboard event: " event)
        (send-text-mode-event (make-unknown-event 'keyboard event))
        (lp)])))
 

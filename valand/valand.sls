@@ -222,7 +222,8 @@
   (hashtable-set! (vl_surface-properties surf) name value))
 
 (define (vl_surface-input-callbacks-set! surf mouse-cb keyboard-cb)
-  (assert (and (procedure? mouse-cb) (procedure? keyboard-cb)))
+  (assert (or (not mouse-cb) (procedure? mouse-cb)))
+  (assert (or (not keyboard-cb) (procedure? keyboard-cb)))
   (vl_surface-mouse-cb-set! surf mouse-cb)
   (vl_surface-keyboard-cb-set! surf keyboard-cb))
 

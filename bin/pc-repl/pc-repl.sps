@@ -255,7 +255,7 @@
   (let lp ()
     (match (get-message (keyboard-event-channel keyboard-manager))
       [(and ev #(make/break x page usage (leds mods key)))
-       (let ((ev (vector make/break key mods ev)))
+       (let ((ev (vector make/break page usage key mods ev)))
          (vl_player-handle-keyboard-input player ev)
          (lp))]
       [ev
