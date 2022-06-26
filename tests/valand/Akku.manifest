@@ -5,5 +5,5 @@
   (synopsis "Test of Valand on top of yxskaft")
   (authors "Göran Weinholt")
   (license "EUPL-1.2+")
-  (depends ("yxskaft" "^0.1.0"))
+  (depends ("yxskaft" "^0.2.0"))
 )

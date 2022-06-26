@@ -9,6 +9,7 @@
   (rnrs)
   (yxskaft simple)
   (loko dlists)
+  (loko match)
   (loko font font-6x13)
   (loko valand)
   (loko valand drawing)
@@ -60,6 +61,8 @@
 (define window
   (create-simple-window "Valand test using yxskaft" 1024 768))
 
+(simple-window-hide-cursor window)
+
 (define framebuf
   (make-vl_buffer 1024 768 (* 1024 4) (simple-window-ptr window)
                   VL_FORMAT_XRGB8888))
@@ -68,9 +71,11 @@
 
 (vl_display-initialize! the-display)
 
-(define backsurf (vl_display-find-reverse the-display ID-BACKGROUND))
-(define cursorsurf (vl_display-find-reverse the-display ID-CURSOR-START))
-(define menusurf (vl_display-find-reverse the-display ID-SYSTEM-MENU))
+(define backsurf (vl_display-find/id the-display ID-BACKGROUND))
+(define mouse-surface (vl_display-find/id the-display ID-CURSOR-START))
+(define menusurf (vl_display-find/id the-display ID-SYSTEM-MENU))
+
+(define mouse-pointer (make-vl_pointer mouse-surface 0 0))
 
 (let ()
   (vl_buffer-draw-horizontal-gradient (vl_surface-buffer backsurf)
@@ -79,9 +84,9 @@
 
 (call-with-port (open-file-input-port "../../bin/pc-repl/pointer.tga")
   (lambda (p)
-    (read-tga-to-surface p cursorsurf)
-    (vl_surface-damage! cursorsurf)
-    (vl_display-refill-z-buffer! the-display cursorsurf)))
+    (read-tga-to-surface p mouse-surface)
+    (vl_surface-damage! mouse-surface)
+    (vl_display-refill-z-buffer! the-display mouse-surface)))
 
 (let ((font-w 6)
       (font-h 13))
@@ -93,25 +98,20 @@
 (define checkerboard
   (vl_display-allocate-user-surface the-display VL_FORMAT_XRGB8888
                                     150 250 100 80))
+(vl_surface-property-set! checkerboard 'NAME "Checkerboard")
 
 (vl_buffer-draw-checkerboard (vl_surface-buffer checkerboard))
 (vl_display-add-window-surface! the-display checkerboard)
 (vl_surface-draw-simple-decorations checkerboard)
 
+(define exit-cvar (make-cvar))
 
-(define (handle-keyboard-event e)
-  (when (keyboard-event-press? e)
-    (case (keyboard-event-char e)
-      ((#\w) (vl_display-move-surface-relative! the-display cursorsurf +0 -5))
-      ((#\a) (vl_display-move-surface-relative! the-display cursorsurf -5 +0))
-      ((#\s) (vl_display-move-surface-relative! the-display cursorsurf +0 +5))
-      ((#\d) (vl_display-move-surface-relative! the-display cursorsurf +5 +0))
-      (else
-       (write e)
-       (newline)))))
+(define MOUSE-LEFT-BUTTON 1)
 
 (spawn-fiber
  (lambda ()
+   (define player (vl_display-add-player! the-display mouse-pointer))
+
    (let lp ()
      (when (vl_display-render the-display)
        (render-simple-window window))
@@ -119,8 +119,37 @@
        (cond
          ((simple-window-poll-for-event window) =>
           (lambda (e)
-            (when (keyboard-event? e)
-              (handle-keyboard-event e))
+            (cond
+              ((keyboard-event? e)
+               ;; FIXME: Convert the event to USB HID (page, usage,
+               ;; modifiers).
+               (let ((e (vector (if (keyboard-event-press? e) 'make 'break)
+                                (keyboard-event-char e)
+                                (keyboard-event-modifiers e)
+                                e)))
+                 (vl_player-handle-keyboard-input player e)))
+
+              ((mouse-event-motion? e)
+               (let ((x (mouse-event-x e))
+                     (y (mouse-event-y e)))
+                 (vl_player-handle-mouse-input player (vector 'motion 'abs x y #f))))
+
+              ((mouse-event-press? e)
+               (let ((x (mouse-event-x e))
+                     (y (mouse-event-y e))
+                     (button (mouse-event-button e)))
+                 (vl_player-handle-mouse-input player (vector 'press 'abs x y button #f))))
+
+              ((mouse-event-release? e)
+               (let ((x (mouse-event-x e))
+                     (y (mouse-event-y e))
+                     (button (mouse-event-button e)))
+                 (vl_player-handle-mouse-input player (vector 'release 'abs x y button #f))))
+
+              ((delete-window-event? e)
+               (destroy-simple-window window)
+               (signal-cvar! exit-cvar)))
+
             (lp)))))
      (sleep 1/60)
      (lp))))
@@ -205,6 +234,7 @@
 (let ((lines-window
        (vl_display-allocate-user-surface the-display VL_FORMAT_XRGB8888
                                          550 500 160 120)))
+  (vl_surface-property-set! lines-window 'NAME "Lines")
   (vl_display-add-window-surface! the-display lines-window)
   (vl_surface-draw-simple-decorations lines-window)
   (spawn-fiber (lambda ()
@@ -212,4 +242,4 @@
 
 (vl_display-print-surfaces the-display)
 
-(wait (make-cvar))
+(wait exit-cvar)

@@ -191,12 +191,13 @@
 
 (vl_display-initialize! the-display)
 
-(define mouse-surface
-  (vl_display-find-reverse the-display ID-CURSOR-START))
+(define mouse-surface (vl_display-find/id the-display ID-CURSOR-START))
+(define mouse-pointer (make-vl_pointer mouse-surface 0 0))
+(define player (vl_display-add-player! the-display mouse-pointer))
 
 (begin
-  (define backsurf (vl_display-find-reverse the-display ID-BACKGROUND))
-  (define menusurf (vl_display-find-reverse the-display ID-SYSTEM-MENU))
+  (define backsurf (vl_display-find/id the-display ID-BACKGROUND))
+  (define menusurf (vl_display-find/id the-display ID-SYSTEM-MENU))
 
   (let ()
     (vl_buffer-draw-horizontal-gradient (vl_surface-buffer backsurf)
@@ -218,140 +219,62 @@
   (vl_buffer-draw-system-menu (vl_surface-buffer menusurf) font font-w font-h)
   (vl_surface-damage! menusurf))
 
-;;; text-mode backend for the framebuffer
+;;; Integrate the mouse manager with Valand
 
 (define mouse-manager (make-mouse-manager))
+
+(define (mouse-driver)
+  (let lp ((prev-buttons 0))
+    (match (get-message (mouse-event-channel mouse-manager))
+      [(and ev #(xd yd zd buttons _x))
+       (let ((button-changes (bitwise-xor prev-buttons buttons)))
+         (cond
+           ((eqv? 0 button-changes)     ;only motion
+            (vl_player-handle-mouse-input player (vector 'motion 'rel xd yd #f)))
+           (else
+            (let lp ((button-changes button-changes))
+              (unless (eqv? button-changes 0)
+                (let* ((button (bitwise-first-bit-set button-changes))
+                       (action (if (bitwise-bit-set? buttons button) 'press 'release))
+                       (ev (vector action 'rel xd yd (fx+ button 1) ev)))
+                  (vl_player-handle-mouse-input player ev)
+                  (lp (bitwise-and button-changes
+                                   (bitwise-not
+                                    (bitwise-arithmetic-shift-left 1 button))))))))))
+
+       (vl_display-render the-display)  ;be zippy
+       (lp buttons)])))
+
+(spawn-fiber mouse-driver)
+
+;;; Integrate keyboard manager with Valand
+
 (define keyboard-manager (make-keyboard-manager))
 
-(define (manage-ps/2 controller)
-  (define hotplug-channel (make-channel))
+(define (keyboard-driver)
   (let lp ()
-    (match (get-message (PS/2-controller-notify-channel controller))
-      [('new-port . port)
-       ;; At this point we should probe the port, find a driver for
-       ;; the device and spawn a fiber to handle it.
-       (let ((reset-id
-              (guard (exn ((error? exn) #f))
-                (PS/2-command port PS/2-RESET)
-                (let ((result (PS/2-read port 4000)))
-                  (PS/2-read port 1000)))))
-         (cond
-           ((probe·PS/2·mouse port)
-            => (lambda (id)
-                 #;(println (list 'mouse id port))
-                 (spawn-fiber (lambda ()
-                                (let ((mouse (make-managed-mouse mouse-manager)))
-                                  (driver·PS/2·mouse port hotplug-channel id mouse))))))
-           ((probe·PS/2·keyboard port)
-            => (lambda (id)
-                 #;(println (list 'keyboard id port))
-                 (spawn-fiber (lambda ()
-                                (let ((keyboard (make-managed-keyboard keyboard-manager)))
-                                  (driver·PS/2·keyboard port hotplug-channel id keyboard))))))
-           (else
-            ;; Probing failed, we have no driver. Start the hotplug
-            ;; driver, that should tell us when a new device has been
-            ;; attached.
-            (spawn-fiber (lambda ()
-                           (driver·PS/2·hotplug port hotplug-channel))))))])
-    (lp)))
-
-(define *replwin* #f)
-
-(define (send-text-mode-event event)
-  (when *replwin*
-    (put-message (replwin-text-mode-event-ch *replwin*)
-                 event)))
-
-(define (text-mode-keyboard&mouse-driver)
-  (define (hid->key-symbol page usage)
-    ;; FIXME: recover the key location
-    (case page
-      ((#x07)
-       (cond ((assv usage
-                    '((#x28 . Enter)
-                      (#x2a . Backspace)
-                      (#x2b . Tab)
-                      (#x4a . Home)
-                      (#x4b . PageUp)
-                      (#x4c . Delete)
-                      (#x4d . End)
-                      (#x4e . PageDown)
-                      (#x4f . ArrowRight)
-                      (#x50 . ArrowLeft)
-                      (#x51 . ArrowDown)
-                      (#x52 . ArrowUp)))
-              => cdr)
-             (else #f)))
-      (else #F)))
-  (define (hid->modifier-set leds mods)
-    (define (fxtest? mods mask)
-      (not (eqv? 0 (fxand mods mask))))
-    ((enum-set-constructor (modifier-set))
-     (filter values
-             (list
-              (and (fxtest? mods HID-modifiers-Control) (modifier ctrl))
-              (and (fxtest? mods HID-modifiers-Shift) (modifier shift))
-              (and (fxtest? mods HID-modifiers-Alt) (modifier alt))
-              (and (fxtest? mods HID-modifiers-GUI) (modifier meta))
-              #;(and (fxtest? mods HID-modifiers-AltGr) (modifier alt-graph))
-              #;(and (fxbit-set? leds HID-LED-Caps-Lock) (modifier caps-lock))
-              #;(and (fxbit-set? leds HID-LED-Num-Lock) (modifier num-lock))
-              #;(and (fxbit-set? leds HID-LED-Scroll-Lock) (modifier scroll-lock))))))
-  (define mouse-scale 1)
-  (let lp ()
-    ;; XXX: It is tempting to separate the keyboard and the mouse, but
-    ;; the user can hold modifiers on the keyboard while using the
-    ;; mouse.
-    (match (perform-operation
-            (choice-operation
-             (wrap-operation (get-operation
-                              (mouse-event-channel mouse-manager))
-                             (lambda (x) (cons 'mouse x)))
-             (wrap-operation (get-operation
-                              (keyboard-event-channel keyboard-manager))
-                             (lambda (x) (cons 'kbd x)))))
-      [('mouse . #(xd yd zd buttons _))
-       ;; (println (list x y 'mouse xd yd buttons))
-       (vl_display-move-surface-relative! the-display mouse-surface
-                                          (round (* mouse-scale xd))
-                                          (round (* mouse-scale yd)))
-       (vl_display-render the-display)
-       (lp)]
-      [('kbd . #(make/break _ page usage (leds mods key)))
-       (let ((modifiers (hid->modifier-set leds mods)))
-         (when (eq? make/break 'make)
-           (cond
-             ((hid->key-symbol page usage) =>
-              (lambda (keysym)
-                (send-text-mode-event (make-key-press-event modifiers key keysym 'standard))))
-             ((char? key)
-              (send-text-mode-event (make-key-press-event modifiers key key 'standard)))
-             (else
-              (send-text-mode-event (make-unknown-event 'keyboard (list page usage key)))))))
-       (lp)]
-      [('kbd . event)
-       (send-text-mode-event (make-unknown-event 'keyboard event))
+    (match (get-message (keyboard-event-channel keyboard-manager))
+      [(and ev #(make/break x page usage (leds mods key)))
+       (let ((ev (vector make/break key mods ev)))
+         (vl_player-handle-keyboard-input player ev)
+         (lp))]
+      [ev
+       (log/debug "Unhandled keyboard event: " ev)
        (lp)])))
 
-(spawn-fiber
- (lambda ()
-   (let ((controller (make-PS/2-controller)))
-     (spawn-fiber (lambda () (manage-ps/2 controller)))
-     (driver·isa·i8042 controller))))
+(spawn-fiber keyboard-driver)
 
-(spawn-fiber text-mode-keyboard&mouse-driver)
+;;; Start a REPL and a log viewer
 
 (spawn-fiber (lambda ()
-               (set! *replwin* (start-new-repl-window the-display 30 50 #f))))
-
-#;
-(spawn-fiber (lambda ()
-               ;; FIXME: support for multiple repl windows
-               (start-new-repl-window the-display 30 450 #f)))
+               (let ((replwin (start-new-repl-window the-display 30 30 80 25 #f)))
+                 (vl_player-focus-set! player (replwin-window replwin)))))
 
 (spawn-fiber (lambda ()
-               (start-new-repl-window the-display 550 50 #t)))
+               (start-new-repl-window the-display
+                                      (- (vl_display-width the-display) 1)
+                                      (- (vl_display-height the-display) 1)
+                                      160 20 #t)))
 
 ;;; Raw fun
 
@@ -432,7 +355,6 @@
   (spawn-fiber (lambda ()
                  (run-lines-demo lines-dockapp))))
 
-
 ;;; Real-time clock dockapp
 
 (spawn-fiber
@@ -482,6 +404,47 @@
                (else
                 (sleep 0.5)
                 (retry))))))))
+
+;;; PS/2 support
+
+(define (manage-ps/2 controller)
+  (define hotplug-channel (make-channel))
+  (let lp ()
+    (match (get-message (PS/2-controller-notify-channel controller))
+      [('new-port . port)
+       ;; At this point we should probe the port, find a driver for
+       ;; the device and spawn a fiber to handle it.
+       (let ((reset-id
+              (guard (exn ((error? exn) #f))
+                (PS/2-command port PS/2-RESET)
+                (let ((result (PS/2-read port 4000)))
+                  (PS/2-read port 1000)))))
+         (cond
+           ((probe·PS/2·mouse port)
+            => (lambda (id)
+                 #;(println (list 'mouse id port))
+                 (spawn-fiber (lambda ()
+                                (let ((mouse (make-managed-mouse mouse-manager)))
+                                  (driver·PS/2·mouse port hotplug-channel id mouse))))))
+           ((probe·PS/2·keyboard port)
+            => (lambda (id)
+                 #;(println (list 'keyboard id port))
+                 (spawn-fiber (lambda ()
+                                (let ((keyboard (make-managed-keyboard keyboard-manager)))
+                                  (driver·PS/2·keyboard port hotplug-channel id keyboard))))))
+           (else
+            ;; Probing failed, we have no driver. Start the hotplug
+            ;; driver, that should tell us when a new device has been
+            ;; attached.
+            (spawn-fiber (lambda ()
+                           (driver·PS/2·hotplug port hotplug-channel))))))])
+    (lp)))
+
+(spawn-fiber
+ (lambda ()
+   (let ((controller (make-PS/2-controller)))
+     (spawn-fiber (lambda () (manage-ps/2 controller)))
+     (driver·isa·i8042 controller))))
 
 ;;; USB
 

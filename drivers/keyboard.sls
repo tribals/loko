@@ -104,6 +104,7 @@
                                    (map-key (cdr kbd+state) leds mods kbd-event)])
                        (match kbd-event
                          [#(make/break raw page usage _)
+                          ;; FIXME: create a record type for this
                           (let ((event^ (vector make/break raw page usage
                                                 (list leds^ mods^ mapping))))
                             (put-message (keyboard-event-channel manager-kbd) event^))])

@@ -22,7 +22,7 @@
         "42d34a4d7052bdda1bddec0dfddd8f1e576bd0a51b483215a4ca3a8ed7b56d09")))
   ((name "yxskaft")
     (location
-      (url "https://archive.akkuscm.org/archive/pkg/y/yxskaft_0.1.0_repack.tar.xz"))
+      (url "https://archive.akkuscm.org/archive/pkg/y/yxskaft_0.2.0_repack.tar.xz"))
     (content
       (sha256
-        "d7ecd430ce04220ff7305842d6df67cacdf6eb14103acf53e187f344fcf2f41b"))))
+        "a49d83c503088d5d22b0458ffa85fa64995fb65f2687a87c09f124bcb3b7319f"))))

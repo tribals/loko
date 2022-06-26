@@ -8,6 +8,7 @@
 (library (loko pc-repl repl-window)
   (export
     start-new-repl-window
+    replwin-window
     replwin-text-mode-event-ch)
   (import
     (rnrs)
@@ -40,6 +41,8 @@
     (loko valand)
     (loko valand drawing)
     (loko kernel osabi-linux)
+
+    (loko drivers usb hid-numbers)
 
     (text-mode console)
     (text-mode console events)
@@ -597,12 +600,86 @@
        ;; FIXME: call update-screen, with a rate limiter
        ])))
 
-;;; FIXME: don't do this with a flag
-(define (start-new-repl-window disp x y only-logging?)
+;; Translate Valand keyboard and mouse events to text-mode events.
+(define (repl-keyboard/mouse-driver replwin)
+  (define (send-text-mode-event event)
+    (put-message (replwin-text-mode-event-ch replwin) event))
+  (define (hid->key-symbol page usage)
+    ;; FIXME: recover the key location
+    (case page
+      ((#x07)
+       (cond ((assv usage
+                    '((#x28 . Enter)
+                      (#x2a . Backspace)
+                      (#x2b . Tab)
+                      (#x4a . Home)
+                      (#x4b . PageUp)
+                      (#x4c . Delete)
+                      (#x4d . End)
+                      (#x4e . PageDown)
+                      (#x4f . ArrowRight)
+                      (#x50 . ArrowLeft)
+                      (#x51 . ArrowDown)
+                      (#x52 . ArrowUp)))
+              => cdr)
+             (else #f)))
+      (else #F)))
+  (define (hid->modifier-set leds mods)
+    (define (fxtest? mods mask)
+      (not (eqv? 0 (fxand mods mask))))
+    ((enum-set-constructor (modifier-set))
+     (filter values
+             (list
+              (and (fxtest? mods HID-modifiers-Control) (modifier ctrl))
+              (and (fxtest? mods HID-modifiers-Shift) (modifier shift))
+              (and (fxtest? mods HID-modifiers-Alt) (modifier alt))
+              (and (fxtest? mods HID-modifiers-GUI) (modifier meta))
+              #;(and (fxtest? mods HID-modifiers-AltGr) (modifier alt-graph))
+              #;(and (fxbit-set? leds HID-LED-Caps-Lock) (modifier caps-lock))
+              #;(and (fxbit-set? leds HID-LED-Num-Lock) (modifier num-lock))
+              #;(and (fxbit-set? leds HID-LED-Scroll-Lock) (modifier scroll-lock))))))
+  (define ev-ch (make-channel))
+  (let ((write-ev-ch (make-channel)))
+    (buffer-channel write-ev-ch ev-ch 100)
+    (vl_surface-input-callbacks-set! (replwin-window replwin)
+                                     (lambda (ev)
+                                       (put-message write-ev-ch (cons 'mouse ev)))
+                                     (lambda (ev)
+                                       (put-message write-ev-ch (cons 'kbd ev)))))
+  (let lp ()
+    (match (get-message ev-ch)
+      [('mouse . foo)
+       ;; (println (list 'mouse foo))
+       (lp)]
+      ;; TODO: Well, this got complicated and there should be record
+      ;; types for this stuff. The inner vector is the one from
+      ;; keyboard-manager, the outer vector comes from what was added
+      ;; to let Valand understand the key.
+      [('kbd . #(_ _ _ #(make/break _x page usage (leds mods key))))
+       ;; (log/info "kbd: " (vector make/break _x page usage (list leds mods key)))
+       (let ((modifiers (hid->modifier-set leds mods)))
+         (when (eq? make/break 'make)
+           (cond
+             ((hid->key-symbol page usage) =>
+              (lambda (keysym)
+                (send-text-mode-event (make-key-press-event modifiers key keysym 'standard))))
+             ((char? key)
+              (send-text-mode-event (make-key-press-event modifiers key key 'standard)))
+             (else
+              (send-text-mode-event (make-unknown-event 'keyboard (list page usage key)))))))
+       (lp)]
+      [('kbd . event)
+       (send-text-mode-event (make-unknown-event 'keyboard event))
+       (lp)])))
+
+;;; FIXME: don't switch between repl and logging with a flag
+(define (start-new-repl-window disp x y w h only-logging?)
   ;; FIXME: dynamic placement
   (define window
     (vl_display-allocate-user-surface disp VL_FORMAT_XRGB8888
-                                      x y (+ 2 (* font-w 80)) (* font-h 25)))
+                                      x y
+                                      (+ 2 (* font-w w))
+                                      (* font-h h)))
 
   (define replwin
     (make-replwin disp window Gray (make-channel) (make-channel)))
@@ -629,6 +706,14 @@
          (if only-logging?
              (log-view console outport errport replwin)
              (tui console outport errport replwin)))))
+
+    (when (not only-logging?)
+      (spawn-fiber
+       (lambda ()
+         (parameterize ([current-console console]
+                        [current-output-port* outport]
+                        [current-error-port* errport])
+           (repl-keyboard/mouse-driver replwin)))))
 
     ;; FIXME: don't do this, the lag is noticable. Update ASAP, but
     ;; with a rate limit.

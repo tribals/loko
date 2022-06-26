@@ -13,6 +13,10 @@
 ;; The compositing happens in software for now, but I believe that the
 ;; software architecture will work for hardware acceleration.
 
+;; Surface properties:
+;;  DECORATING - the surface ID of a decoration surface
+;;  NAME       - name of the window, the title string
+
 (library (loko valand)
   (export
     ;; Surface identifiers
@@ -53,19 +57,34 @@
 
     ;; A surface is a visible area on the screen, backed by a buffer.
     vl_surface?
+    vl_surface-id
     vl_surface-buffer
     vl_surface-width
     vl_surface-height
     vl_surface-location
     vl_surface-damage!
     (rename (vl_surface-decorations* vl_surface-decorations))
+    vl_surface-property
+    vl_surface-property-set!
+    vl_surface-input-callbacks-set!
 
     ;; A pointer is a basically a mouse pointer.
+    make-vl_pointer
     vl_pointer?
+    vl_pointer-surface
+    vl_pointer-xd
+    vl_pointer-yd
 
-    ;; A seat is a collection of input and output devices. Mice,
-    ;; keyboard, display.
-    vl_seat?
+    ;; A player is a pointer, a keyboard and a focused surface, plus
+    ;; maybe some other input devices.
+    vl_player?
+    vl_player-id
+    vl_player-keyboard
+    vl_player-pointer
+    vl_player-focus
+    vl_player-focus-set!
+    vl_player-handle-mouse-input
+    vl_player-handle-keyboard-input
 
     ;; A display is an output device that that shows surfaces.
     make-vl_display
@@ -73,6 +92,7 @@
     vl_display-width
     vl_display-height
     vl_display-initialize!
+    vl_display-add-player!
     vl_display-surfaces                 ;dlist
     vl_display-refill-z-buffer!
     vl_display-add-window-surface!
@@ -81,7 +101,8 @@
     vl_display-move-surface-relative!
     vl_display-allocate-user-surface
     vl_display-allocate-system-surface
-    vl_display-find-reverse
+    vl_display-find/id
+    vl_display-find/xy
     vl_display-render
 
     ;; TEMPORARY EXPORTS
@@ -90,6 +111,7 @@
   (import
     (rnrs (6))
     (loko dlists)
+    (loko match)
     (loko valand internal)
     (loko system $host)
     (loko system unsafe))
@@ -123,6 +145,8 @@
 (define VL_FORMAT_ARGB8888 (fourcc "AR24"))
 (define VL_FORMAT_RGB565   (fourcc "RG16"))
 ;; TODO: support everything reasonable from VESA VBE.
+
+(define zbuf-b/p 2)
 
 ;; The height of the system menu.
 (define MENU-HEIGHT 23)
@@ -165,7 +189,10 @@
           buffer
           damage
           geometry
-          (mutable decorations))
+          (mutable decorations)
+          properties
+          (mutable mouse-cb)
+          (mutable keyboard-cb))
   (protocol
    (lambda (p)
      (lambda (id buffer x y decorations)
@@ -179,34 +206,78 @@
        (let ((w (vl_buffer-width buffer))
              (h (vl_buffer-height buffer)))
          (let ((dmg (make-rect 0 0 w h))
-               (geom (make-rect x y w h)))
-           (p id buffer dmg geom decorations)))))))
+               (geom (make-rect x y w h))
+               (properties (make-eq-hashtable))
+               (mouse-cb #f)
+               (keyboard-cb #f))
+           (p id buffer dmg geom decorations properties
+              mouse-cb keyboard-cb)))))))
+
+(define (vl_surface-property surf name)
+  (assert (symbol? name))
+  (hashtable-ref (vl_surface-properties surf) name #f))
+
+(define (vl_surface-property-set! surf name value)
+  (assert (symbol? name))
+  (hashtable-set! (vl_surface-properties surf) name value))
+
+(define (vl_surface-input-callbacks-set! surf mouse-cb keyboard-cb)
+  (assert (and (procedure? mouse-cb) (procedure? keyboard-cb)))
+  (vl_surface-mouse-cb-set! surf mouse-cb)
+  (vl_surface-keyboard-cb-set! surf keyboard-cb))
 
 (define-record-type vl_pointer
-  (sealed #t))
+  (sealed #t)
+  (fields surface
+          ;; Delta from surface top left to where the pointer actually
+          ;; clicks.
+          (mutable xd)
+          (mutable yd))
+  (protocol
+   (lambda (p)
+     (lambda (surface xd yd)
+       (assert (fx<=? ID-CURSOR-START (vl_surface-id surface) ID-CURSOR-END))
+       (let ((xd (fxclamp xd 0 (fx- (vl_surface-width surface) 1)))
+             (yd (fxclamp yd 0 (fx- (vl_surface-height surface) 1))))
+         (p surface xd yd))))))
 
-(define-record-type vl_seat
-  (sealed #t))
+(define-record-type vl_player
+  (sealed #t)
+  (fields display
+          id
+          (mutable pointer)
+          (mutable keyboard)
+          ;; (mutable touch)
+          ;; (mutable hid-devices)
+          (mutable focused-surface vl_player-focus vl_player-focus-set*!)
+          (mutable moving))
+  (protocol
+   (lambda (p)
+     (lambda (disp id pointer keyboard)
+       (p disp id pointer keyboard #f #f)))))
 
 (define-record-type vl_display
   (sealed #t)
+  (opaque #t)
   (fields framebuf
           zbuf
           surfaces                 ;ordered by z-index
-          (mutable user-id-counter))
+          (mutable user-id-counter)
+          (mutable players))
   (protocol
    (lambda (p)
      (lambda (framebuf)
        (assert (vl_buffer? framebuf))
        (let ((zbuf (make-vl_buffer (vl_buffer-width framebuf)
                                    (vl_buffer-height framebuf)
-                                   (* (vl_buffer-width framebuf) 2)
+                                   (* (vl_buffer-width framebuf) zbuf-b/p)
                                    (dma-allocate (* (vl_buffer-width framebuf)
                                                     (vl_buffer-height framebuf)
-                                                    2)
+                                                    zbuf-b/p)
                                                  (fxnot #b1))
-                                   VL_FORMAT_RGB565)))
-         (p framebuf zbuf (make-dlist) ID-USER-START))))))
+                                   VL_FORMAT_RGB565))
+             (players '()))
+         (p framebuf zbuf (make-dlist) ID-USER-START players))))))
 
 (define (vl_display-width disp)
   (vl_buffer-width (vl_display-framebuf disp)))
@@ -222,18 +293,63 @@
            (vl_display-user-id-counter-set! disp (+ id 1))
            id))))
 
-(define (vl_display-find-reverse disp id)
+(define (vl_display-find/id disp id)
+  ;; XXX: could also use a hashtable
   (let lp ((dnode (dlist-tail (vl_display-surfaces disp))))
     (cond ((not dnode) #f)
           ((fx=? id (vl_surface-id (dnode-data dnode)))
            (dnode-data dnode))
           (else (lp (dnode-prev dnode))))))
 
+;; Find the non-cursor surface at coordinate x,y
+(define (vl_display-find/xy disp x y)
+  (let lp ((dnode (dlist-tail (vl_display-surfaces disp))))
+    (cond ((not dnode)
+           #f)
+          (else
+           (let ((surf (dnode-data dnode)))
+             (cond
+               ((fx<=? ID-CURSOR-START (vl_surface-id surf) ID-CURSOR-END)
+                (lp (dnode-prev dnode)))
+               (else
+                (let* ((geom (vl_surface-geometry surf))
+                       (x0 (rect-x geom))
+                       (y0 (rect-y geom))
+                       (x1 (fx+ x0 (rect-w geom)))
+                       (y1 (fx+ y0 (rect-h geom))))
+                  (cond
+                    ((and (fx<=? x0 x (fx- x1 1))
+                          (fx<=? y0 y (fx- y1 1)))
+                     surf)
+                    (else
+                     (lp (dnode-prev dnode))))))))))))
+
 (define (vl_display-print-surfaces disp)
   (let ((surfaces (vl_display-surfaces disp)))
     (dlist-print surfaces
                  (lambda (surf)
                    (display (number->string (vl_surface-id surf) 16))))))
+
+(define (vl_display-add-player! disp pointer)
+  (assert (vl_display? disp))
+  (assert (vl_pointer? pointer))
+  (let* ((id (length (vl_display-players disp)))
+         (player (make-vl_player disp id pointer #f)))
+    (vl_display-players-set! disp (cons player (vl_display-players disp)))
+    player))
+
+(define (vl_player-focus-set! player surf)
+  (cond
+    ((fx<=? ID-CURSOR-START (vl_surface-id surf) ID-CURSOR-END)
+     ;; Refuse to focus on a cursor
+     #f)
+    ((vl_surface-property surf 'DECORATING) =>
+     (lambda (id)
+       ;; Focus on to the real surface, not the decoration.
+       (let ((surf (vl_display-find/id (vl_player-display player) id)))
+         (vl_player-focus-set*! player surf))))
+    (else
+     (vl_player-focus-set*! player surf))))
 
 (define (vl_surface-width surf)
   (rect-w (vl_surface-geometry surf)))
@@ -243,8 +359,8 @@
 
 (define (vl_surface-location surf)
   (let ((geom (vl_surface-geometry surf)))
-    (values (rect-w geom)
-            (rect-h geom))))
+    (values (rect-x geom)
+            (rect-y geom))))
 
 ;; Returns a vector of the surface's four decoration surfaces, or #f
 ;; if there aren't any.
@@ -311,6 +427,10 @@
           (bottom (allocate-nonmappable-surface disp format (- x left-w) (+ y h) bottom-w bottom-h))
           (left (allocate-nonmappable-surface disp format (- x left-w) y left-w left-h)))
       (vl_surface-decorations-set! surface (vector top right bottom left))
+      (vector-for-each
+       (lambda (surf)
+         (vl_surface-property-set! surf 'DECORATING (vl_surface-id surface)))
+       (vl_surface-decorations surface))
       ;; Add the decorations to the display.
       (let ((dlist (vl_display-surfaces disp)))
         (dlist-insert-after! dlist dnode top)
@@ -336,7 +456,7 @@
   (let* ((framebuf (vl_display-framebuf disp))
          (geom (vl_surface-geometry surface))
          (id (vl_surface-id surface))
-         (menu-height (cond ((vl_display-find-reverse disp ID-SYSTEM-MENU)
+         (menu-height (cond ((vl_display-find/id disp ID-SYSTEM-MENU)
                              => vl_surface-height)
                             (else 0)))
          (min-x (surface-border-size surface DECORATION-LEFT))
@@ -512,8 +632,8 @@
     ((disp)                             ;refill the entire buffer
      (let* ((zbuf (vl_display-zbuf disp))
             (&data (vl_buffer-&data zbuf))
-            (size (fxalign (fx* 2 (fx* (vl_buffer-height zbuf)
-                                       (vl_buffer-width zbuf)))
+            (size (fxalign (fx* zbuf-b/p (fx* (vl_buffer-height zbuf)
+                                              (vl_buffer-width zbuf)))
                            8)))
        (assert (eqv? ID-CLEAR 0))
        ;; Clear the z-buf
@@ -531,7 +651,7 @@
     ((disp x y w h)
      (let* ((zbuf (vl_display-zbuf disp))
             (zstride (vl_buffer-stride zbuf))
-            (z-bytes-per-pixel 2))
+            (z-bytes-per-pixel zbuf-b/p))
        (assert (eqv? (vl_buffer-format zbuf) VL_FORMAT_RGB565))
        (do ((surfaces (dlist-head (vl_display-surfaces disp))
                       (dnode-next surfaces)))
@@ -575,13 +695,13 @@
                               ((fx=? &tgt &end))
                             (put-mem-u16 &tgt id))))))))))))))
 
-;; Copy a line of pixels from one XRGB8888 to another one.
+;; Copy a line of pixels from one XRGB8888 buffer to another one.
 (define (blit-replace-line-XRGB8888 &tgt &src n &zbuf id)
   (assert (eqv? 0 (fxand #b11 (fxior &tgt &tgt n))))
   (do ((&end (fx+ &tgt n))
        (&tgt &tgt (fx+ &tgt 4))
        (&src &src (fx+ &src 4))
-       (&zbuf &zbuf (fx+ &zbuf 2)))
+       (&zbuf &zbuf (fx+ &zbuf zbuf-b/p)))
       ((fx=? &tgt &end))
     (when (fx=? id (get-mem-u16 &zbuf))
       (put-mem-u32 &tgt (get-mem-u32 &src)))))
@@ -591,7 +711,7 @@
   (do ((&end (fx+ &tgt n))
        (&tgt &tgt (fx+ &tgt 4))
        (&src &src (fx+ &src 4))
-       (&zbuf &zbuf (fx+ &zbuf 2)))
+       (&zbuf &zbuf (fx+ &zbuf zbuf-b/p)))
       ((fx=? &tgt &end))
     (let ((c (get-mem-u32 &src)))
       ;; FIXME: is there a better format for 1-bit transparency?
@@ -630,7 +750,7 @@
                      (fx+ &tgt tstride))
                (&zbuf (fx+ (vl_buffer-&data zbuf)
                            (fx+ (fx* zstride (fx+ (rect-y dmg) (rect-y geom)))
-                                (fx* 2 (fx+ (rect-x dmg) (rect-x geom)))))
+                                (fx* zbuf-b/p (fx+ (rect-x dmg) (rect-x geom)))))
                       (fx+ &zbuf zstride))
                (&src (fx+ (vl_buffer-&data sbuf)
                           (fx+ (fx* sstride (rect-y dmg))
@@ -813,4 +933,96 @@
     (vl_surface-damage! background)
     (vl_surface-damage! cursor)
     (vl_surface-damage! menu)
-    (vl_display-refill-z-buffer! disp))))
+    (vl_display-refill-z-buffer! disp)))
+
+;;; Input handling
+
+(define (vl_surface-enqueue-mouse-input surf e)
+  (cond ((vl_surface-mouse-cb surf) =>
+         (lambda (proc) (proc e)))))
+
+(define (vl_surface-enqueue-keyboard-input surf e)
+  (cond ((vl_surface-keyboard-cb surf) =>
+         (lambda (proc) (proc e)))))
+
+(define (vl_player-handle-mouse-input player e)
+  ;; TODO: Make it possible to remap the buttons
+  (define MOUSE-BUTTON-LEFT 1)
+
+  (let* ((disp (vl_player-display player))
+         ;; FIXME: use the offsets on the pointer
+         (pointer (vl_player-pointer player))
+         (msurf (vl_pointer-surface pointer)))
+    ;; Move the pointer
+    (match e
+      [#(_ 'abs x y _ ...)
+       (vl_display-move-surface! disp msurf x y)]
+      [#(_ 'rel dx dy _ ...)
+       (vl_display-move-surface-relative! disp msurf dx dy)])
+
+    ;; Handle button presses, dragging the window, passing through
+    ;; movement.
+    (let-values ([(x y) (vl_surface-location msurf)])
+      (match e
+        [#('motion _abs/res _x _y _parent-event)
+         (vl_display-move-surface! disp msurf x y)
+         (match (vl_player-moving player)
+           [#(dx dy surf)
+            ;; Drag around the window
+            (vl_display-move-surface! disp surf (fx+ x dx) (fx+ y dy))]
+           [#f
+            (cond
+              ((vl_display-find/xy disp x y) =>
+               (lambda (surf)
+                 ;; Focus follows mouse
+                 (when (fx<=? ID-USER-START (vl_surface-id surf) ID-USER-END)
+                   (vl_player-focus-set! player surf))
+                 (when (eq? (vl_player-focus player) surf)
+                   (let ((e^ (vector 'motion x y e)))
+                     (vl_surface-enqueue-mouse-input surf e^))))))])]
+
+        [#('press _abs/res _x _y button _parent-event)
+         (let ((surf (vl_display-find/xy disp x y)))
+           (when surf
+             (vl_player-focus-set! player surf)
+             (cond
+               ((vl_surface-property surf 'DECORATING)
+                ;; Mouse events on decorations are never passed
+                ;; through to the surface.
+                (when (eqv? button MOUSE-BUTTON-LEFT)
+                  (cond
+                    ((vl_player-focus player) =>
+                     (lambda (surf)
+                       (let-values ([(sx sy) (vl_surface-location surf)])
+                         ;; Record where the relative coordinate
+                         ;; where mouse hit the surface.
+                         (let ((moving (vector (fx- sx x) (fx- sy y) surf)))
+                           (vl_player-moving-set! player moving))))))))
+               (else
+                (let ((e^ (vector 'press x y button e)))
+                  (vl_surface-enqueue-mouse-input surf e^))))))]
+
+        [#('release _abs/res _x _y button _parent-event)
+         (cond
+           ((and (vl_player-moving player)
+                 (eqv? button MOUSE-BUTTON-LEFT))
+            ;; Stop surface movement
+            (vl_player-moving-set! player #f))
+           (else
+            (let ((surf (vl_display-find/xy disp x y)))
+              (when surf
+                (vl_player-focus-set! player surf)
+                (cond
+                  ((vl_surface-property surf 'DECORATING)
+                   ;; Mouse events on decorations are never passed
+                   ;; through to the surface.
+                   #f)
+                  (else
+                   (let ((e^ (vector 'release x y button e)))
+                     (vl_surface-enqueue-mouse-input surf e^))))))))]))))
+
+(define (vl_player-handle-keyboard-input player e)
+  (cond
+    ((vl_player-focus player) =>
+     (lambda (surf)
+       (vl_surface-enqueue-keyboard-input surf e))))))
