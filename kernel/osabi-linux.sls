@@ -383,12 +383,10 @@
             addr)
          (let-values ([(&paddr^ _) (page-table-lookup pt vaddr #t)])
            (unless &paddr^
-             (let ((paddr (if fdesc
-                              ((fdesc-mmap-helper fdesc) process offset)
-                              (allocate-page))))
-               (when (not paddr)
-                 (error 'linux-mmap "No physical address available" fd offset))
-               (page-table-map! pt vaddr paddr flags #t allocate-page)))))))
+             (if fdesc
+                 ((fdesc-mmap-helper fdesc) pt vaddr flags offset allocate-page)
+                 (let ((paddr (allocate-page)))
+                   (page-table-map! pt vaddr paddr flags #t allocate-page))))))))
     (else
      (log/warning "TODO: implement mmap properly")
      (- ENOMEM))))
@@ -573,16 +571,17 @@
           (else
            (log/warning "Bad ioctl request: " (number->string req 16))
            (- EINVAL))))
-  (define (valand-mmap-helper process offset)
+  (define (valand-mmap-helper pt vaddr flags offset allocate-page)
     (cond ((not app-surface)
-           (- EINVAL))
+           (- ENOMEM))
           (else
            (let* ((buf (vl_surface-buffer app-surface))
                   (&data (vl_buffer-&data buf))
                   (size (vl_buffer-size buf)))
              (cond ((<= (+ offset 4096) size)
-                    (fx+ &data offset))
-                   (else #f))))))
+                    (page-table-map! pt vaddr (fx+ &data offset) flags #f allocate-page)
+                    0)
+                   (else (- ENOMEM)))))))
   (define (valand-read pt vaddr size)
     (cond ((not app-surface)
            0)
@@ -689,8 +688,6 @@
            ((eqv? rax __NR_brk)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
                          (linux-brk pt ustate process rdi))
-
-            ;; FIXME: always resume the process! it's too easy to forget!
             (process-resume pid)
             (loop))
 
