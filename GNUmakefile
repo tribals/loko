@@ -277,6 +277,7 @@ install: all
 	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/loko/kernel
 	$(INSTALL) -m 0644 kernel/binfmt-elf.sls         $(DESTDIR)$(PREFIX)/share/r6rs/loko/kernel
 	$(INSTALL) -m 0644 kernel/osabi-linux.sls        $(DESTDIR)$(PREFIX)/share/r6rs/loko/kernel
+	$(INSTALL) -m 0644 kernel/storage.sls            $(DESTDIR)$(PREFIX)/share/r6rs/loko/kernel
 
 	$(INSTALL) -m 0644 valand/valand.sls             $(DESTDIR)$(PREFIX)/share/r6rs/loko
 	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/loko/valand

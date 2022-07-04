@@ -23,6 +23,7 @@
   (loko drivers usb mass-storage)
   (loko drivers usb uhci)
   (loko drivers usb ehci)
+  (loko kernel storage)
   (fs partitions common)
   (fs partitions mbr)
   (fs partitions gpt)

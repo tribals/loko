@@ -58,6 +58,7 @@
   (loko drivers scsi block)
   (loko drivers scsi core)
   (loko drivers storage)
+  (loko kernel storage)
 
   (loko drivers pci)
 
@@ -559,35 +560,15 @@
        (eof-object)))))
 
 (define (storage-device->fatfs-device storage-device starting-lba ending-lba)
+  (define cache (make-block-cache (* 2 1024 1024)
+                                  (storage-device-logical-sector-size storage-device)))
+  (define dev (make-logical-storage "todo" storage-device starting-lba ending-lba cache))
   (define logical-sector-size
     (storage-device-logical-sector-size storage-device))
   (define (read-sectors lba sectors)
-    (assert (and (fx>=? lba 0) (fx<=? 1 sectors 1024)))
-    (let ((resp-ch (make-channel)))
-      (let* ((read-lba (+ lba starting-lba))
-             (read-end-lba (+ read-lba sectors)))
-        (unless (or (not ending-lba) (<= read-end-lba ending-lba))
-          (assertion-violation #f "Out of range storage device read"
-                               storage-device lba))
-        (put-message (storage-device-request-channel storage-device)
-                     (list resp-ch 'read read-lba sectors)))
-      (match (get-message resp-ch)
-        [('ok data) data]
-        [('error . x) (error #f "Read error" storage-device x)])))
+    (logical-storage-read dev lba sectors))
   (define (write-sectors lba data)
-    (let ((resp-ch (make-channel)))
-      (let* ((sectors (fxdiv (bytevector-length data) logical-sector-size))
-             (write-lba (+ lba starting-lba))
-             (write-end-lba (+ write-lba sectors)))
-        (unless (or (not ending-lba) (<= write-end-lba ending-lba))
-          (assertion-violation #f "Out of range storage device read"
-                               storage-device lba))
-        (put-message (storage-device-request-channel storage-device)
-                     (list resp-ch 'write write-lba data)))
-      (match (get-message resp-ch)
-        [('ok) (if #f #f)]
-        [('error . x)
-         (error #f "Write error" storage-device x)])))
+    (logical-storage-write dev lba data))
   (define (flush) #f)
   (define (close) #f)
   (make-fatfs-device logical-sector-size

@@ -1,23 +1,24 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: EUPL-1.2+
-;; Copyright © 2019 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019, 2022 Göran Weinholt <goran@weinholt.se>
 #!r6rs
 
 ;;; Storage device abstraction
 
+;; This provides a thin abstraction on top of drivers for block
+;; devices.
+
 (library (loko drivers storage)
   (export
-    make-storage-device
+    make-storage-device storage-device?
     storage-device-name
     storage-device-request-channel
-    storage-device-logical-sector-size
-
-    open-storage-device)
+    storage-device-logical-sector-size)
   (import
     (rnrs (6))
-    (loko match)
     (loko system fibers))
 
+;; A device driver will be attached to this, answering requests.
 (define-record-type storage-device
   (sealed #t)
   (fields name
@@ -27,52 +28,4 @@
    (lambda (p)
      (lambda (name logical-sector-size)
        (p name (make-channel)
-          logical-sector-size)))))
-
-;; Open a port that reads from a linear part of a storage device.
-;; Ending LBA can be #f. All reads must be in multiples of the logical
-;; sector size (typically 512).
-(define (open-storage-device storage-device starting-lba ending-lba)
-  (define lba 0)
-  (define logical-sector-size
-    (storage-device-logical-sector-size storage-device))
-  (define id (storage-device-name storage-device))
-  (define (read! bytevector start count)
-    (let-values ([(blocks error) (fxdiv-and-mod count logical-sector-size)])
-      (unless (eqv? error 0)
-        (assertion-violation 'read!
-                             "Expected a multiple of the block length" count))
-      (do ((i 0 (fx+ i 1)))
-          ((fx=? i blocks))
-        (let ((resp-ch (make-channel)))
-          (let ((read-lba (+ starting-lba lba i)))
-            (unless (and (<= starting-lba read-lba)
-                         (or (not ending-lba) (<= read-lba ending-lba)))
-              (assertion-violation 'read! "Out of range storage device read"
-                                   storage-device read-lba))
-            (put-message (storage-device-request-channel storage-device)
-                         (list resp-ch 'read read-lba 1)))
-          (match (get-message resp-ch)
-            [('ok data)
-             (unless (eqv? (bytevector-length data) logical-sector-size)
-               (error 'read! "Bad data length from storage device"
-                      (bytevector-length data)))
-             (bytevector-copy! data 0 bytevector
-                               (fx+ start (fx* i logical-sector-size))
-                               (bytevector-length data))]
-            [('error . _)
-             (error 'read! "Error from storage device")])))
-      (set! lba (fx+ lba blocks))
-      (fx* blocks logical-sector-size)))
-  (define (get-position)
-    (fx* lba logical-sector-size))
-  (define (set-position! pos)
-    (let-values ([(lba^ error) (fxdiv-and-mod pos logical-sector-size)])
-      (unless (eqv? error 0)
-        (assertion-violation 'set-position!
-                             "Expected a multiple of the logical sector length"
-                             pos))
-      (set! lba lba^)))
-  (define (close)
-    #f)
-  (make-custom-binary-input-port id read! get-position set-position! close)))
+          logical-sector-size))))))

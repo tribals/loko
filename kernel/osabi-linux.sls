@@ -377,7 +377,7 @@
             (offset offset (fx+ offset 4096))
             (end (fx+ addr length)))
            ((fx>=? vaddr end)
-            (*nix-process-mmap-start-set! process vaddr)
+            (*nix-process-mmap-start-set! process (+ vaddr 4096)) ;guard page!
             (log/debug "mmap " (number->string addr 16) "-"
                        (number->string vaddr 16))
             addr)
