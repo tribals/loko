@@ -331,6 +331,7 @@
                            (replwin-display replwin)))))
 
 (define (log-view console outport errport replwin)
+  (define event-ch (make-channel))
   (define visible-severity INFO)
   (define log-ch (make-channel))
 
@@ -345,24 +346,37 @@
   (println "Logging started...")
   (text-color Default)
 
+  ;; Receive text-mode events
+  (spawn-fiber
+   (lambda ()
+     (let lp ()
+       (let ((ev (read-event console)))
+         (assert ev)
+         (put-message event-ch ev)
+         (lp)))))
+
   (do ((stop #f)) (stop)
     (match (perform-operation
             (choice-operation
-             (wrap-operation (get-operation log-ch) (lambda (x) (cons 'log x)))))
+             (wrap-operation (get-operation log-ch) (lambda (x) (cons 'log x)))
+             (wrap-operation (get-operation event-ch) (lambda (x) (cons 'event x)))))
 
-
-         #;
-         ((and (key-press-event? ev) (eq? (keyboard-event-char ev) #\+)
-               (enum-set=? (keyboard-event-mods ev) (modifier-set ctrl)))
+      ;; An input event
+      [('event . ev)
+       (cond
+         ((and (key-press-event? ev) (eqv? (keyboard-event-char ev) #\+)
+               (enum-set=? (keyboard-event-mods ev) (modifier-set)))
           (unless (eqv? visible-severity DEBUG)
-            (set! visible-severity (fx+ visible-severity 1))))
+            (set! visible-severity (fx+ visible-severity 1)))
+          (print "Current log level: ")
+          (println (severity->symbol visible-severity)))
 
-         #;
          ((and (key-press-event? ev) (eqv? (keyboard-event-char ev) #\-)
-               (enum-set=? (keyboard-event-mods ev) (modifier-set ctrl)))
+               (enum-set=? (keyboard-event-mods ev) (modifier-set)))
           (unless (eqv? visible-severity EMERGENCY)
-            (set! visible-severity (fx- visible-severity 1))))
-
+            (set! visible-severity (fx- visible-severity 1)))
+          (print "Current log level: ")
+          (println (severity->symbol visible-severity))))]
 
       [('log . e)
        (let ((severity (cdr (assq 'SEVERITY e)))
@@ -710,13 +724,12 @@
              (log-view console outport errport replwin)
              (tui console outport errport replwin)))))
 
-    (when (not only-logging?)
-      (spawn-fiber
-       (lambda ()
-         (parameterize ([current-console console]
-                        [current-output-port* outport]
-                        [current-error-port* errport])
-           (repl-keyboard/mouse-driver replwin)))))
+    (spawn-fiber
+     (lambda ()
+       (parameterize ([current-console console]
+                      [current-output-port* outport]
+                      [current-error-port* errport])
+         (repl-keyboard/mouse-driver replwin))))
 
     ;; FIXME: don't do this, the lag is noticable. Update ASAP, but
     ;; with a rate limit.
