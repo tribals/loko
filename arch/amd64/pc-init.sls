@@ -541,7 +541,7 @@
 
 (define (pcb-enqueue-message! pcb msg)
   ;; (log/debug "Message to " (pcb-pid pcb) ":" (wrt msg))
-  (queue-push! (pcb-queue pcb) msg))
+  (enqueue! (pcb-queue pcb) msg))
 
 ;; The wait vector was allocated by make-wait-vector and lives in
 ;; pcb's heap. Take one message from the queue and place it in the
