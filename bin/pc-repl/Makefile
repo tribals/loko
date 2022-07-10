@@ -68,7 +68,7 @@ bootpart.img: pc-repl syslinux.cfg
 	cp -rL .akku/lib tmp
 	make -C $(ROOT) install DESTDIR=$(CURDIR)/tmp PREFIX=/usr/local
 	find tmp/lib tmp/usr -ipath '*:*' -delete
-	dd if=/dev/zero of=$@.tmp bs=512 count=100031
+	dd if=/dev/zero of=$@.tmp bs=512 count=1000031
 	mformat -N 00000000 -i $@.tmp
 	mcopy -i $@.tmp -s tmp/lib tmp/usr "::"
 	mcopy -i $@.tmp -s tmp/boot "::boot"
@@ -81,7 +81,7 @@ bootpart.img: pc-repl syslinux.cfg
 loko-hdd.img: bootpart.img
 	dd if=bootpart.img of=$@.tmp bs=512 seek=32
 	dd if=$(SYSLINUX_LIB)/mbr.bin of=$@.tmp conv=notrunc
-	printf "label: dos\nlabel-id: 0x12345678\n\nstart=32, size=100000, type=6, bootable" | /sbin/sfdisk $@.tmp
+	printf "label: dos\nlabel-id: 0x12345678\n\nstart=32, size=1000000, type=6, bootable" | /sbin/sfdisk $@.tmp
 	mv -f $@.tmp $@
 
 # On Debian you need the grub-efi-amd64-bin package for this
