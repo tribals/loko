@@ -4,11 +4,11 @@
 ;; Copyright © 2021 Göran Weinholt
 #!r6rs
 
-;;; (Extremely limited) Linux ABI compatibility
+;;; (Very limited) Linux ABI compatibility
 
-;; This is a proof of concept and a way to test "Hello World"
-;; programs. It has been tested with: statically linked assembler
-;; programs, statically linked musl programs and Free Pascal programs.
+;; This is a proof of concept and a way to port some simpler programs.
+;; It has been tested with: statically linked assembler programs,
+;; statically linked musl programs, Free Pascal programs and Doom.
 
 ;; It is intended for Loko on bare metal. For running Linux program on
 ;; the Linux kernel, see (pre-srfi processes).
@@ -16,6 +16,10 @@
 ;; It has been extended with support for Valand to get simple
 ;; graphical programs working, but it's kind of dumb to do it that
 ;; way in the Linux support.
+
+;; I have no intention of implementing complete support for the Linux
+;; syscall interface here; it's completely wrong for the way Loko is
+;; designed. Over half a century of cruft.
 
 (library (loko kernel osabi-linux)
   (export
@@ -56,6 +60,10 @@
 
 (define (fxtest a b) (not (eqv? 0 (fxand a b))))
 
+;; TODO: Is this in the Linux headers anywhere?
+(define SIG_DFL 0)
+(define SS_DISABLE 2)
+
 (define-record-type *nix-process
   (sealed #t)
   (fields pid
@@ -66,7 +74,9 @@
           fds
           ;; FIXME: this is obviously not a proper allocator
           (mutable mmap-start)
-          valand-display))
+          valand-display
+          sigactions
+          (mutable sigaltstack)))
 
 (define-record-type fdesc
   (sealed #t)
@@ -199,15 +209,24 @@
       (else
        (let ((umem (open-user-memory-input-port pt)))
          (set-port-position! umem vaddr)
-         (match (get-message fdesc)
-           [(resp-ch bv start count)
-            (let ((n (get-bytevector-n! umem bv start (fxmin count size))))
-              (cond ((eof-object? n)
-                     (put-message resp-ch -1)
-                     (- EFAULT))
-                    (else
-                     (put-message resp-ch n)
-                     n)))]))))))
+         (cond ((channel? fdesc)
+                (match (get-message fdesc)
+                  [(resp-ch bv start count)
+                   (let ((n (get-bytevector-n! umem bv start (fxmin count size))))
+                     (cond ((eof-object? n)
+                            (put-message resp-ch -1)
+                            (- EFAULT))
+                           (else
+                            (put-message resp-ch n)
+                            n)))]))
+               (else
+                (let* ((size (fxmin (* 128 1024) size))
+                       (bv (get-bytevector-n umem size)))
+                  (cond ((bytevector? bv)
+                         (put-bytevector fdesc bv)
+                         (bytevector-length bv))
+                        (else
+                         0))))))))))
 
 (define (linux-writev pt ustate fdesc *iov iovcnt)
   (let ((umem (open-user-memory-input-port pt)))
@@ -352,24 +371,26 @@
                            'fd fd
                            'offset offset))
   (cond
-    ((or (not (eqv? 0 (fxand offset 4095)))
-         (fx<? offset 0))
+    ((or (not (eqv? 0 (fxand offset 4095))) (fx<? offset 0))
      (log/warning "Invalid mmap offset: " offset)
      (- EINVAL))
-    ((or (not (eqv? 0 (fxand addr 4095)))
-         (fx<? addr 0))
+    ((or (not (eqv? 0 (fxand addr 4095))) (fx<? addr 0))
+     (log/warning "Invalid mmap address: " addr)
+     (- EINVAL))
+    ((or (not (eqv? 0 (fxand length 4095))) (fx<? length 0))
      (log/warning "Invalid mmap address: " addr)
      (- EINVAL))
     ((not (or (eqv? 0 (fxand prot MAP_ANONYMOUS))
               fdesc))
      (log/warning "mmap that is neither anonymous nor backed by a file")
      (- EBADFD))
-    ((and (eqv? 0 addr)
-          (eqv? 0 (fxand flags MAP_FIXED))
-          (fx<? length (* 256 1024 1024)))
-     ;; Allocate a dynamic address. Just fib it for now to get
-     ;; something kind of working.
-     (let ((addr (*nix-process-mmap-start process))
+    ((and (fxtest flags MAP_FIXED) (fx<? addr 8192))
+     (- EINVAL))
+    (else
+     (let ((addr (if (fxtest flags MAP_FIXED)
+                     addr
+                     ;; TODO: use (runtime mmap)
+                     (*nix-process-mmap-start process)))
            (flags (fxior (if (fxtest prot PROT_READ) PF-R 0)
                          (if (fxtest prot PROT_WRITE) PF-W 0)
                          (if (fxtest prot PROT_EXEC) PF-X 0))))
@@ -386,10 +407,11 @@
              (if fdesc
                  ((fdesc-mmap-helper fdesc) pt vaddr flags offset allocate-page)
                  (let ((paddr (allocate-page)))
-                   (page-table-map! pt vaddr paddr flags #t allocate-page))))))))
-    (else
-     (log/warning "TODO: implement mmap properly")
-     (- ENOMEM))))
+                   (page-table-map! pt vaddr paddr flags #t allocate-page))))))))))
+
+(define (linux-munmap pt ustate process *addr len)
+  (log/warning "TODO: implement munmap properly")
+  0)
 
 (define (linux-openat pt ustate process dfd *pathname flags mode)
   (cond
@@ -408,9 +430,15 @@
          (let ((fds (*nix-process-fds process))
                (fd (*nix-process-next-free-fd process))
                (port
+                ;; TODO: Use the other file modes
                 (cond ((equal? fn "/dev/valand")
                        (open-valand-fdesc (*nix-process-valand-display process)))
-                      (else (open-file-input-port fn)))))
+                      ((eqv? O_RDONLY (fxand flags O_ACCMODE))
+                       (open-file-input-port fn))
+                      ((eqv? O_WRONLY (fxand flags O_ACCMODE))
+                       (open-file-output-port fn))
+                      (else
+                       (open-file-input/output-port fn)))))
            (hashtable-set! fds fd port)
            fd))))))
 
@@ -425,6 +453,21 @@
           (else
            (log/warning "TODO: Close wrapped ports")
            0))))
+
+(define (linux-faccessat pt ustate process dfd *filename mode flags)
+  (cond
+    ((not (eqv? dfd AT_FDCWD))
+     (- EINVAL))
+    (else
+     ;; FIXME: This should be relative to dfd.
+     (let* ((fn (copy-pathname-from-user pt *filename))
+            (fn (if (and (>= (string-length fn) 1)
+                         (not (eqv? (string-ref fn 0) #\/)))
+                    (string-append "/" fn)
+                    fn)))
+       (guard (exn ((i/o-filename-error? exn) (- EINVAL)))
+         (cond ((file-exists? fn) 0)
+               (else (- ENOENT))))))))
 
 (define (linux-lseek pt ustate process fd offset whence)
   ;;(log/warning "seek " fd " " offset " " whence)
@@ -600,6 +643,10 @@
   (let ((fdesc (hashtable-ref (*nix-process-fds process) fd #f)))
     (cond ((and (fdesc? fdesc) (fdesc-ioctl fdesc))
            => (lambda (ioctl) (ioctl process request &arg)))
+          ((channel? fdesc)
+           ;; TODO: do everything
+           (log/warning "TODO: ioctl")
+           0)
           (else
            (- EBADFD)))))
 
@@ -632,70 +679,211 @@
       (fx- x (expt 2 32))
       x))
 
+(define (linux-sigaltstack pt ustate process *uss *uoss)
+  (unless (eqv? *uoss 0)
+    (copy-to-user pt *uoss (pack "qQl" 0 0 0)))
+  (cond
+    ((eqv? *uss 0)
+     0)
+    (else
+     (let ((uss (copy-from-user (*nix-process-page-table process)
+                                *uss sizeof-sigaltstack)))
+       (let-values ([(ss_sp ss_flags ss_size) (unpack "qQl" uss)])
+         (cond ((fxtest SS_DISABLE ss_flags)
+                (*nix-process-sigaltstack-set! process #f))
+               ((not (eqv? 0 ss_flags))
+                (- EINVAL))
+               (else
+                (*nix-process-sigaltstack-set! process (cons ss_sp ss_size))
+                0)))))))
+
+(define (linux-rt_sigprocmask pt ustate process how *set *oldset sigsetsize)
+  (log/warning "TODO: rt_sigprocmask" (list how *set *oldset sigsetsize))
+  0)
+
+(define (linux-rt_sigaction pt ustate process signal *act *oact sigsetsize)
+  (let ((sigactions (*nix-process-sigactions process)))
+    (cond ((or (not (fx<? -1 signal (vector-length sigactions)))
+               (eqv? signal SIGKILL)
+               (eqv? signal SIGSTOP))
+           (- EINVAL))
+          ((fx<? sigsetsize 8)
+           (- EINVAL))                  ;???
+          ((eqv? *act 0)
+           0)
+          (else
+           (unless (eqv? *oact 0)
+             (copy-to-user pt *oact (vector-ref sigactions signal)))
+           (let ((act (copy-from-user pt *act sizeof-sigaction)))
+             (vector-set! sigactions signal act))
+           0))))
+
+(define (linux-timer_create pt ustate process clock *event-spec created-id)
+  (log/warning "TODO: timer_create" (list clock *event-spec created-id))
+  0)
+
+(define (linux-timer_settime pt ustate process timer flags *new-setting *old-setting)
+  (log/warning "TODO: timer_settime" (list timer flags *new-setting *old-setting))
+  0)
+
+(define (linux-fcntl pt ustate process fd cmd maybe-arg)
+  (cond ((eqv? cmd F_GETFL)
+         (fxior O_RDWR O_APPEND O_LARGEFILE))
+        ((eqv? cmd F_SETFL)
+         0)
+        (else
+         (- EINVAL))))
+
+(define (linux-epoll_create1 pt ustate process flags)
+  (let ((fds (*nix-process-fds process))
+        (fd (*nix-process-next-free-fd process)))
+    (log/warning "TODO: epoll_create1" (list flags))
+    (hashtable-set! fds fd 'epoll-todo)
+    fd))
+
+(define (send-linux-signal process signo si_trapno si_code)
+  (let* ((pt (*nix-process-page-table process))
+         (ustate (*nix-process-ustate process))
+         (ucontext (make-bytevector sizeof-ucontext 0))
+         (info (make-bytevector sizeof-siginfo_t 0)))
+    ;; TODO: use sa_mask
+    (let-values ([(sa_handler sa_flags _sa_restorer sa_mask)
+                  (unpack "qqqq" (vector-ref (*nix-process-sigactions process) signo))])
+      (when (fxtest sa_flags SA_RESETHAND)
+        (vector-set! (*nix-process-sigactions process) signo
+                     (pack "qqqq" SIG_DFL 0 0 0)))
+      ;; Allocate space on the stack for siginfo_t and ucontext.
+      (let* ((sp (cond ((and (fxtest sa_flags SA_ONSTACK)
+                             (*nix-process-sigaltstack process))
+                        => (match-lambda
+                            [(sp . size)
+                             (bytevector-u64-native-set! ucontext offsetof-ucontext-uc_stack sp)
+                             (fx+ sp size)]))
+                       (else
+                        ;; Current stack pointer, minus the "red zone"
+                        (fxand (fx- (get-mem-s61 (fx+ ustate USTATE:RSP)) 128)
+                               -8))))
+             (sp (fx- sp sizeof-siginfo_t)) (*info sp)
+             (sp (fx- sp sizeof-ucontext)) (*ucontext sp)
+             (sp (fxand sp -16)))
+        (bytevector-u32-native-set! info offsetof-siginfo_t-si_signo signo)
+        (bytevector-u32-native-set! info offsetof-siginfo_t-si_trapno si_trapno)
+        (bytevector-u32-native-set! info offsetof-siginfo_t-si_code si_code)
+
+        (bytevector-u64-native-set! ucontext offsetof-ucontext-uc_flags 0)
+        #;
+        (bytevector-u64-native-set! ucontext offsetof-ucontext-uc_sigmask sigmask)
+
+        ;; TODO: what about SSE state?
+        (letrec ((copy!
+                  (lambda (mcontext-offset ustate-offset)
+                    (bytevector-s64-native-set! ucontext
+                                                (fx+ offsetof-ucontext-uc_mcontext mcontext-offset)
+                                                (get-mem-s61 (fx+ ustate ustate-offset))))))
+          (copy! offsetof-sigcontext_64-r8 USTATE:R8)
+          (copy! offsetof-sigcontext_64-r9 USTATE:R9)
+          (copy! offsetof-sigcontext_64-r10 USTATE:R10)
+          (copy! offsetof-sigcontext_64-r11 USTATE:R11)
+          (copy! offsetof-sigcontext_64-r12 USTATE:R12)
+          (copy! offsetof-sigcontext_64-r13 USTATE:R13)
+          (copy! offsetof-sigcontext_64-r14 USTATE:R14)
+          (copy! offsetof-sigcontext_64-r15 USTATE:R15)
+          (copy! offsetof-sigcontext_64-di USTATE:RDI)
+          (copy! offsetof-sigcontext_64-si USTATE:RSI)
+          (copy! offsetof-sigcontext_64-bp USTATE:RBP)
+          (copy! offsetof-sigcontext_64-bx USTATE:RBX)
+          (copy! offsetof-sigcontext_64-dx USTATE:RDX)
+          (copy! offsetof-sigcontext_64-ax USTATE:RAX)
+          (copy! offsetof-sigcontext_64-cx USTATE:RCX)
+          (copy! offsetof-sigcontext_64-sp USTATE:RSP)
+          (copy! offsetof-sigcontext_64-ip USTATE:RIP)
+          (copy! offsetof-sigcontext_64-flags USTATE:RFLAGS)
+          #;
+          offsetof-sigcontext_64-err
+          (copy! offsetof-sigcontext_64-trapno USTATE:FAULT-NUMBER)
+          (when (eqv? si_trapno 14)
+            (copy! offsetof-sigcontext_64-cr2 USTATE:CR2)))
+
+        (copy-to-user pt *info info)
+        (copy-to-user pt *ucontext ucontext)
+
+        ;; Invoke the signal handler
+        (put-mem-s61 (fx+ ustate USTATE:RDI) signo)
+        (put-mem-s61 (fx+ ustate USTATE:RSI) *info)
+        (put-mem-s61 (fx+ ustate USTATE:RDX) *ucontext)
+        (put-mem-s61 (fx+ ustate USTATE:RSP) sp)
+        (put-mem-s61 (fx+ ustate USTATE:RIP) sa_handler)
+
+        #f))))
+
 (define (handle-linux-process pid pt ustate fds valand-display)
   ;; FIXME: Find the program break automatically. On the first brk()
   ;; call, scan below the stack. Or something. It's not well defined
   ;; and even Linux gives weird results when Loko calls brk().
   (define process
     (let ((brk #x200000000)
-          (mmap-start #x3000000000))
-      (make-*nix-process pid pt ustate brk brk fds mmap-start valand-display)))
+          (mmap-start #x3000000000)
+          (sigactions (make-vector 32 (pack "qqqq" SIG_DFL 0 0 0)))
+          (sigaltstack #f))
+      (make-*nix-process pid pt ustate brk brk fds mmap-start valand-display
+                         sigactions sigaltstack)))
   (define (loop)
     (match (perform-operation (wait-process-operation pid))
       ('syscall
        ;; Syscall arguments are: rdi rsi rdx r10 r8 r9
        (let ((rax (get-mem-s61 (fx+ ustate USTATE:RAX)))
-             (rdi (get-mem-s61 (fx+ ustate USTATE:RDI)))
-             (rsi (get-mem-s61 (fx+ ustate USTATE:RSI)))
-             (rdx (get-mem-s61 (fx+ ustate USTATE:RDX)))
-             (r10 (get-mem-s61 (fx+ ustate USTATE:R10))))
+             (arg0 (get-mem-s61 (fx+ ustate USTATE:RDI)))
+             (arg1 (get-mem-s61 (fx+ ustate USTATE:RSI)))
+             (arg2 (get-mem-s61 (fx+ ustate USTATE:RDX)))
+             (arg3 (get-mem-s61 (fx+ ustate USTATE:R10))))
          (define __NR_brk 12)
          (define __NR_writev 20)
          (define __NR_nanosleep 35)
          (define __NR_clock_nanosleep 230)
          (log/debug (list 'syscall rax
-                          'rdi (number->string rdi 16)
-                          'rsi (number->string rsi 16)
-                          'rdx (number->string rdx 16)))
+                          (number->string arg0 16)
+                          (number->string arg1 16)
+                          (number->string arg2 16)
+                          (number->string arg3 16)))
          (cond
            ((eqv? rax __NR_clock_gettime)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
-                         (linux-clock_gettime pt ustate process rdi rsi))
+                         (linux-clock_gettime pt ustate process arg0 arg1))
             (process-resume pid)
             (loop))
 
            ((eqv? rax __NR_read)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
-                         (linux-read pt ustate (hashtable-ref fds rdi #f)
-                                     rsi rdx))
+                         (linux-read pt ustate (hashtable-ref fds arg0 #f)
+                                     arg1 arg2))
             (process-resume pid)
             (loop))
 
            ((eqv? rax __NR_write)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
-                         (linux-write pt ustate (hashtable-ref fds rdi #f)
-                                      rsi rdx))
+                         (linux-write pt ustate (hashtable-ref fds arg0 #f)
+                                      arg1 arg2))
             (process-resume pid)
             (loop))
 
            ((eqv? rax __NR_writev)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
-                         (linux-writev pt ustate (hashtable-ref fds rdi #f)
-                                       rsi rdx))
+                         (linux-writev pt ustate (hashtable-ref fds arg0 #f)
+                                       arg1 arg2))
             (process-resume pid)
             (loop))
 
            ((eqv? rax __NR_brk)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
-                         (linux-brk pt ustate process rdi))
+                         (linux-brk pt ustate process arg0))
             (process-resume pid)
             (loop))
 
            ((eqv? rax __NR_mmap)
-            (let ((addr rdi)
-                  (length rsi)
-                  (prot rdx)
-                  (flags (get-mem-s61 (fx+ ustate USTATE:R10)))
+            (let ((addr arg0)
+                  (length arg1)
+                  (prot arg2)
+                  (flags arg3)
                   (fd (u32->s32 (get-mem-s61 (fx+ ustate USTATE:R8))))
                   (offset (get-mem-s61 (fx+ ustate USTATE:R9))))
               (put-mem-s61 (fx+ ustate USTATE:RAX)
@@ -703,31 +891,37 @@
               (process-resume pid)
               (loop)))
 
+           ((eqv? rax __NR_munmap)
+            (put-mem-s61 (fx+ ustate USTATE:RAX)
+                         (linux-munmap pt ustate process arg0 arg1))
+            (process-resume pid)
+            (loop))
+
            ((eqv? rax __NR_nanosleep)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
-                         (linux-nanosleep pt ustate rdi rsi))
+                         (linux-nanosleep pt ustate arg0 arg1))
             (process-resume pid)
             (loop))
 
            ((eqv? rax __NR_clock_nanosleep)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
-                         (linux-clock_nanosleep pt ustate rdi rsi rdx r10))
+                         (linux-clock_nanosleep pt ustate arg0 arg1 arg2 arg3))
             (process-resume pid)
             (loop))
 
            ((or (eqv? rax __NR_exit)
                 (eqv? rax __NR_exit_group))
-            rdi)
+            arg0)
 
            ((eqv? rax __NR_arch_prctl)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
-                         (linux-arch_prctl pt ustate rdi rsi))
+                         (linux-arch_prctl pt ustate arg0 arg1))
             (process-resume pid)
             (loop))
 
            ((eqv? rax __NR_uname)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
-                         (linux-uname pt ustate rdi))
+                         (linux-uname pt ustate arg0))
             (process-resume pid)
             (loop))
 
@@ -738,33 +932,89 @@
             (loop))
 
            ((eqv? rax __NR_openat)
-            (let ((dfd (u32->s32 rdi)))
+            (let ((dfd (u32->s32 arg0)))
               (put-mem-s61 (fx+ ustate USTATE:RAX)
-                           (linux-openat pt ustate process dfd rsi rdx r10)))
+                           (linux-openat pt ustate process dfd arg1 arg2 arg3)))
             (process-resume pid)
             (loop))
 
            ((eqv? rax __NR_close)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
-                         (linux-close pt ustate process rdi))
+                         (linux-close pt ustate process arg0))
             (process-resume pid)
             (loop))
 
            ((eqv? rax __NR_lseek)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
-                         (linux-lseek pt ustate process rdi rsi rdx))
+                         (linux-lseek pt ustate process arg0 arg1 arg2))
             (process-resume pid)
             (loop))
 
            ((eqv? rax __NR_ioctl)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
-                         (linux-ioctl pt ustate process rdi rsi rdx))
+                         (linux-ioctl pt ustate process arg0 arg1 arg2))
             (process-resume pid)
             (loop))
 
            ((eqv? rax __NR_newfstatat)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
-                         (linux-newfstatat pt ustate process rdi rsi rdx r10))
+                         (linux-newfstatat pt ustate process arg0 arg1 arg2 arg3))
+            (process-resume pid)
+            (loop))
+
+           ((eqv? rax __NR_sigaltstack)
+            (put-mem-s61 (fx+ ustate USTATE:RAX)
+                         (linux-sigaltstack pt ustate process arg0 arg1))
+            (process-resume pid)
+            (loop))
+
+           ((eqv? rax __NR_rt_sigprocmask)
+            (put-mem-s61 (fx+ ustate USTATE:RAX)
+                         (linux-rt_sigprocmask pt ustate process arg0 arg1 arg2 arg3))
+            (process-resume pid)
+            (loop))
+
+           ((eqv? rax __NR_rt_sigaction)
+            (put-mem-s61 (fx+ ustate USTATE:RAX)
+                         (linux-rt_sigaction pt ustate process arg0 arg1 arg2 arg3))
+            (process-resume pid)
+            (loop))
+
+           ((eqv? rax __NR_rt_sigreturn)
+            (log/error "FIXME: rt_sigreturn")
+            #f
+            ;; (put-mem-s61 (fx+ ustate USTATE:RAX) (linux-rt_sigreturn pt ustate process))
+            ;; (process-resume pid)
+            ;; (loop)
+            )
+
+           ((eqv? rax __NR_timer_create)
+            (put-mem-s61 (fx+ ustate USTATE:RAX)
+                         (linux-timer_create pt ustate process arg0 arg1 arg2))
+            (process-resume pid)
+            (loop))
+
+           ((eqv? rax __NR_timer_settime)
+            (put-mem-s61 (fx+ ustate USTATE:RAX)
+                         (linux-timer_settime pt ustate process arg0 arg1 arg2 arg3))
+            (process-resume pid)
+            (loop))
+
+           ((eqv? rax __NR_fcntl)
+            (put-mem-s61 (fx+ ustate USTATE:RAX)
+                         (linux-fcntl pt ustate process arg0 arg1 arg2))
+            (process-resume pid)
+            (loop))
+
+           ((eqv? rax __NR_epoll_create1)
+            (put-mem-s61 (fx+ ustate USTATE:RAX)
+                         (linux-epoll_create1 pt ustate process arg0))
+            (process-resume pid)
+            (loop))
+
+           ((eqv? rax __NR_faccessat)
+            (put-mem-s61 (fx+ ustate USTATE:RAX)
+                         (linux-faccessat pt ustate process arg0 arg1 arg2 arg3))
             (process-resume pid)
             (loop))
 
@@ -776,22 +1026,33 @@
 
       ('trap
        (let ((fault (get-mem-s61 (fx+ ustate USTATE:FAULT-NUMBER))))
-         (cond ((eqv? fault 14)
+         (cond ((eqv? fault 6)          ;#UD
+                (send-linux-signal process SIGILL fault (fxior SI_KERNEL ILL_ILLOPN))
+                (process-resume pid)
+                (loop))
+               ((eqv? fault 14)         ;#PF
                 (let ((cr2 (get-mem-s61 (fx+ ustate USTATE:CR2))))
-                  (log/error "Page fault at"
-                             " RIP=#x" (number->string
-                                       (get-mem-s61 (fx+ ustate USTATE:RIP)) 16)
-                             " code=#b" (number->string
-                                         (get-mem-s61 (fx+ ustate USTATE:FAULT-CODE))
-                                         2)
-                             " CR2=#x" (number->string cr2 16))))
+                  (log/warning "Page fault at"
+                               " RIP=#x" (number->string
+                                          (get-mem-s61 (fx+ ustate USTATE:RIP)) 16)
+                               " code=#b" (number->string
+                                           (get-mem-s61 (fx+ ustate USTATE:FAULT-CODE))
+                                           2)
+                               " CR2=#x" (number->string cr2 16)))
+                (send-linux-signal process SIGSEGV fault (fxior SI_KERNEL SEGV_ACCERR))
+                (process-resume pid)
+                (loop))
+               ((eqv? fault 17)         ;#AC
+                (send-linux-signal process SIGBUS fault (fxior SI_KERNEL BUS_ADRALN))
+                (process-resume pid)
+                (loop))
                (else
                 (log/critical "Traps are not implemented yet. "
                               (list 'rip (number->string
                                           (get-mem-s61 (fx+ ustate USTATE:RIP)) 16)
                                     'fault fault
-                                    'code (get-mem-s61 (fx+ ustate USTATE:FAULT-CODE)))))))
-       #f)
+                                    'code (get-mem-s61 (fx+ ustate USTATE:FAULT-CODE))))
+                #f))))
 
       (x
        (log/critical "Unknown process message: " x)
