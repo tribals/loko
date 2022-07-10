@@ -458,13 +458,14 @@ SI_KERNEL
 SEGV_MAPERR
 SEGV_ACCERR
 BUS_ADRALN
+ILL_ILLOPN
 CLD_EXITED
 CLD_KILLED
 CLD_DUMPED
 CLD_TRAPPED
 CLD_STOPPED
 CLD_CONTINUED
-(struct* siginfo_t si_signo si_code si_errno
+(struct* siginfo_t si_signo si_code si_errno si_trapno
          si_pid si_uid si_tid si_overrun si_sys_private
          si_status si_utime si_stime si_value si_int
          si_ptr si_addr si_addr_lsb si_lower
@@ -602,6 +603,7 @@ AT_SYSINFO_EHDR
 (c-include "linux/fcntl.h")
 AT_FDCWD
 (fmt "#o%o")
+O_ACCMODE
 O_RDONLY
 O_WRONLY
 O_RDWR

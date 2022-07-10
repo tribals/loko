@@ -465,6 +465,7 @@
     SEGV_MAPERR
     SEGV_ACCERR
     BUS_ADRALN
+    ILL_ILLOPN
     CLD_EXITED
     CLD_KILLED
     CLD_DUMPED
@@ -475,6 +476,7 @@
     offsetof-siginfo_t-si_signo
     offsetof-siginfo_t-si_code
     offsetof-siginfo_t-si_errno
+    offsetof-siginfo_t-si_trapno
     offsetof-siginfo_t-si_pid
     offsetof-siginfo_t-si_uid
     offsetof-siginfo_t-si_tid
@@ -626,6 +628,7 @@
     AT_EXECFN
     AT_SYSINFO_EHDR
     AT_FDCWD
+    O_ACCMODE
     O_RDONLY
     O_WRONLY
     O_RDWR
@@ -1783,6 +1786,7 @@
 (define-inlined SEGV_MAPERR 1)
 (define-inlined SEGV_ACCERR 2)
 (define-inlined BUS_ADRALN 1)
+(define-inlined ILL_ILLOPN 2)
 (define-inlined CLD_EXITED 1)
 (define-inlined CLD_KILLED 2)
 (define-inlined CLD_DUMPED 3)
@@ -1793,6 +1797,7 @@
 (define-inlined offsetof-siginfo_t-si_signo 0)
 (define-inlined offsetof-siginfo_t-si_code 8)
 (define-inlined offsetof-siginfo_t-si_errno 4)
+(define-inlined offsetof-siginfo_t-si_trapno 24)
 (define-inlined offsetof-siginfo_t-si_pid 16)
 (define-inlined offsetof-siginfo_t-si_uid 20)
 (define-inlined offsetof-siginfo_t-si_tid 16)
@@ -1958,6 +1963,7 @@
 
 ;;; linux/fcntl.h
 (define-inlined AT_FDCWD -100)
+(define-inlined O_ACCMODE #o3)
 (define-inlined O_RDONLY #o0)
 (define-inlined O_WRONLY #o1)
 (define-inlined O_RDWR #o2)
