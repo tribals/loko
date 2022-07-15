@@ -437,7 +437,8 @@ Charming.
         (sleep 0.1)
         (when (fxtest (port-ref PxCMD) PxCMD.CR)
           (if (eqv? n 0)
-              (error 'ahci-port-reset "The PxCMD.CR flag is not clearing")
+              (error 'ahci-port-reset "The PxCMD.CR flag is not clearing"
+                     port-number)
               (lp (fx- n 1)))))
       ;; FIXME: PxSCTL.DET='0h'?
       (when (fxtest (port-ref PxCMD) PxCMD.FRE)
@@ -447,7 +448,8 @@ Charming.
           (sleep 0.1)
           (when (fxtest (port-ref PxCMD) PxCMD.FR)
             (if (eqv? n 0)
-                (error 'ahci-port-reset "The PxCMD.FR flag is not clearing")
+                (error 'ahci-port-reset "The PxCMD.FR flag is not clearing"
+                       port-number)
                 (lp (fx- n 1))))))))
 
   ;; Command list & received FIS
@@ -523,7 +525,6 @@ Charming.
   (define (ahci-device-ready?)
     (and (eqv? (fxand (port-ref PxSSTS) PxSSTS.DET-mask)
                PxSSTS.DET/presence-phy-comm)
-         (eqv? 0 (fxand (port-ref PxTFD) (fxior PxTFD.STS.BSY PxTFD.STS.DRQ)))
          (not (eqv? (port-ref PxSIG) #xFFFFFFFF))))
 
   (define device-notified? #f)
