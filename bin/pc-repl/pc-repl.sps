@@ -846,6 +846,7 @@
                      (start-networking iface)))))
           devs)
 
+#;
 (for-each (lambda (dev)
             (when (probe·pci·ehci? dev)
               (log/info "Found an EHCI controller: " dev)
