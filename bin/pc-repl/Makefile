@@ -16,7 +16,7 @@ EMBED_SRC =
 QEMU_OPTIONS = \
   -enable-kvm \
   -hda loko-hdd.img \
-  -m 1024 \
+  -m 4096 \
   -serial stdio \
   -debugcon vc \
   -M q35 \
