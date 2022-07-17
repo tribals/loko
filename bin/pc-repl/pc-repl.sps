@@ -23,6 +23,7 @@
   (only (loko system $primitives) $void?)
   (only (loko runtime repl) banner repl)
   (only (loko system r7rs) current-output-port* current-input-port* current-error-port*)
+  (only (loko runtime utils) string-split)
 
   (loko drivers pci)
   (loko drivers video bga)
@@ -512,16 +513,6 @@
     (lp)))
 
 ;;; Disk stuff
-
-(define (string-split str c)
-  (let lp ((start 0) (end 0))
-    (cond ((fx=? end (string-length str))
-           (list (substring str start end)))
-          ((char=? c (string-ref str end))
-           (cons (substring str start end)
-                 (lp (fx+ end 1) (fx+ end 1))))
-          (else
-           (lp start (fx+ end 1))))))
 
 (define (log-device-info device-type identify-block)
   (let-values ([(logical physical) (ata-identify:ata-sector-size identify-block)])
