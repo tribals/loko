@@ -37,7 +37,7 @@ run: pc-repl loko-hdd.img
 run-tap: pc-repl loko-hdd.img
 	qemu-system-x86_64 $(QEMU_OPTIONS) \
 	  -nic tap,model=virtio-net-pci,ifname=tap0,script=no,downscript=no \
-	  -usb -device usb-kbd -device usb-mouse
+	  -usb -device piix4-usb-uhci -device usb-kbd -device usb-mouse
 
 # Use OHCI for USB, networking on tap0
 run-ohci: pc-repl loko-hdd.img
