@@ -542,9 +542,9 @@ Charming.
     ;; Wait for PhyRdy change
     (port-set! PxIS (port-ref PxIS))
     (port-set! PxCMD (fxior (port-ref PxCMD) PxCMD.FRE)) ;receive FISes
-    (log/debug "Waiting for the device to be ready")
+    ;; (log/debug "Waiting for the device to be ready")
     (let lp ((n 30))
-      (log-port)
+      ;; (log-port)
       (sleep 0.1)
       (unless (eqv? n 0)
         (unless (ahci-device-ready?)
@@ -569,6 +569,7 @@ Charming.
            (ahci-port-normal-stage))
           (else
            ;; TODO: Use the right interrupt instead
+           #;
            (log/debug "No device on port " port-number)
            (sleep 30)
            (when (not development-mode)
