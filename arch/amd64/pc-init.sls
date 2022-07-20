@@ -24,6 +24,9 @@
     (srfi :98 os-environment-variables)
     (loko dlists)
     (loko queues)
+    (loko drivers early debugcon)
+    (loko drivers early ns8250)
+    (loko drivers early vga)
     (only (loko runtime init) init-set!)
     (loko system unsafe)
     (loko arch amd64 pc-ap-boot)
@@ -31,7 +34,6 @@
     (loko arch amd64 pc-ustate)
     (only (loko runtime context) CPU-VECTOR:SCHEDULER-SP CPU-VECTOR:LAST-INTERRUPT-VECTOR
           CPU-VECTOR:LAST-INTERRUPT-CODE CPU-VECTOR:LAST-FAULTING-ADDRESS)
-    (only (loko runtime io) $init-standard-ports)
     (only (loko runtime control) print-condition)
     (loko runtime mmap)
     (loko runtime buddy)
@@ -173,95 +175,6 @@
                  (fxbit-set? d 5))
       (error 'check-cpu
              "This kernel does not run on systems without a Local APIC and MSR" d))))
-
-;;; Early serial driver
-
-(define (init-early-serial-driver)
-  (define com1 #x3f8)
-  (define thb (+ com1 0))
-  (define lsr (+ com1 5))
-  (define (serial-put-u8 b)
-    (let lp ()
-      (when (fxzero? (fxand (get-i/o-u8 lsr) #b100000))
-        (lp)))
-    (put-i/o-u8 thb b))
-  (define (serial-put bv start count)
-    (do ((end (fx+ start count))
-         (i start (fx+ i 1)))
-        ((fx=? i end) count)
-      (serial-put-u8 (bytevector-u8-ref bv i))))
-  ($init-standard-ports (lambda _ 0) serial-put serial-put
-                        (buffer-mode none) (eol-style crlf)))
-
-;;; Early debug console driver
-
-(define (init-early-debug-console-driver)
-  (define debugcon #xe9)
-  (define (debug-put bv start count)
-    (put-i/o-u8-n debugcon
-                  (fx+ (bytevector-address bv) start)
-                  count)
-    count)
-  ($init-standard-ports (lambda _ 0) debug-put debug-put
-                        (buffer-mode none) (eol-style crlf)))
-
-;;; Early VGA text mode stuff
-
-(define init-early-text-mode-driver
-  (let ((height 25)
-        (width 80)
-        (attr #x4e))
-    (lambda ()
-      (define reg-base #x3c0)
-      (define crtc-addr (fx+ reg-base 20))
-      (define crtc-data (fx+ reg-base 21))
-      (define cursor-location-high #x0e)
-      (define cursor-location-low #x0f)
-      (define vga-base #xb8000)
-      (define (crtc-read addr)
-        (put-i/o-u8 crtc-addr addr)
-        (get-i/o-u8 crtc-data))
-      (define (crtc-write addr byte)
-        (put-i/o-u8 crtc-addr addr)
-        (put-i/o-u8 crtc-data byte))
-      (define (scroll)
-        (do ((i 0 (fx+ i 4)))
-            ((fx=? i (fx* (fx* width 2) height)))
-          (put-mem-u32 (fx+ vga-base i)
-                       (get-mem-u32 (fx+ (fx+ vga-base (fx* width 2))
-                                         i)))))
-      (define (textmode-put-u8 b)
-        (let* ((pos (fx* 2 (fxior (fxarithmetic-shift-left (crtc-read cursor-location-high) 8)
-                                  (crtc-read cursor-location-low))))
-               (pos (cond ((eqv? b (char->integer #\newline))
-                           (let ((line (fxdiv pos (fx* 2 width))))
-                             (cond ((eqv? line (fx- height 1))
-                                    (scroll)
-                                    (fx* (fx- height 1) (fx* width 2)))
-                                   (else
-                                    (fx* (fx+ line 1) (fx* width 2))))))
-                          (else
-                           (let ((pos (cond ((fx>=? pos (fx* 2 (fx* width height)))
-                                             (scroll)
-                                             (fx- pos (fx* 2 width)))
-                                            (else pos))))
-                             (put-mem-u8 (fx+ vga-base pos) b)
-                             (put-mem-u8 (fx+ pos (fx+ vga-base 1)) attr)
-                             (fx+ pos 2))))))
-          (let ((cursor (fxarithmetic-shift-right pos 1)))
-            (crtc-write cursor-location-high (fxbit-field cursor 8 16))
-            (crtc-write cursor-location-low (fxbit-field cursor 0 8)))))
-      (define (textmode-put bv start count)
-        (do ((end (fx+ start count))
-             (i start (fx+ i 1)))
-            ((fx=? i end) count)
-          (textmode-put-u8 (bytevector-u8-ref bv i))))
-      (do ((last (fx* (fx* width 2) height))
-           (i 0 (fx+ i 4)))
-          ((fx=? i (fx* width 2)))
-        (put-mem-u32 (fx+ (fx+ last vga-base) i) (fx* attr #x01000100)))
-      ($init-standard-ports (lambda _ 0) textmode-put textmode-put
-                            (buffer-mode line) (native-eol-style)))))
 
 ;;; PIC Interrupt controller code (i8259)
 
@@ -1345,7 +1258,7 @@
 
 ;;; The fun starts here
 
-  (init-early-text-mode-driver)
+  (init-early-vga-driver)
   (when (multiboot-flag-set? flag-cmdline)
     (let-values ([(env cmdline) (pc-init-parse-command-line
                                  (utf8->string (copy-utf8z (mbi-ref-u32 field-cmdline))))])
@@ -1353,9 +1266,9 @@
       (init-set! 'command-line cmdline)))
   (let ((console (get-environment-variable "CONSOLE")))
     (cond ((equal? console "debug")
-           (init-early-debug-console-driver))
+           (init-early-debugcon-driver))
           ((equal? console "com1")
-           (init-early-serial-driver))
+           (init-early-ns8250-driver))
           (else
            'nop)))
 

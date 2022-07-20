@@ -155,6 +155,9 @@
                        "loko/arch/amd64/pc-usermode"
                        "loko/arch/amd64/pc-ap-boot"
                        "loko/dlists"
+                       "loko/drivers/early/debugcon"
+                       "loko/drivers/early/ns8250"
+                       "loko/drivers/early/vga"
                        "loko/arch/amd64/pc-init")
                      '())
                ,@(if (and (memq 'eval options)

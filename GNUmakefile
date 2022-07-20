@@ -214,6 +214,11 @@ install: all
 	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers/pci
 	$(INSTALL) -m 0644 drivers/pci/roms.sls          $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers/pci
 
+	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers/early
+	$(INSTALL) -m 0644 drivers/early/debugcon.sls    $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers/early
+	$(INSTALL) -m 0644 drivers/early/ns8250.sls      $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers/early
+	$(INSTALL) -m 0644 drivers/early/vga.sls         $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers/early
+
 	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers/ata
 	$(INSTALL) -m 0644 drivers/ata/ahci.sls          $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers/ata
 	$(INSTALL) -m 0644 drivers/ata/atapi.sls         $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers/ata
