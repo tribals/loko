@@ -53,7 +53,6 @@
     desctype-STRING
     desctype-INTERFACE
     desctype-ENDPOINT
-    desctype-HID
 
     ;; USB device requests
     devreq-bmRequestType
@@ -112,14 +111,6 @@
     epdesc-wMaxPacketSize
     epdesc-bInterval
     epdesc-transfer-type
-
-    ;; HID descriptor
-    hiddesc?
-    hiddesc-bcdHID
-    hiddesc-bCountryCode
-    hiddesc-bNumDescriptors
-    hiddesc-bDescriptorType
-    hiddesc-wDescriptorLength
 
     print-usb-descriptor
     string-language-descriptor->list
@@ -212,7 +203,6 @@
 (define desctype-STRING        3)
 (define desctype-INTERFACE     4)
 (define desctype-ENDPOINT      5)
-(define desctype-HID           33)
 
 (define-vu8-ref devreq-bmRequestType 0)
 (define-vu8-ref devreq-bRequest      1)
@@ -284,18 +274,6 @@
   (vector-ref '#(control isochronous bulk interrupt)
               (fxbit-field (epdesc-bmAttributes desc) 0 2)))
 
-;; HID descriptor fields
-(define-vu8-ref hiddesc-bcdHID            2 2)
-(define-vu8-ref hiddesc-bCountryCode      4)
-(define-vu8-ref hiddesc-bNumDescriptors   5)
-(define (hiddesc-bDescriptorType desc i)
-  (bytevector-u8-ref desc (fx+ 6 (fx* 2 i))))
-(define (hiddesc-wDescriptorLength desc i)
-  (bytevector-u16-ref desc (fx+ 7 (fx* 2 i)) (endianness little)))
-
-(define (hiddesc? desc)
-  (eqv? (desc-bDescriptorType desc) desctype-HID))
-
 (define print-usb-descriptor
   (case-lambda
     ((desc p)
@@ -337,17 +315,8 @@
                  (epdesc-transfer-type desc))
           (print "        Max packet size: " (epdesc-wMaxPacketSize desc))
           (print "        Interval: " (epdesc-bInterval desc)))
-         ((eqv? type desctype-HID)
-          (print "      • HID descriptor of length " (desc-bLength desc)
-                 ", HID Release " (fmt (hiddesc-bcdHID desc)))
-          (print "        Number of descriptors: " (hiddesc-bNumDescriptors desc))
-          (print "        Country code: " (hiddesc-bCountryCode desc))
-          (do ((i 0 (fx+ i 1)))
-              ((fx=? i (hiddesc-bNumDescriptors desc)))
-            (print "        • Descriptor type " (hiddesc-bDescriptorType desc i)
-                   " of length " (hiddesc-wDescriptorLength desc i))))
          (else
-          (print "• Unknown device descriptor type: #x" (fmt type) ": " desc)))))
+          (print "• Descriptor type: #x" (fmt type) ": " desc)))))
     ((desc)
      (print-usb-descriptor desc (current-output-port)))))
 

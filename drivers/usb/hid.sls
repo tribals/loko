@@ -41,6 +41,27 @@
 (define (log/error . x*)
   (log/x ERROR x*))
 
+(define-syntax define-vu8-ref
+  (lambda (x)
+    (syntax-case x ()
+      ((_ name index)
+       #'(define-vu8-ref name index 1))
+      ((_ name index size)
+       (eqv? (syntax->datum #'size) 1)
+       #'(define (name desc) (bytevector-u8-ref desc index)))
+      ((_ name index size)
+       (eqv? (syntax->datum #'size) 2)
+       #'(define (name desc) (bytevector-u16-ref desc index (endianness little)))))))
+
+;; HID descriptor fields
+(define-vu8-ref hiddesc-bcdHID            2 2)
+(define-vu8-ref hiddesc-bCountryCode      4)
+(define-vu8-ref hiddesc-bNumDescriptors   5)
+(define (hiddesc-bDescriptorType desc i)
+  (bytevector-u8-ref desc (fx+ 6 (fx* 2 i))))
+(define (hiddesc-wDescriptorLength desc i)
+  (bytevector-u16-ref desc (fx+ 7 (fx* 2 i)) (endianness little)))
+
 (define-record-type usbhid-device
   (sealed #t)
   (fields usbdev interface collection in-pipe out-pipe))
@@ -66,7 +87,8 @@
   (define interface-number
     (intdesc-bInterfaceNumber (usb-interface-descriptor interface)))
   (define hiddesc
-    (find hiddesc? (usb-interface-descriptor* interface)))
+    (find (lambda (desc) (eqv? (desc-bDescriptorType desc) 33))
+          (usb-interface-descriptor* interface)))
   (let lp ((i 0))
     (cond ((fx=? i (hiddesc-bNumDescriptors hiddesc))
            (error 'usb-hid-driver "No HID report descriptor for interface"
