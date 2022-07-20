@@ -275,8 +275,8 @@
 (spawn-fiber (lambda ()
                (start-new-repl-window the-display
                                       (- (vl_display-width the-display) 1)
-                                      (- (vl_display-height the-display) 1)
-                                      160 20 #t)))
+                                      (- (vl_display-height the-display) (* 40 13) 70)
+                                      160 40 #t)))
 
 ;;; Raw fun
 
