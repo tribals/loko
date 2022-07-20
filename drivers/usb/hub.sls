@@ -229,9 +229,9 @@
                 (port 1 (fx+ port 1)))
                ((fx>? port num-ports))
              (let-values ([(wPortStatus wPortChange) (hub-get-port-status hub port)])
-               (log/debug "Port " port "/" num-ports " status=#b" (number->string wPortStatus 2)
-                          " change=#b" (number->string wPortChange 2))
                (when (fxbit-set? wPortChange 0)
+                 (log/debug "Port " port "/" num-ports " status=#b" (number->string wPortStatus 2)
+                            " change=#b" (number->string wPortChange 2))
                  (cond
                    ((fxbit-set? wPortStatus 0)
                     (let ((low-speed? (fxbit-set? wPortStatus 9)))
@@ -239,7 +239,7 @@
                         ((reset-and-create-device hub port low-speed?) =>
                          (lambda (dev)
                            (usb-fetch-descriptors dev)
-                           (log/debug "New USB device: " dev)
+                           (log/debug "New USB device on port " port)
 
                            ;; To keep things simple, always use the
                            ;; first configuration. Most devices have a
@@ -271,6 +271,7 @@
                                            (cons 'new-device dev)))))))))
                    (else
                     ;; TODO: Should kill the driver and so on
+                    (log/debug "Disconnected device on " port)
                     (hub-clear-port-feature hub port 'C_PORT_CONNECTION))))))))
        (loop)]
       [(stop)

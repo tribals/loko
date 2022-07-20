@@ -312,14 +312,6 @@
        `(unless (fixnum? ,r1) (goto ,(label-name L)))]
       [(('ud2 . _) . _)
        `(raise (make-assertion-violation))]
-      [(('sub 'r13 (? fixnum? n)) ('js L) . _)
-       `(unless (can-allocate? r14 (* ,(/ n 8) 8)) (goto ,(label-name L)))]
-      [(('add 'r14 (? fixnum? n)) . _)
-       `(allocate! r14 (* ,(/ n 8) 8))]
-      [(('mov ('mem64+ 'r14 . x) rhs) . _)
-       `(allocate-set! (+ r14 . ,x) ,rhs)]
-      [(('lea r ('mem+ 'r14 2)) . _)
-       `(set! ,r (->pair r14))]
       [_ #f]))
   (define (print-code/amd64 ins* maxsz entry)
     (print "  entry:")
