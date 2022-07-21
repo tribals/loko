@@ -797,8 +797,8 @@
          (pcb-msg-set! pcb (get-environment-variables)))
         ((boot-modules)
          (pcb-msg-set! pcb *boot-modules*))
-        ((current-ticks)
-         (pcb-msg-set! pcb (fxdiv (rdtsc) (fxdiv cpu-freq 1000))))
+        ((clocks/tick)
+         (pcb-msg-set! pcb (fxdiv cpu-freq 1000)))
         ((out-of-memory)
          (display "Process " (current-error-port))
          (display (pcb-pid pcb) (current-error-port))
@@ -1294,6 +1294,7 @@
   (check-cpu)
   (check-apic-base)
   (log/info "Loko Scheme " (loko-version) " <https://scheme.fail>")
+  (log/info "Copyright © 2022 Göran Weinholt")
   (log/info "Licensed under the EUPL-1.2-or-later.")
   (init-set! '$mmap longmode-mmap)
   (init-set! 'exit

@@ -59,7 +59,9 @@
             process-exit process-resume wait-process-operation)
     (only (loko runtime context) CPU-VECTOR:SCHEDULER-RUNNING?
           CPU-VECTOR:SCHEDULER-SP)
-    (prefix (srfi :98 os-environment-variables) srfi-98:))
+    (prefix (srfi :98 os-environment-variables) srfi-98:)
+    ;; XXX: should be cleaned up
+    (only (loko system $x86) rdtsc))
 
 (define (log/x severity . x*)
   (send-log severity
@@ -174,8 +176,12 @@
 (define (out-of-memory)
   ($process-yield '#(out-of-memory)))
 
-(define (pc-current-ticks)
-  ($process-yield '(current-ticks)))
+(define pc-current-ticks
+  (let ((clocks/tick #f))
+    (lambda ()
+      (unless clocks/tick
+        (set! clocks/tick ($process-yield '(clocks/tick))))
+      (fxdiv (rdtsc) clocks/tick))))
 
 (define (dma-allocate size mask)
   (assert (fixnum? size))
