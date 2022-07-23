@@ -24,11 +24,13 @@
     (srfi :98 os-environment-variables)
     (loko dlists)
     (loko queues)
+    (loko drivers acpi interrupts)
     (loko drivers early debugcon)
     (loko drivers early ns8250)
     (loko drivers early vga)
     (only (loko runtime init) init-set!)
     (loko system unsafe)
+    (loko arch amd64 pc-acpi)
     (loko arch amd64 pc-ap-boot)
     (loko arch amd64 processes)
     (loko arch amd64 pc-ustate)
@@ -178,10 +180,6 @@
 
 ;;; PIC Interrupt controller code (i8259)
 
-;; Intel reserves the first 32 interrupt vectors for exceptions
-;; and such. Let's put the legacy IRQs immediately after that.
-(define PIC-vector-offset 32)
-(define PIC2-vector-offset (fx+ PIC-vector-offset 8))
 (define picm #x20)
 (define pics #xA0)
 (define *picm-mask* #b11111111)
@@ -277,19 +275,15 @@
 
 ;;; Advanced PIC
 
-;; Interrupt vector numbers. The spurious vector has the three lower
-;; bits set to #b111.
-(define APIC-vector-offset (+ PIC2-vector-offset 8))
-(define APIC-vector-timer (+ APIC-vector-offset 1))
-(define APIC-vector-spurious (+ APIC-vector-offset 15))
-
 ;; The APIC base address MSR
 (define APIC-MSR #x0000001B)
 (define APIC-base-reg:AE 11)  ;APIC enabled
 (define APIC-base-reg:BSC 8)  ;boot strap CPU core
+;;; FIXME: use the MADT
 (define ABA #xFEE00000)       ;default APIC base
 
 ;; APIC registers.
+(define APIC:id (+ ABA #x20))
 (define APIC:task-priority (+ ABA #x80))
 (define APIC:logical-destination (+ ABA #xD0))
 (define APIC:destination-format (+ ABA #xE0))
@@ -433,6 +427,186 @@
               (* (- current-tsc initial-tsc)
                  (/ PIT-delay))))))
 
+;;; I/O APIC
+
+(define IOREGSEL #x00)
+(define IOWIN    #x10)
+
+(define IOAPICID       #x00)            ;identification
+(define IOAPICVER      #x01)            ;version
+(define IOAPICARB      #x02)            ;arbitration
+(define IOREDTBL-base  #x10)            ;start of the I/O redirection table
+
+;; Definitions for entries in the I/O redirection table
+(define IORED-DESTINATION-shift   56)
+(define IORED-INTERRUPT-MASK      (expt 2 16)) ;interrupt mask
+(define IORED-TRIGGER-MODE-EDGE   0)
+(define IORED-TRIGGER-MODE-LEVEL  (expt 2 15))
+(define IORED-REMOTE-IRR          (expt 2 14)) ;set to 1 when accepted by lapic, 0 on EOI
+(define IORED-INTPOL-ACTIVE-HIGH  0)           ;input pin polarity (0=active high, 1=active low)
+(define IORED-INTPOL-ACTIVE-LOW   (expt 2 13))
+(define IORED-DELIVS              (expt 2 12)) ;delivery status (0=idle, 1=send pending)
+(define IORED-DESTMOD-PHYSICAL    0)           ;destination mode (0=physical, 1=logical)
+(define IORED-DESTMOD-LOGICAL     (expt 2 11))
+(define IORED-DELMOD-shift        8)
+(define IORED-DELMOD-Fixed        #b000)
+(define IORED-DELMOD-LowestPrio   #b001)
+(define IORED-DELMOD-SMI          #b010)
+(define IORED-DELMOD-NMI          #b100)
+(define IORED-DELMOD-INIT         #b101)
+(define IORED-DELMOD-ExtINT       #b111)
+(define IORED-INTVEC-shift        0)
+
+(define (ioapic-read &ioapic reg)
+  (assert (fx<=? 0 reg #xff))
+  (put-mem-u32 &ioapic reg)
+  (get-mem-u32 (fx+ &ioapic IOWIN)))
+
+(define (ioapic-write &ioapic reg value)
+  (assert (fx<=? 0 reg #xff))
+  (put-mem-u32 &ioapic reg)
+  (put-mem-u32 (fx+ &ioapic IOWIN) value))
+
+(define (ioapic-ioredtbl-read &ioapic n)
+  (bitwise-ior (bitwise-arithmetic-shift-left
+                (ioapic-read &ioapic (fx+ (fx* n 2) (fx+ 1 IOREDTBL-base)))
+                32)
+               (ioapic-read &ioapic (fx+ (fx* n 2) IOREDTBL-base))))
+
+(define (ioapic-ioredtbl-write &ioapic n v)
+  (ioapic-write &ioapic (fx+ (fx* n 2) (fx+ 1 IOREDTBL-base))
+                (bitwise-bit-field v 32 64))
+  (ioapic-write &ioapic (fx+ (fx* n 2) IOREDTBL-base)
+                (bitwise-bit-field v 0 32)))
+
+(define (ioapic-max-redirection-entry &ioapic)
+  (fxbit-field (ioapic-read &ioapic IOAPICVER) 16 24))
+
+(define (print-madt-ioapic ioapic)
+  (let* ((&ioapic (madt-ioapic-&addr ioapic))
+         (num-entries (fx+ 1 (ioapic-max-redirection-entry &ioapic))))
+    (log/debug "IOAPIC #" (madt-ioapic-id ioapic)
+               " @ " (number->string &ioapic 16)
+               ", base=" (madt-ioapic-int-base ioapic)
+               ", ID=" (number->string (ioapic-read &ioapic IOAPICID) 16)
+               ", VER=" (number->string (ioapic-read &ioapic IOAPICVER) 16)
+               ", ARB=" (number->string (ioapic-read &ioapic IOAPICARB) 16))
+    (do ((i 0 (fx+ i 1)))
+        ((eqv? i num-entries))
+      (log/debug "INTI" i ": " (number->string (ioapic-ioredtbl-read &ioapic i) 16)))))
+
+;;; Interrupt setup
+
+;; Intel reserves the first 32 interrupt vectors for exceptions
+;; and such. Let's put the legacy IRQs immediately after that.
+(define PIC-vector-offset 32)
+(define PIC2-vector-offset (fx+ PIC-vector-offset 8))
+
+;; Interrupt vector numbers. The spurious vector has the three lower
+;; bits set to #b111.
+(define APIC-vector-offset (+ PIC2-vector-offset 8))
+(define APIC-vector-timer (+ APIC-vector-offset 1))
+(define APIC-vector-spurious (+ APIC-vector-offset 15))
+
+;; Start of the Global System Interrupts (GSI).
+(define IOAPIC-vector-offset (+ APIC-vector-spurious 1))
+
+(define GSI->IRQ #f)                    ;hashtable mapping a GSI to a IRQ number
+
+(define (pc-setup-interrupts madt)
+  ;; Opinion: they could have made this whole thing *much* simpler.
+  (define lapic-id (fxbit-field (get-mem-u32 APIC:id) 24 32))
+
+  (log/debug "Boot processor APIC ID: " (number->string lapic-id))
+
+  ;; Configure the I/O APICs
+  (when (madt? madt)
+    (log/debug "MADT: lapic: " (number->string (madt-&lapic madt) 16)
+               " flags: " (madt-flags madt))
+    (for-each (lambda (entry)
+                (log/debug "MADT entry: " entry))
+              (madt-entries madt))
+
+    (set! GSI->IRQ (make-eqv-hashtable))
+    (let ((ioapic* (filter madt-ioapic? (madt-entries madt))))
+      ;; Configure the redirection table
+      (for-each
+       (lambda (ioapic)
+         (let* ((&ioapic (madt-ioapic-&addr ioapic))
+                (num-entries (fx+ 1 (ioapic-max-redirection-entry &ioapic))))
+           (do ((i 0 (fx+ i 1))
+                (gsi (madt-ioapic-int-base ioapic) (fx+ gsi 1)))
+               ((eqv? i num-entries))
+             (hashtable-set! GSI->IRQ gsi gsi)
+             (let* ((v (cond ((find (lambda (x)
+                                      (and (madt-override? x)
+                                           (fx=? gsi (madt-override-gsi x))))
+                                    (madt-entries madt))
+                              => (lambda (override)
+                                   (fxior (case (madt-override-polarity override)
+                                            ((bus-default) (if (fx<=? gsi 15)
+                                                               IORED-INTPOL-ACTIVE-HIGH
+                                                               IORED-INTPOL-ACTIVE-LOW))
+                                            ((active-high) IORED-INTPOL-ACTIVE-HIGH)
+                                            ((active-low) IORED-INTPOL-ACTIVE-LOW)
+                                            (else 0))
+                                          (case (madt-override-trigger-mode override)
+                                            ((bus-default) (if (fx<=? gsi 15)
+                                                               IORED-TRIGGER-MODE-EDGE
+                                                               IORED-TRIGGER-MODE-LEVEL))
+                                            ((edge-triggered) IORED-TRIGGER-MODE-EDGE)
+                                            ((level-triggered) IORED-TRIGGER-MODE-LEVEL)
+                                            (else 0)))))
+                             ((fx<=? gsi 15)
+                              (fxior IORED-TRIGGER-MODE-EDGE IORED-INTPOL-ACTIVE-HIGH))
+                             (else
+                              (fxior IORED-TRIGGER-MODE-LEVEL IORED-INTPOL-ACTIVE-LOW))))
+                    (v (bitwise-ior v IORED-INTERRUPT-MASK
+                                    (bitwise-arithmetic-shift-left lapic-id IORED-DESTINATION-shift)
+                                    (fxarithmetic-shift-left IORED-DELMOD-Fixed IORED-DELMOD-shift)
+                                    (fx+ IOAPIC-vector-offset gsi))))
+               (ioapic-ioredtbl-write &ioapic i v)))))
+       ioapic*)
+
+      ;; The overrides say that an IRQ is not identity-mapped to a
+      ;; GSI, and will show up as another GSI. Overrides also change
+      ;; the polarity and trigger mode.
+      (for-each
+       (lambda (override)
+         (when (madt-override? override)
+           (hashtable-set! GSI->IRQ (madt-override-gsi override)
+                           (madt-override-source override))))
+       (madt-entries madt))
+
+      (for-each print-madt-ioapic ioapic*))
+
+    ;; Initialize the PICs and mask all IRQs.
+    (when (madt-pc/at-compatible? madt)
+      (log/debug "The system has legacy dual 8259s")
+      (pic-init picm PIC-vector-offset)
+      (pic-init pics PIC2-vector-offset)
+      (pic-mask picm #b11111111)
+      (pic-mask pics #b11111111)))
+
+  ;; Initialize APIC
+  (calibrate-APIC&CPU-against-PIT)
+  (write-timer-initial-count 0) ;stop timer
+  (put-mem-u32 APIC:task-priority 32)
+  (put-mem-u32 APIC:logical-destination 0)
+  (put-mem-u32 APIC:destination-format #xf0000000)
+  (write-timer-vector LVT-MASK)
+  (put-mem-u32 APIC:thermal-vector LVT-MASK)
+  (put-mem-u32 APIC:performance-vector LVT-MASK)
+  (put-mem-u32 APIC:LINT0-vector (fxior LVT-MT-EXTERNAL LVT-TGM))
+  (put-mem-u32 APIC:LINT1-vector LVT-MT-NMI)
+  (put-mem-u32 APIC:error-vector LVT-MASK)
+  (put-mem-u32 APIC:ICR-high 0)
+  (write-timer-divide apic-divisor)
+
+  ;; Enable the APIC and disable anything not supported.
+  (sys_write-msr APIC-MSR (bitwise-ior ABA (expt 2 APIC-base-reg:AE)))
+  (write-spurious-int 'enable APIC-vector-spurious))
+
 ;;; Scheduler
 
 (define-record-type pcb
@@ -512,8 +686,7 @@
        (lambda (pcb)
          ;; TODO: IRQ sharing
          (when DEBUG
-           (write (list 'irq irq))
-           (newline))
+           (log/debug "PIC IRQ: " irq))
          ;; Disable and acknowledge this IRQ. We use special mask mode.
          (pic-disable irq)
          (pic-seoi irq)
@@ -522,9 +695,11 @@
        ;; Unwanted IRQ. Disable it until some process enables it.
        (pic-disable irq)
        (pic-seoi irq)
-       (when DEBUG
-         (display (cons 'sirq irq))
-         (flush-output-port (current-output-port))))))
+       (log/debug "Spurious 8259 IRQ: " irq))))
+  (define (handle-IOAPIC-irq vec gsi irq)
+    (when DEBUG
+      (log/debug "IOAPIC GSI: " gsi " IRQ: " irq))
+    #f)
   (define (handle-irq)
     (let ((vec (get-saved-irq!)))
       ;; First make runnable any process that was waiting for this
@@ -544,11 +719,12 @@
                ;; (display #\S)
                ;; (flush-output-port (current-output-port))
                #f)
+              ((and (fx>=? vec IOAPIC-vector-offset)
+                    (hashtable-ref GSI->IRQ (fx- vec IOAPIC-vector-offset) #f))
+               => (lambda (irq)
+                    (handle-IOAPIC-irq vec (fx- vec IOAPIC-vector-offset) irq)))
               (else
-               (pic-disable vec)
-               (when DEBUG
-                 (display (cons 'sirq vec))
-                 (flush-output-port (current-output-port))))))))
+               (log/debug "Spurious interrupt: #x" (number->string vec 16)))))))
   (define (handle-wait-queue current-time)
     ;; Make runnable any process where there is a message in the queue
     ;; or the wakeup time is in the past. TODO: use (pfds heaps).
@@ -959,10 +1135,10 @@
   (define (fmt-addr x) (and x (number->string x 16)))
   (define (print-area x)
     (let ((i (area-info x)))
-      (print " [" (fmt-addr (area-base x)) "," (fmt-addr (area-top x)) "] "
-             (fmt-human-readable-bytes (area-size x))
-             ;; " {" (fmt-addr (meminfo-start i)) "+" (fmt-addr (meminfo-length i)) "}: "
-             ": "(area-type x))))
+      (log/info " [" (fmt-addr (area-base x)) "," (fmt-addr (area-top x)) "] "
+                (fmt-human-readable-bytes (area-size x))
+                ;; " {" (fmt-addr (meminfo-start i)) "+" (fmt-addr (meminfo-length i)) "}: "
+                ": "(area-type x))))
   (define (page-align-down x) (fxand x -4096))
   (define (page-align-up x) (fxand (fx+ x 4095) -4096))
 
@@ -1289,7 +1465,10 @@
        (display (severity->symbol severity) p)
        (display "] " p)
        (display (cdr (assq 'MESSAGE e)) p)
-       (newline p))))
+       (newline p)
+       (cond ((assq 'EXCEPTION e) =>
+              (lambda (exn)
+                (print-condition (cdr exn) p)))))))
 
   (check-cpu)
   (check-apic-base)
@@ -1352,6 +1531,9 @@
                            ((2) 'reserved)
                            ((3) 'acpi-data)
                            ((4) 'acpi-nvs)
+                           ((5) 'rom)
+                           ((6) 'ioapic)
+                           ((7) 'lapic)
                            (else (cons 'e820 type))))))))
 
   ;; Parse the framebuffer information
@@ -1416,7 +1598,7 @@
   (mark-reserved #x3000 #x1000 'scratch)    ;scratch area for AP boot
   (mark-reserved #xA0000 #x20000 'vga)
   (mark-reserved #xC0000 #x40000 'bios)
-  (print "Physical memory map:")
+  (log/info "Physical memory map:")
   (mmap-for-each print-area *physmap*)
 
   ;; At this point all reserved memory has been marked as such. The
@@ -1470,35 +1652,16 @@
   ;; A null page might catch some bugs.
   ;; (longmode-unmap 0 #x1000)
 
-  ;; Initialize the PICs and mask all IRQs. This is running with
-  ;; interrupts disabled, FWIW. This must be done before APs are
-  ;; booted. Some systems route the PIC interrupts to an AP
-  ;; processor, and without this initialization the AP will get
-  ;; interrupts at the same vectors BIOS uses (e.g. IRQ0 = #DF's
-  ;; vector).
-  (pic-init picm PIC-vector-offset)
-  (pic-init pics PIC2-vector-offset)
-  (pic-mask picm #b11111111)
-  (pic-mask pics #b11111111)
-
-  ;; Initialize APIC
-  (calibrate-APIC&CPU-against-PIT)
-  (write-timer-initial-count 0) ;stop timer
-  (put-mem-u32 APIC:task-priority 32)
-  (put-mem-u32 APIC:logical-destination 0)
-  (put-mem-u32 APIC:destination-format #xf0000000)
-  (write-timer-vector LVT-MASK)
-  (put-mem-u32 APIC:thermal-vector LVT-MASK)
-  (put-mem-u32 APIC:performance-vector LVT-MASK)
-  (put-mem-u32 APIC:LINT0-vector (fxior LVT-MT-EXTERNAL LVT-TGM))
-  (put-mem-u32 APIC:LINT1-vector LVT-MT-NMI)
-  (put-mem-u32 APIC:error-vector LVT-MASK)
-  (put-mem-u32 APIC:ICR-high 0)
-  (write-timer-divide apic-divisor)
-
-  ;; Enable the APIC and disable anything not supported.
-  (sys_write-msr APIC-MSR (bitwise-ior ABA (expt 2 APIC-base-reg:AE)))
-  (write-spurious-int 'enable APIC-vector-spurious)
+  ;; Use the MADT table from ACPI to configure the interrupt
+  ;; controllers. There is additional information in the DSDT for
+  ;; interrupt routing, but it is up to pid 1 to handle all that
+  ;; nonsense.
+  (let ((acpi-tables (pc-acpi-enumerate-tables (pc-acpi-find-rsdp-structure))))
+    (log/info "ACPI tables: " (map car acpi-tables))
+    (unless (assoc DSDT-signature acpi-tables)
+      (log/notice "No DSDT found in the ACPI tables"))
+    (let ((madt (parse-madt (pc-acpi-open-table acpi-tables MADT-signature))))
+      (pc-setup-interrupts madt)))
 
   ;; Calibrate the timer against the i8253/i8254 PIT and set
   ;; the local APIC timer to fire periodically at 1000 Hz.
@@ -1515,6 +1678,8 @@
       (write-timer-vector (fxior APIC-vector-timer LVT-TMM))
       (write-timer-divide apic-divisor)
 
+      ;; FIXME: boot the non-disabled cpus individually in the order
+      ;; given in the MADT
       (log/info "Booting application processors...")
       ;; XXX: The page is hardcoded to #x3000 now due to a bug in
       ;; machine-code's 16-bit mode support
