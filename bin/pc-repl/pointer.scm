@@ -1,6 +1,6 @@
 ;; SPDX-FileCopyrightText: 2020 Paer Martinsson
 
-;; SPDX-License-Identifier: CC0-1.0
+;; SPDX-License-Identifier: MIT
 (define pointer
   #vu8(95 95 95 255 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
        0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0

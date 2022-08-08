@@ -1,7 +1,7 @@
 <!--
 SPDX-FileCopyrightText: 2022 Göran Weinholt <goran@weinholt.se>
 
-SPDX-License-Identifier: CC0-1.0
+SPDX-License-Identifier: EUPL-1.2+
 -->
 
 Subject: ANN: Loko Scheme version x.y.z

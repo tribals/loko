@@ -2,24 +2,31 @@ Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: Loko Scheme
 Upstream-Contact: Göran Weinholt <goran@weinholt.se>
 Source: https://scheme.fail/
+Comment:
+  Public domain files are marked as MIT here. They were previously
+  CC0-1.0 as recommended by REUSE, but people have opinions about
+  that license.
 
 Files:     Akku.manifest
            Akku.lock
            */*/Akku.manifest
            */*/Akku.lock
-Copyright: none
-License:   CC0-1.0
+           tests/acpi/*.aml
+           tests/perf/*.csv
+Copyright: 2022 Göran Weinholt
+License:   EUPL-1.2+
 
 Files:     lib/font/*.bdf
            lib/font/font-*.sls
 Copyright: none
-License:   CC0-1.0
+License:   MIT
 Comment:
   These bitmap fonts from Markus Kuhn are marked as being public domain.
+  Bitmap fonts may not even be copyrightable.
 
 Files:     lib/match.sls
 Copyright: none
-License:   CC0-1.0
+License:   MIT
 Comment:
   This code is written by Alex Shinn and placed in the
   Public Domain.  All warranties are disclaimed.
@@ -38,7 +45,3 @@ Comment:
   MIT license avoids having to provide a copy of Apache-2.0.
   The name of the copyright holder was found with some git archeology on
   <https://github.com/racket/r6rs>.
-
-Files:     tests/acpi/*
-Copyright: 2022 Göran Weinholt
-License:   EUPL-1.2+

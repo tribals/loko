@@ -23,10 +23,6 @@
     ((not (fixnum? n))
      (call-with-output-file "tests/perf/fxbit-count.csv"
        (lambda (p)
-         (display "# SPDX-FileCopyrightText" p)
-         (display ": none\n" p)
-         (display "# SPDX-License-Identifier" p)
-         (display ": CC0-1.0\n" p)
          (display "# bits, cycles\n" p)
          (for-each (lambda (count)
                      (display (car count) p)
