@@ -38,3 +38,7 @@ Comment:
   MIT license avoids having to provide a copy of Apache-2.0.
   The name of the copyright holder was found with some git archeology on
   <https://github.com/racket/r6rs>.
+
+Files:     tests/acpi/*
+Copyright: 2022 Göran Weinholt
+License:   EUPL-1.2+

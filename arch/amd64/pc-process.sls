@@ -16,7 +16,9 @@
   (import
     (rnrs)
     (loko match)
+    (loko system logging)
     (loko system unsafe)
+    (only (loko runtime control) print-condition)
     (loko runtime fibers)
     (loko runtime scheduler)
     (only (loko runtime init) init-set! install-vfs)
@@ -24,7 +26,20 @@
     (only (loko runtime time) time-init-set!)
     (loko system $primitives)
     (loko system $x86)
+    (loko arch amd64 pc-acpi)
+    (loko drivers acpi platform)
     (loko drivers uart ns8250))
+
+(define (pc-acpi-setup)
+  (let ((tables (pc-acpi-enumerate-tables (pc-acpi-find-rsdp-structure))))
+    ;; Switch to I/O APIC, get the PCI routing table, do other
+    ;; initialization.
+    '
+    (guard (exn
+            ((serious-condition? exn)
+             (send-log CRITICAL "Failed to initialize ACPI"
+                       'EXCEPTION exn)))
+      (acpi-initialize-board tables 'apic))))
 
 (define (pc-com1-setup)
   ;; Start standard input/output on COM1
@@ -192,23 +207,30 @@
   (set! pc-time-ticks ticks)
   (set! pc-time-second s))
 
-(define (pc-process-init)
-  (init-set! 'exit (lambda (obj) (process-exit #f obj)))
-  (init-set! 'command-line (get-command-line))
-  (init-set! 'environment-variables (get-environment))
-  (init-set! 'machine-type '#(amd64 pc))
-  (init-set! 'open-i/o-poller pc-open-i/o-poller)
-  (init-set! 'get-random-seed pc-get-random-seed)
-  (time-init-set! 'current-time/utc pc-current-time/utc)
-  (time-init-set! 'set-current-time/utc pc-set-current-time/utc)
-  (time-init-set! 'current-ticks pc-current-ticks)
-  (let ((pid (get-pid)))
-    (case (pid-id pid)
-      ((1)
-       (pc-com1-setup)
-       (pc-setup-boot-filesystem))
-      (else
-       (error '$init-process "Internal error: no code for this pid" pid)))))
+(define (pc-process-init stage)
+  (case stage
+    ((pre-fibers)
+     (init-set! 'exit (lambda (obj) (process-exit #f obj)))
+     (init-set! 'command-line (get-command-line))
+     (init-set! 'environment-variables (get-environment))
+     (init-set! 'machine-type '#(amd64 pc))
+     (init-set! 'open-i/o-poller pc-open-i/o-poller)
+     (init-set! 'get-random-seed pc-get-random-seed)
+     (time-init-set! 'current-time/utc pc-current-time/utc)
+     (time-init-set! 'set-current-time/utc pc-set-current-time/utc)
+     (time-init-set! 'current-ticks pc-current-ticks)
+     (let ((pid (get-pid)))
+       (case (pid-id pid)
+         ((1)
+          (pc-com1-setup)
+          (pc-setup-boot-filesystem))
+         (else
+          (error '$init-process "Internal error: no code for this pid" pid)))))
+    ((post-fibers)
+     (case (pid-id (get-pid))
+       ((1)
+        (spawn-fiber (lambda ()
+                       (pc-acpi-setup))))))))
 
 (when (and (eq? ($boot-loader-type) 'scheme)
            (eq? (get-boot-loader) 'multiboot))

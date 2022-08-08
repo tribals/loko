@@ -7,6 +7,8 @@
 
 ;; TODO: if acpi-table-header-revision is >=2 then integers are 64-bit.
 
+;; AML is a rather bad language, but there is no alternative.
+
 (library (loko drivers acpi aml)
   (export
     aml-eval
@@ -15,14 +17,36 @@
     print-aml-tree
 
     aml-mutex-acquire!
-    aml-mutex-release!)
+    aml-mutex-release!
+
+    ->buffer
+    ->integer
+
+    var? var-name var-parent
+    var-find-child
+    var-filter-children
+
+    Processor?
+    Processor-ProcessorID
+    Processor-PBlockAddress
+    Processor-PBlockLength
+
+    Device?
+    Name? Name-Object
+    )
   (import
     (rnrs)
+    (rnrs mutable-strings)
     (only (loko) loko-version record-writer)
     (loko match)
+    (loko drivers acpi eisa-id)
+    (loko drivers acpi resources)
     (loko drivers acpi tables)
     (loko system fibers)
-    (loko system logging))
+    (loko system logging)
+    ;; For direct hardware access
+    (loko drivers pci)
+    (loko system unsafe))
 
 (define *debug* #f)
 
@@ -47,8 +71,9 @@
 (define (var-writer v p wr)
   (display "#<" p)
   (display (record-type-name (record-rtd v)) p)
-  (display " " p)
-  (wr (var->path v) p)
+  (when (var? v)
+    (display " " p)
+    (wr (var->path v) p))
   (display ">" p))
 
 (define-syntax define-record-type*
@@ -75,14 +100,14 @@
   (parent var)
   (fields (mutable Object)))            ;not a var!
 
-(define-record-type* Field
+(define-record-type Field
   (sealed #t)
   (fields OperationRegion
           AccessType
           LockRule
           UpdateRule))
 
-(define-record-type* Index/Data
+(define-record-type Index/Data
   (sealed #t)
   (fields IndexField
           DataField
@@ -90,7 +115,7 @@
           LockRule
           UpdateRule))
 
-(define-record-type* Bank/Data
+(define-record-type Bank/Data
   (sealed #t)
   (fields OpRegion
           BankRegister
@@ -105,7 +130,8 @@
   (fields Field            ;Field or Index/Data
           Connection       ;for GenericSerialBus and GeneralPurposeIO
           BitIndex
-          NumBits))
+          NumBits
+          Integer?))
 
 (define-record-type* Device
   (sealed #t)
@@ -173,16 +199,21 @@
 
 (define-record-type* OperationRegion
   (parent var)
-  (fields RegionSpace Offset Length))
+  (fields RegionSpace                   ;one of the constants below
+          Offset                        ;byte offset
+          Length))                      ;bytes
 
-(define SystemMemory    #x00)
-(define SystemIO        #x01)
-(define PCI_Config      #x02)
-(define EmbeddedControl #x03)
-(define SMBus           #x04)
-(define CMOS            #x05)
-(define PciBarTarget    #x06)
-(define IPMI            #x07)
+(define SystemMemory     #x00)
+(define SystemIO         #x01)
+(define PCI_Config       #x02)
+(define EmbeddedControl  #x03)
+(define SMBus            #x04)
+(define CMOS             #x05)
+(define PciBarTarget     #x06)
+(define IPMI             #x07)
+(define GeneralPurposeIO #x08)
+(define GenericSerialBus #x09)
+(define PCC              #x0A)
 
 (define-record-type* DataTableRegion
   (sealed #t)
@@ -268,56 +299,71 @@
     ((DebugObject? x) type-DebugObject)
     (else type-Uninitialized)))
 
-(define (print-aml-tree var)
+(define (print-aml-tree port var)
+  (define p (or port (current-output-port)))
   (let lp ((var var) (depth 0))
-    (display (make-string (* 3 depth) #\space))
-    (display "|- ")
-    (display (var-name var))
+    (display (make-string (* 3 depth) #\space) p)
+    (display "|- " p)
+    (display (var-name var) p)
     (cond
       ((Name? var)
        (let ((obj (Name-Object var)))
          (cond
            ((not obj))
            ((integer? obj)
-            (display "\t// ")
-            (display "#x")
-            (display (number->string obj 16)))
+            (display "\t// " p)
+            (display "#x" p)
+            (display (number->string obj 16) p)
+            (when (and (<= 0 obj #xFFFFFFFF)
+                       (member (var-name var) '("_CID" "_HID")))
+              (display " / " p)
+              (write (eisa-id->text-id obj) p)))
            ((string? obj)
-            (display "\t// ")
-            (write obj))
+            (display "\t// " p)
+            (write obj p))
            ((vector? obj)
-            (display "\t// ")
-            (display "Package of length ")
-            (display (vector-length obj))
+            (display "\t// " p)
+            (display "Package of length " p)
+            (display (vector-length obj) p)
             (do ((len (fxmin 6 (vector-length obj)))
                  (i 0 (fx+ i 1)))
                 ((fx=? i len)
                  (unless (fx=? i (vector-length obj))
-                   (newline)
-                   (display (make-string (* 3 depth) #\space))
-                   (display "  ...")))
-              (newline)
-              (display (make-string (* 3 depth) #\space))
-              (display "  ")
-              (write (vector-ref obj i))))
+                   (newline p)
+                   (display (make-string (* 3 depth) #\space) p)
+                   (display "  ..." p)))
+              (newline p)
+              (display (make-string (* 3 depth) #\space) p)
+              (display "  " p)
+              (write (vector-ref obj i) p)))
            ((bytevector? obj)
-            (display "\t// ")
+            (display "\t// " p)
             (cond ((<= (bytevector-length obj) 32)
-                   (display obj))
+                   (display obj p))
                   (else
-                   (display "Buffer of length ")
-                   (display (bytevector-length obj)))))
+                   (display "Buffer of length " p)
+                   (display (bytevector-length obj) p)))
+            (when (member (var-name var) '("_CRS" "_PRS"))
+              (let ((port (open-bytevector-input-port obj)))
+                (let lp ()
+                  (let ((x (acpi-get-resource port)))
+                    (unless (or (eof-object? x) (resource-end-tag? x))
+                      (newline p)
+                      (display (make-string (* 3 depth) #\space) p)
+                      (display "  " p)
+                      (write x p)
+                      (lp)))))))
            (else
-            (display "\t// ")
-            (display "Named object: ")
-            (write (Name-Object var))))))
+            (display "\t// " p)
+            (display "Named object: " p)
+            (write (Name-Object var) p)))))
       ((Method? var)
-       (display "\t// Method with arity ")
-       (display (Method-NumArgs var)))
+       (display "\t// Method with arity " p)
+       (display (Method-NumArgs var) p))
       (else
-       (display "\t// ")
-       (display (record-type-name (record-rtd var)))))
-    (newline)
+       (display "\t// " p)
+       (display (record-type-name (record-rtd var)) p)))
+    (newline p)
     (cond ((var-children var) =>
            (lambda (children)
              (let-values ([(_ children) (hashtable-entries children)])
@@ -333,6 +379,13 @@
            (hashtable-ref children name #f)))
         (else #f)))
 
+(define (var-filter-children proc var)
+  (cond ((var-children var) =>
+         (lambda (children)
+           (let-values ([(_k* v*) (hashtable-entries children)])
+             (filter proc (vector->list v*)))))
+        (else '())))
+
 (define (var-add-child! var child-var)
   (unless (and (var? var) (var? child-var))
     (assertion-violation 'var-add-child! "Expected variables" var child-var))
@@ -340,6 +393,7 @@
     (display "A: ")
     (write (var->path var))
     (write (var->path child-var)))
+  #;
   (when (var-find-child var (var-name child-var))
     (assertion-violation 'acpi-add-child! "Named child already exists" var child-var))
   (when (var-parent child-var)
@@ -401,7 +455,7 @@
             (lambda (parent)
               (aml-resolve parent name*)))
            (else
-            ;; (log/debug "Name " name " not found from " (var->path var))
+            (log/debug "Name " name " not found from " (var->path var))
             #f))]
     [()
      (if (Alias? var)
@@ -1018,22 +1072,82 @@
 
 ;;; Type conversion
 
+;; There is much that can be said about this...
+
 (define (->integer x)
   ;; TODO: Fill in everything.
   (cond
     ((integer? x) x)
     ((string? x) (or (string->number x 16) 0))
     ((Name? x) (->integer (Name-Object x)))
-    ((var? x) -1)                       ;TODO: hmm
+    ((FieldUnit? x)
+     (let ((field (FieldUnit-Field x))
+           (bitidx (FieldUnit-BitIndex x))
+           (numbits (FieldUnit-NumBits x)))
+       (cond
+         ((FieldUnit-Integer? x)
+          (log/warn "TODO: FieldUnit of integer size "
+                    (list field bitidx numbits))
+          (let ((opregion (Field-OperationRegion field))
+                (access-type (Field-AccessType field))
+                (lock-rule (Field-LockRule field))
+                (update-rule (Field-UpdateRule field)))
+            (let ((region-space (OperationRegion-RegionSpace opregion))
+                  (offset (OperationRegion-Offset opregion))
+                  (length (OperationRegion-Length opregion)))
+              (log/warn (list
+                         (list access-type lock-rule update-rule)
+                         (list region-space offset length)))
+              (cond
+                ((eqv? region-space PCI_Config)
+                 (let* ((dev^ (var-parent opregion))
+                        #;(bus^ (var-parent dev^))
+                        (bus 0 #; (->integer (aml-eval bus^ `(Call (name "_ADR")))))
+                        (dev/func (->integer (aml-eval dev^ `(Call (name "_ADR")))))
+                        (dev (bitwise-bit-field dev/func 16 32))
+                        (func (bitwise-bit-field dev/func 0 16))
+                        (sel (make-pci-selector bus dev func)))
+                   (cond
+                     ((not (eqv? 0 (fxmod bitidx 8)))
+                      (error '->integer "Unaligned PCI configuration space FieldUnit" bitidx))
+                     (else
+                      (let ((reg (fx+ offset (fxdiv bitidx 8))))
+                        (unless (fx<=? 0 (fxdiv (fx+ bitidx numbits) 8) length)
+                          (error '->integer "Out of range PCI read"))
+                        (case numbits
+                          ((8) (pci-get-conf-u8 sel reg))
+                          ((16) (pci-get-conf-u16 sel reg))
+                          ((32) (pci-get-conf-u32 sel reg))
+                          (else
+                           (error '->integer "Bad PCI read size" numbits))))))))
+                (else
+                 (error '->integer "Unimplemented region space" region-space))))))
+         (else
+          ;; FIXME: Return the data as a bytevector
+          (log/warn "TODO: FieldUnit of non-integer size "
+                    (list (FieldUnit-Field x)
+                          (FieldUnit-BitIndex x)
+                          (FieldUnit-NumBits x)))
+          0))))
+    ((var? x)
+     (log/warn "TODO: ->integer of " x)
+     0)
     (else
-     (display "->integer goes wrong: ")
-     (write x)
-     (newline)
-     #f)))
+     (log/error "->integer cannot handle this: " x)
+     0)))
+
+(define (->char x)
+  (cond
+    ((char? x) x)
+    ((integer? x) (integer->char x))
+    ((Name? x) (->char (Name-Object x)))
+    (else #\nul)))
 
 (define (->buffer x)
   ;; TODO
-  x)
+  (cond
+    ((Name? x) (->buffer (Name-Object x)))
+    (else x)))
 
 (define (->string x)
   ;; TODO
@@ -1041,6 +1155,7 @@
     ((integer? x)
      ;; TODO: is is 16?
      (string->number x 16))
+    ((Name? x) (->string (Name-Object x)))
     (else
      x)))
 
@@ -1048,10 +1163,10 @@
 
 (define-record-type env
   (sealed #t)
-  (fields args locals stack-depth return delays)
+  (fields args locals stack-depth return delays limit)
   (protocol
    (lambda (p)
-     (lambda (arg* stack-depth return delays)
+     (lambda (arg* stack-depth return delays limit)
        ;; TODO: Maybe keep track of which variables were dynamically
        ;; created here, so they can be uncreated at the end the of
        ;; scope?
@@ -1061,13 +1176,15 @@
               (arg* arg* (cdr arg*)))
              ((null? arg*))
            (vector-set! args i (car arg*)))
-         (p args locals stack-depth return delays))))))
+         (p args locals stack-depth return delays limit))))))
 
 (define (aml-define-fields! current-var field field*)
   (let lp ((idx 0) (field* field*) (connection #f))
     (match field*
       [(('named-field name size) . rest*)
-       (let ((field-unit (make-FieldUnit name #f #f field connection idx size)))
+       ;; FIXME: 32 here should be 64 if the AML revision is >= 2
+       (let ((field-unit (make-FieldUnit name #f #f field connection idx size
+                                         (<= size 32))))
          (var-add-child! current-var field-unit)
          (lp (fx+ idx size) rest* connection))]
       [(('reserved-field size) . rest*)
@@ -1096,7 +1213,27 @@
              ((not var)
               (log/warn "TODO: Store to dynamic name " current-var "/ " name))
              (else
-              (log/warn "TODO: Store to " var))))]
+              (aml-set! var value current-var env))))]
+    [(or ('Index . _) (? ObjectReference?))
+     (let ((ref (if (ObjectReference? name)
+                    name
+                    (aml-eval* name current-var env))))
+       (let ((val (ObjectReference-Source ref))
+             (idx (ObjectReference-Index ref)))
+         (cond ((string? val) (string-set! val idx (->char value)))
+               ((vector? val) (vector-set! val idx value))
+               ((bytevector? val) (bytevector-u8-set! val idx (->integer value))))))]
+    ((? BufferField?)
+     (let ((source (BufferField-SourceBuffer name))
+           (bitidx (BufferField-BitIndex name))
+           (numbits (BufferField-NumBits name)))
+       (cond ((and (eqv? 0 (mod bitidx 8))
+                   (eqv? numbits 32))
+              (bytevector-u32-set! source (div bitidx 8) (bitwise-bit-field (->integer value) 0 32)
+                                   (native-endianness)))
+             (else
+              (log/warn "TODO: store to " (list bitidx numbits ) " in " source)))
+       value))
     [(or 'Debug (? DebugObject?))
      (display "AML Debug: ")
      (cond
@@ -1111,33 +1248,34 @@
   value)
 
 (define (aml-eval* term current-var env)
+  ((env-limit env))                ;no infinite looooooooooops
   (when *debug*
-    (display "E: ")
-    (write (var->path current-var))
-    (write (let f ((term term))
-             (match term
-               [(a b c . _) (list (f a) (f b) (f c) '...)]
-               [(a b c) (list (f a) (f b) (f c))]
-               [(a b) (list (f a) (f b))]
-               [(a) (list (f a))]
-               [x x])))
-    (newline))
+    (log/debug (call-with-string-output-port
+                 (lambda (p)
+                   (display "AML: " p)
+                   (write (var->path current-var) p)
+                   (write (let f ((term term))
+                            (match term
+                              [(a b c . _) (list (f a) (f b) (f c) '...)]
+                              [(a b c) (list (f a) (f b) (f c))]
+                              [(a b) (list (f a) (f b))]
+                              [(a) (list (f a))]
+                              [x x]))
+                          p)))))
   (match term
     [(? string?) term]
     [(? integer?) term]
     [('name . name)
      (let ((var (aml-resolve current-var name)))
-       (cond ((Name? var)
-              ;; TODO: This is kind of weird.
-              (Name-Object var))
-             ((var? var) var)
-             (else
-              (display "hmmm... name not found? ")
-              (write name)
-              (display " --- ")
-              (write (var->path var))
-              (newline)
-              term)))]
+       (cond
+         #;
+         ((Name? var)
+          ;; TODO: This is kind of weird.
+          (Name-Object var))
+         ((var? var) var)
+         (else
+          (log/warn "Name not found: " name " -- " (var->path var))
+          term)))]
 
     ;;; Conditionals and definition bodies
 
@@ -1428,11 +1566,19 @@
             (v (->integer (bitwise-and v0 v1))))
        (aml-set! name v current-var env)
        v)]
-    ;; TODO: Decrement
+    (('Decrement name)
+     (let* ((v0 (->integer (aml-eval* name current-var env)))
+            (v (->integer (- v0 1))))
+       (aml-set! name v current-var env)
+       v))
     ;; TODO: Divide
     ;; TODO: FindSetLeftBit
     ;; TODO: FindSetRightBit
-    ;; TODO: Increment
+    (('Increment name)
+     (let* ((v0 (->integer (aml-eval* name current-var env)))
+            (v (->integer (+ v0 1))))
+       (aml-set! name v current-var env)
+       v))
     ;; TODO: Mod
     ;; TODO: Multiply
     ;; TODO: NAnd
@@ -1452,7 +1598,16 @@
                               (bitwise-arithmetic-shift-left v0 v1)))))
        (aml-set! name v current-var env)
        v)]
-    ;; TODO: ShiftRight
+    [('ShiftRight e0 e1 name)
+     (let* ((v0 (->integer (aml-eval* e0 current-var env)))
+            (v1 (->integer (aml-eval* e1 current-var env)))
+            (v (->integer (if (>= v1 64)
+                              0
+                              (bitwise-bit-field
+                               (bitwise-arithmetic-shift-right v0 v1)
+                               0 64)))))
+       (aml-set! name v current-var env)
+       v)]
     ;; TODO: Subtract
     ;; TODO: Xor
 
@@ -1464,10 +1619,15 @@
      (let* ((v0 (aml-eval* e0 current-var env))
             (v1 (aml-eval* e1 current-var env)))
        (if (equal? v0 v1) 1 0))]
-    ;; TODO: LGreater
-    ;; TODO: LGreaterEqual
-    ;; TODO: LLess
-    ;; TODO: LLessEqual
+    [((or 'LGreater 'LGreaterEqual 'LLess 'LLessEqual) e0 e1)
+     (let* ((v0 (->integer (aml-eval* e0 current-var env)))
+            (v1 (->integer (aml-eval* e1 current-var env))))
+       (let ((<> (case (car term)
+                   ((LGreater) >)
+                   ((LGreaterEqual) >=)
+                   ((LLess) <)
+                   (else <=))))
+         (if (<> v0 v1) 1 0)))]
     ;; TODO: LNot
     [('LNot e)
      (let ((v (->integer (aml-eval* e current-var env))))
@@ -1477,7 +1637,18 @@
 
     ;;; Method execution control
 
-    ;; TODO: While
+    [('While e body)
+     ;; FIXME: run in a new env where Break and Continue will exit
+     ;; from this loop
+     (let lp ()
+       (yield-current-task)
+       (let ((v (->integer (aml-eval* e current-var env))))
+         (cond ((eqv? v 0)
+                #f)
+               (else
+                (aml-eval* body current-var env)
+                (lp)))))]
+
     ;; TODO: Break
     ;; TODO: Continue
     [('Breakpoint) #f]
@@ -1545,6 +1716,7 @@
     [('Call ('name . path) . expr*)
      (when (> (env-stack-depth env) 100)
        (error 'aml-eval "Stack overflow"))
+     (yield-current-task)
      (call/cc
        (lambda (return)
          (let* ((proc (aml-resolve current-var path))
@@ -1552,16 +1724,19 @@
                              (aml-eval* expr current-var env))
                            expr*))
                 (new-env (make-env arg* (fx+ (env-stack-depth env) 1) return
-                                   (env-delays env))))
-           (log/debug "AML call " (if (Method? proc) (var->path proc) proc) " with args " arg*)
+                                   (env-delays env)
+                                   (env-limit env))))
+           (when *debug*
+             (log/debug "AML call " (if (Method? proc) (var->path proc) proc) " with args " arg*))
            (cond ((Method? proc)
                   ;; FIXME: Do something for dynamic creation of
                   ;; variables. It does not need to be fast at all.
                   (aml-eval* (Method-body proc) proc new-env))
                  (else
-                  (log/error "AML call on bad object " proc " found from "
-                             current-var "/" path)
-                  #f)))))]
+                  ;; (log/error "AML call on bad object " proc " found from "
+                  ;;            current-var "/" path)
+                  ;; #f
+                  proc)))))]
 
     ;;; Constants
 
@@ -1582,8 +1757,14 @@
 
 (define (aml-eval current-var term)
   (define delays '())
+  (define limit 100000)
   (let ((env (make-env '() 0 #f (lambda (delay)
-                                  (set! delays (cons delay delays)))))
+                                  (set! delays (cons delay delays)))
+                       (lambda ()
+                         (set! limit (- limit 1))
+                         (when (< limit 0)
+                           (error 'aml-eval "Evaluation time limit exceeded"
+                                  current-var term)))))
         (dynamic-var (make-Name 'Root #f #f #f)))
     (let ((v (aml-eval* term current-var env)))
       (for-each (lambda (proc) (proc))
@@ -1600,8 +1781,7 @@
   (aml-dryrun `(Method (name "_OSI") 1 (begin (Return #x0))) tmproot)
   (for-each (lambda (port)
               (set-port-position! port 0)
-              (write (acpi-get-table-header port))
-              (newline)
+              (acpi-get-table-header port)
               (do ()
                   ((port-eof? port))
                 (let ((term (aml-get-term port #f #t)))
@@ -1610,7 +1790,7 @@
             dsdt-ports)
   ;; Now that tmproot knows all methods, the parser should work
   ;; properly.
-  ;; (print-aml-tree tmproot)
+  #;(print-aml-tree (current-output-port) tmproot)
   (let ((root (make-predefined-acpi-root)))
     ;; TODO: Implement the global lock semantics.
     (aml-eval root `(Mutex (name "_GL") 0))

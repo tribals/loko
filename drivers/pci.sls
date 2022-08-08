@@ -129,7 +129,14 @@
     PCI-BCTRL-PRIMARY-DISCARD-TIMER
     PCI-BCTRL-SECONDARY-DISCARD-TIMER
     PCI-BCTRL-DISCARD-TIMER-STATUS
-    PCI-BCTRL-DISCARD-TIMER-SERR-ENABLE)
+    PCI-BCTRL-DISCARD-TIMER-SERR-ENABLE
+
+    ;; Low-level PCI configuration space access. These should normally
+    ;; not be used in drivers.
+    (rename (make-selector make-pci-selector)
+            (get-conf-u8 pci-get-conf-u8)
+            (get-conf-u16 pci-get-conf-u16)
+            (get-conf-u32 pci-get-conf-u32)))
   (import
     (rnrs (6))
     (loko system unsafe))

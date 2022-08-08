@@ -9,16 +9,19 @@
 (library (loko runtime start)
   (export)
   (import
-    (only (rnrs (6)) call/cc lambda exit)
+    (only (rnrs (6)) call/cc lambda exit quote)
     (only (loko runtime fibers) run-fibers)
     (only (loko runtime init) init))
 
 ;; Call the init code from pc-init, linux-init or process-init.
-(init)
+(init 'pre-fibers)
 
 ;; Ensure that everything from here on (the rest of the libraries and
 ;; the top-level) runs with a fiber scheduler.
 (call/cc
   (lambda (k)
     (run-fibers k)
-    (exit 0))))
+    (exit 0)))
+
+;; Do initialization that requires fibers.
+(init 'post-fibers))

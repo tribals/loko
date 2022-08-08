@@ -297,4 +297,5 @@
     (scheduler-loop 'linux buddies memory-map)))
 
 (when (eq? ($boot-loader-type) 'linux)
-  (init-set! 'init linux-init)))
+  (init-set! 'init (lambda (stage)
+                     (linux-init)))))

@@ -199,4 +199,5 @@
     (scheduler-loop 'netbsd buddies memory-map)))
 
 (when (eq? ($boot-loader-type) 'netbsd)
-  (init-set! 'init netbsd-init)))
+  (init-set! 'init (lambda (stage)
+                     (netbsd-init)))))

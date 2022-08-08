@@ -57,6 +57,4 @@
                             (utf8->string oem-table-id)
                             (bytevector-u32-ref oem-revision 0 (endianness little))
                             (utf8->string creator-id)
-                            (bytevector-u32-ref creator-revision 0 (endianness little)))))
-
-)
+                            (bytevector-u32-ref creator-revision 0 (endianness little))))))

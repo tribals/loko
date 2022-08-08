@@ -116,9 +116,9 @@
   (*mmap* start len type))
 
 (define *init*
-  (lambda _ (error 'start "No start procedure installed")))
-(define (init)
-  (*init*))
+  (lambda _ (error 'start "No init procedure installed")))
+(define (init stage)
+  (*init* stage))
 
 (define *machine-type* '#(unknown unknown))
 (define (machine-type)

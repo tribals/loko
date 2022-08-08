@@ -154,6 +154,12 @@
                              '())
                        "loko/arch/amd64/pc-usermode"
                        "loko/arch/amd64/pc-ap-boot"
+                       "loko/drivers/pci"
+                       "loko/drivers/acpi/eisa-id"
+                       "loko/drivers/acpi/resources"
+                       "loko/drivers/acpi/tables"
+                       "loko/drivers/acpi/aml"
+                       "loko/drivers/acpi/platform"
                        "loko/drivers/acpi/interrupts"
                        "loko/arch/amd64/pc-acpi"
                        "loko/dlists"

@@ -1707,4 +1707,5 @@
         (pc-scheduler cpu-freq interval *buddies*)))))
 
 (when (eq? ($boot-loader-type) 'multiboot)
-  (init-set! 'init pc-init)))
+  (init-set! 'init (lambda (stage)
+                     (pc-init)))))
