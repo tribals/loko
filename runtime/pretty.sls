@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: EUPL-1.2+
 ;; This file is a part of Loko Scheme, an R6RS Scheme system
-;; Copyright © 2020, 2021 Göran Weinholt
+;; Copyright © 2020-2022 Göran Weinholt
 #!r6rs
 
 ;;; Pretty printer
@@ -39,13 +39,14 @@ All the bugs are mine. -- weinholt
 
 (library (loko runtime pretty)
   (export
-    pretty-print)
+    pretty-print
+    pretty-print-simple)
   (import
     (rnrs)
     (rnrs mutable-strings)
-    (only (loko runtime io) find-cycles))
+    (only (loko runtime io) find-cycles write-simple))
 
-(define (generic-write obj width output)
+(define (generic-write obj width use-simple-write output)
   (define (read-macro? l)
     (define (length1? l) (and (pair? l) (null? (cdr l))))
     (let ((head (car l)) (tail (cdr l)))
@@ -93,7 +94,9 @@ All the bugs are mine. -- weinholt
           (else
            (out (call-with-string-output-port
                   (lambda (p)
-                    (write obj p)))
+                    (if use-simple-write
+                        (write-simple obj p)
+                        (write obj p))))
                 col))))
 
   (define (pp obj col)
@@ -114,7 +117,7 @@ All the bugs are mine. -- weinholt
       (if (or (pair? obj) (vector? obj)) ; may have to split on multiple lines
           (let ((result '())
                 (left (fxmin (fx+ (fx- (fx- width col) extra) 1) max-expr-width)))
-            (generic-write obj #f
+            (generic-write obj #f use-simple-write
                            (lambda (str)
                              (set! result (cons str result))
                              (set! left (fx- left (string-length str)))
@@ -286,10 +289,15 @@ All the bugs are mine. -- weinholt
      ;; right now, so check that first.
      (let-values ([(_ x) (hashtable-entries (find-cycles obj))])
        (cond ((not (exists values (vector->list x)))
-              (generic-write obj 78
+              (generic-write obj 78 #f
                              (lambda (str)
                                (put-string port str)))
               (if #f #f))
              (else
               (write obj port)
-              (newline port))))))))
+              (newline port)))))))
+
+(define (pretty-print-simple obj port)
+  (generic-write obj 78 #t
+                 (lambda (str)
+                   (put-string port str)))))

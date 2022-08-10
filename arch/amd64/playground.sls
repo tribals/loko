@@ -21,7 +21,7 @@
     (rnrs mutable-strings (6))
     (loko system time)
     (loko system unsafe)
-    (only (loko) pretty-print)
+    (only (loko runtime pretty) pretty-print-simple)
     (only (loko system $x86) rdtsc cpuid)
     (only (loko system $primitives) $box? $box-ref $box-type
           $object->fixnum
@@ -368,6 +368,18 @@
       (flush-output-port port)))
   (substring buf 0 pos))
 
+(define (pretty-print/limit/fix-indent v max-len indent-spaces)
+  (let ((s (call-with-limited-string-output-port max-len (lambda (p) (pretty-print-simple v p)))))
+    (call-with-string-output-port
+      (lambda (p)
+        (do ((i 0 (fx+ i 1)))
+            ((fx=? i (string-length s)))
+          (let ((c (string-ref s i)))
+            (put-char p c)
+            (when (and (eqv? c #\linefeed)
+                       (not (fx=? i (fx- (string-length s) 1))))
+              (display (make-string indent-spaces #\space) p))))))))
+
 (define (stack-trace k p)
   ;; This code is currently specific to amd64. This code will work
   ;; *very* unreliably if interpreted by a tree code interpreter.
@@ -454,11 +466,9 @@
                                        (display "  Local " p)
                                        (display i p)
                                        (display ": " p)
-                                       ;; TODO: The output could be even nicer
                                        (let* ((v ($box-ref stk idx))
-                                              (s (call-with-limited-string-output-port
-                                                  110
-                                                  (lambda (p) (pretty-print v p))))
+                                              (s (pretty-print/limit/fix-indent v 200 (+ (string-length "  Local : ")
+                                                                                         (string-length (number->string i)))))
                                               (len (string-length s)))
                                          (display s p)
                                          (when (or (eqv? len 0)
