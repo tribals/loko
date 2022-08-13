@@ -63,10 +63,13 @@
 
 ;; XXX: This was going to be gap buffers, but doubly-linked lists
 ;; would probably have been better.
-(define-record gap (position size buffer))
+(define-record gap (buffer))
 
 (define (list->gap l)
-  (make-gap 0 0 (list->vector l)))
+  (make-gap (list->vector l)))
+
+(define (gap->list gap)
+  (vector->list (gap-buffer gap)))
 
 (define (gap-cursor-index gap c) c)
 
@@ -106,8 +109,6 @@
          (p (gap-ref g c)))))))
 
 (define (gap-filter! match? gap)
-  (set-gap-position! gap 0)
-  (set-gap-size! gap 0)
   (set-gap-buffer! gap (list->vector
                         (filter match?
                                 (vector->list
@@ -149,7 +150,7 @@
 
 (define (varstate-none) 0)
 
-(define varempty? zero?)
+(define varempty? (lambda (x) (eqv? x 0)))
 
 (define var-union bitwise-ior)
 
@@ -163,14 +164,14 @@
 (define (varstate-for-each proc x)
   (let lp ((x x))
     (let ((idx (bitwise-first-bit-set x)))
-      (unless (fx=? idx -1)
+      (unless (eqv? idx -1)
         (proc idx)
         (lp (bitwise-and x (- x 1)))))))
 
 (define (varstate-map proc x)
   (let lp ((x x) (ret '()))
     (let ((idx (bitwise-first-bit-set x)))
-      (cond ((fx=? idx -1)
+      (cond ((eqv? idx -1)
              (reverse ret))
             (else
              (lp (bitwise-and x (- x 1))
@@ -416,6 +417,14 @@
   (define *stack-liveness* #f)
   (define *branch-targets* (make-eq-hashtable))
 
+  (define *pseudoregs* (make-eqv-hashtable))
+  (define *pcounter* -1)
+  (define (new-pseudo-reg)
+    (set! *pcounter* (fx+ *pcounter* 1))
+    (let ((reg `(reg ,*pcounter*)))
+      (hashtable-set! *pseudoregs* *pcounter* reg)
+      reg))
+
   ;; Status fields
   (define DONE #b1)
   (define IMMORTAL #b10)
@@ -441,7 +450,7 @@
                               (- idx (vector-length names)))))))
 
   (define (varstate->list x)
-    (define (set->list x names regs)
+    (define (set->list x regs)
       (let lp ((regs regs) (x x))
         (let ((idx (bitwise-first-bit-set x)))
           (if (fx=? idx -1)
@@ -452,15 +461,13 @@
     (if debug
         (if (var=? x *scratch*)
             'scratch
-            (set->list x *register-names* '()))
+            (set->list x '()))
         'no-debugging))
 
   ;; Pseudo registers come out of the code generator looking like
-  ;; (reg 0).
+  ;; (reg 0). They have object identity.
   (define (pseudo-register? x)
-    ;; XXX: maybe it must be possible to have pseudo registers of
-    ;; different types.
-    (and (pair? x) (eq? (car x) 'reg)))
+    (and (pair? x) (eq? (car x) 'reg) (pair? (cdr x))))
 
   (define (pseudo-register-index x)
     (+ (vector-length *register-names*) (cadr x)))
@@ -794,6 +801,23 @@
                     (gap-for-each setup-line! (bblk-line* cblk)))
                   bblk*))
 
+  (define (gather-pseudo-registers bblk*)
+    (hashtable-clear! *pseudoregs*)
+    (gap-for-each
+     (lambda (cblk)
+       (gap-for-each
+        (lambda (line)
+          (unless (directive? line)
+            (let f ((x (cdr (line-inst line))))
+              (cond ((pseudo-register? x)
+                     (set! *pcounter* (max *pcounter* (pseudo-register-index x)))
+                     (hashtable-set! *pseudoregs* (pseudo-register-index x) x))
+                    ((pair? x)
+                     (f (car x))
+                     (f (cdr x)))))))
+        (bblk-line* cblk)))
+     bblk*))
+
   (define (optimize-procedure code* new-text*)
     (define OPTIMIZE? #t)
     (define REORDER-BLOCKS? #t)
@@ -823,6 +847,17 @@
             (loop)))
 
         (find-loops! bblk*)
+
+        ;; Save and restore live pseudo registers around calls. XXX:
+        ;; Only used when coalesce is working, which is a limitation
+        ;; created by the current register allocator being slightly
+        ;; broken.
+        (when (leafy-procedure? bblk*)
+          (gather-pseudo-registers bblk*)
+          (live-variables! bblk*)
+          (live/dead-variables! bblk*)
+          (save/restore-live-registers bblk*))
+
         (global-register-allocation! bblk*)
         (assign-stack-locations! bblk*)
         ;; All pseudo registers are now gone. The sets and uses of
@@ -952,8 +987,6 @@
 ;;; Loop analysis
 
   ;; FIXME: there is some non-determinism from something here. important!
-
-  ;; Gah, why is this so ugly.
 
   (define (find-loops! bblk*)
     ;; bitvectors
@@ -1099,10 +1132,8 @@
               (lp (gap-next bblk* i)
                   (or changes (not (var=? ins* ins)))))))))
 
-  ;; Per line.
+  ;; Calculate live and dead variables/regs per line.
   (define (live/dead-variables! bblk*)
-    ;; Calculate live and dead variables/regs. XXX: no reason to go
-    ;; backwards here, right?
     (print ";; Live/dead variables")
     (do ((i (gap-bottom bblk*) (gap-prev bblk* i)))
         ((gap-over-top? bblk* i))
@@ -1119,6 +1150,54 @@
               (set-line-live-out! line live)
               (lp (gap-prev line* i)
                   (var-union live* (line-uses line)))))))))
+
+;;; Save/restore live pseudo registers at marked locations
+
+  (define (varstate-pseudos x)
+    (let lp ((regs '())
+             (x (bitwise-and x (bitwise-not (- (expt 2 (vector-length *register-names*)) 1)))))
+      (let ((idx (bitwise-first-bit-set x)))
+        (if (eqv? idx -1)
+            regs
+            (lp (cons (hashtable-ref *pseudoregs* idx #f) regs)
+                (bitwise-and x (- x 1)))))))
+
+  (define (save/restore-live-registers bblk*)
+    (define save-regs (make-eqv-hashtable))
+    (define (save-pseudo reg)
+      (let* ((save-reg (new-pseudo-reg))
+             (l (new-line `(mov ,save-reg ,reg) 0 0 0)))
+        (hashtable-set! save-regs (pseudo-register-index reg) save-reg)
+        (setup-line! l)
+        l))
+    (define (restore-pseudo reg)
+      (let* ((save-reg (hashtable-ref save-regs (pseudo-register-index reg) #f))
+             (l (new-line `(mov ,reg ,save-reg) 0 0 0)))
+        (assert save-reg)
+        (setup-line! l)
+        l))
+    (print ";; Insert saves/restore")
+    (gap-for-each
+     (lambda (cblk)
+       (hashtable-clear! save-regs)
+       (let lp ((line* (gap->list (bblk-line* cblk)))
+                (ret '()))
+         (if (null? line*)
+             (set-bblk-line*! cblk (list->gap (reverse ret)))
+             (let ((line (car line*)))
+               (cond
+                 ((equal? (line-inst line) '(%comment save-live-registers))
+                  (lp (cdr line*)
+                      (append (map save-pseudo (varstate-pseudos (line-live-out line)))
+                              ret)))
+                 ((equal? (line-inst line) '(%comment restore-live-registers))
+                  (lp (cdr line*)
+                      (append (map restore-pseudo (varstate-pseudos (line-live-out line)))
+                              ret)))
+                 (else
+                  (lp (cdr line*)
+                      (cons line ret))))))))
+     bblk*))
 
 ;;; Dead assignment elimination
 
@@ -1528,9 +1607,13 @@
   ;; graph coloring register allocation. ACM Transactions on
   ;; Programming Languages and Systems (TOPLAS), 16(3), 428-455.
 
-  (define (leaf-procedure? bblk*)
+  (define (leafy-procedure? bblk*)
     (not (gap-exists (lambda (bblk)
-                       (gap-exists call? (bblk-line* bblk)))
+                       (gap-exists (lambda (line)
+                                     (and (call? line)
+                                          (not (equal? '(call stop-and-copy)
+                                                       (line-inst line)))))
+                                   (bblk-line* bblk)))
                      bblk*)))
 
   (define (global-register-allocation! bblk*)
@@ -1690,7 +1773,7 @@
       ;; due to registers not being saved across calls, non-leaf
       ;; procedures are made worse than before.
       ;; FIXME: Run coalesce in the deepest loop first.
-      (when (leaf-procedure? bblk*)
+      (when (leafy-procedure? bblk*)
         (gap-for-each coalesce-block! bblk*)
         (when changes?
           (print ";; Assignments after coalescing:")

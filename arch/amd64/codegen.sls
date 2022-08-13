@@ -986,12 +986,12 @@
       (let ((alloc-ok (vector 'alloc-ok)))
         (emit `(sub (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:HEAP-REMAINING)) ,size)
               `(jns ,alloc-ok))
-        ;; Indicate where the stack begins.
-        (emit '(mov rdi rsp))
-        ;; TODO: save and reload registers!
+        (emit '(%comment save-live-registers))
         (with-new-frame ()
           (emit '(%comment unlikely))
+          (emit '(mov rdi rsp))         ;tell the gc the stack start
           (emit '(call stop-and-copy)))
+        (emit '(%comment restore-live-registers))
         (emit `(%label ,alloc-ok)))))
 
   ;; Inlined versions of car, cdr, c...r
