@@ -40,8 +40,15 @@
                (make-program-counter-condition rip)))
   (define (irr c . irritants)
     (condition c (make-irritants-condition irritants)))
+  (define (not-spill-code? x)
+    (match x
+      [('mov ('mem64+ 'rsp . _) _)
+       #f]
+      [('mov _ ('mem64+ 'rsp . _))
+       #f]
+      [_ #t]))
   ;; TODO: recover irritants
-  (let lp ((code-window code-window))
+  (let lp ((code-window (filter not-spill-code? code-window)))
     (match code-window
       ;; Various overflows
       ([('neg . _) ((? OVERFLOW?) . _) . _]
