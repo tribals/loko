@@ -651,8 +651,18 @@
   (bytevector-u64-set! bv idx (bitwise-and v #xffffffffffffffff) endian))
 
 (define (bytevector-u64-native-set! bv idx v)
-  (assert (fxzero? (fxand idx #b111)))
-  (bytevector-u64-set! bv idx v (native-endianness)))
+  (define who 'bytevector-u64-native-set!)
+  (unless (fxzero? (fxand idx #b111))
+    (assertion-violation who "Invalid index" bv idx v))
+  (assert (eq? (native-endianness) (endianness little)))
+  (cond ((and (fixnum? v) (fx>=? v 0))
+         (sys:bytevector-u32-native-set! bv idx (fxand v #xffffffff))
+         (sys:bytevector-u32-native-set! bv (fx+ idx 4) (fxarithmetic-shift-right v 32)))
+        (else
+         (unless (and (not (negative? v)) (fx<=? (bitwise-length v) 64))
+           (assertion-violation who "Expected an unsigned 64-bit integer" bv idx v))
+         (sys:bytevector-u32-native-set! bv idx (bitwise-bit-field v 0 32))
+         (sys:bytevector-u32-native-set! bv (fx+ idx 4) (bitwise-bit-field v 32 64)))))
 
 (define (bytevector-s64-native-set! bv idx v)
   (assert (fxzero? (fxand idx #b111)))
