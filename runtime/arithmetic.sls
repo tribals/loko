@@ -2607,8 +2607,16 @@ complex?, so no flag is needed.
 
 (define (bitwise-bit-field n start end)
   (assert (fx<=? 0 start end))
-  (let ((mask (sys:bitwise-not (sys:bitwise-arithmetic-shift-left -1 end))))
-    (sys:bitwise-arithmetic-shift-right (sys:bitwise-and n mask) start)))
+  (cond
+    ((fx=? start end) 0)
+    ((and (int? n) (int-positive? n)
+          (let ((w (fx- end start)))
+            (fx<=? w (fx* 2 (digit-width)))))
+     (assert (fx<=? (fx* 2 (digit-width)) (fixnum-width)))
+     (bnbit-field1 n start end))
+    (else
+     (let ((mask (sys:bitwise-not (sys:bitwise-arithmetic-shift-left -1 end))))
+       (sys:bitwise-arithmetic-shift-right (sys:bitwise-and n mask) start)))))
 
 (define (bitwise-copy-bit-field to start end from)
   (assert (fx<=? 0 start end))
@@ -3396,6 +3404,38 @@ complex?, so no flag is needed.
     (copy! ret n)
     (int-shr! ret a)
     (bnsimplify! ret)))
+
+;; bitwise-bit-field returning a fixnum. TODO: implement for negative
+;; numbers.
+(define (bnbit-field1 int start end)
+  (define (fxbit-field n start end)
+    (let ((mask (fxnot (fxarithmetic-shift-left -1 end))))
+      (fxarithmetic-shift-right (fxand n mask) start)))
+  (let-values ([(d s) (fxdiv-and-mod start (digit-width))])
+    (let ((used (int-used int))
+          (src* (int-digits int))
+          (w (fx- end start)))
+      (cond ((fx<? d used)
+             (let ((d0 (digit-ref src* d))
+                   (e (fx+ s w)))
+               (cond
+                 ((fx<=? e (digit-width))
+                  (fxbit-field d0 s e))
+                 ((fx<=? e (fx* 2 (digit-width)))
+                  (let ((d1 (if (fx<? (fx+ d 1) used) (digit-ref src* (fx+ d 1)) 0)))
+                    (let ((r0 (fxbit-field d0 s (digit-width)))
+                          (r1 (fxbit-field d1 0 (fx- e (digit-width)))))
+                      (fxior r0 (fxarithmetic-shift-left r1 (fx- (digit-width) s))))))
+                 (else
+                  (let ((d1 (if (fx<? (fx+ d 1) used) (digit-ref src* (fx+ d 1)) 0))
+                        (d2 (if (fx<? (fx+ d 2) used) (digit-ref src* (fx+ d 2)) 0)))
+                    (let ((r0 (fxbit-field d0 s (digit-width)))
+                          (r1 d1)
+                          (r2 (fxbit-field d2 0 (fx- e (fx* 2 (digit-width))))))
+                      (fxior r0
+                             (fxarithmetic-shift-left r1 (fx- (digit-width) s))
+                             (fxarithmetic-shift-left r2 (fx- (fx* 2 (digit-width)) s)))))))))
+            (else 0)))))
 
 ;; Bignum multiplication by a digit
 (define (bnfx* src1 src2)
