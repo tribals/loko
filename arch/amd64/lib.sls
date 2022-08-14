@@ -318,8 +318,6 @@
     (mov (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)) rdx)
     (mov rcx ,(- (div HEAP-0-SIZE 2) HEAP-MARGIN))
     (mov (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:HEAP-REMAINING)) rcx)
-    ;; (add rax 15)
-    ;; (and rax -16)
     (add (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)) rax)
     (sub (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:HEAP-REMAINING)) rax)
 

@@ -30,7 +30,8 @@
     ;; Valgrind magic sequence.
     ;; Input:   rax    pointer to the request
     ;; Output:  rdx    result
-    (sar rdi ,(shift 'fixnum))
+    (mov rax rdi)
+    (sar rax ,(shift 'fixnum))
     ;; This code is here because the optimizer would remove the magic
     ;; sequence.
     (xor edx edx)
@@ -38,7 +39,7 @@
     (rol rdi 13)
     (rol rdi 61)
     (rol rdi 51)
-    (xchg rbx rbx)
+    (xchg rbx rbx)                      ;magic happens
     (mov rax rdx)
     (shl rax ,(shift 'fixnum))
     (ret)))
