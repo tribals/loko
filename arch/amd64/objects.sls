@@ -170,7 +170,7 @@
           (emit `(%vu8 ,f))
           (emit `(%u64 ,f))))
     (let ((ref (genref v type-tag)))
-      (emit `(%align 16 0))
+      (emit `(%align 8 0))
       (emit `(%label ,(cadr ref)))
       (for-each wrap xs)
       ref))

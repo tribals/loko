@@ -1589,8 +1589,8 @@
          (emit `(mov ,len ,(cg (car operand*) 'value env #f))
                `(mov ,req ,len)
                `(shr ,req ,(shift 'fixnum))
-               `(add ,req ,(+ 8 8 15))
-               `(and ,req -16))
+               `(add ,req ,(+ 8 8 7))
+               `(and ,req -8))
          (cg-allocation req)
          (emit `(mov ,alloc (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)))
                `(mov (mem64+ ,alloc) ,len)
@@ -1599,29 +1599,39 @@
          (let ((seek-tag (reg)))
            ;; Create the seek mark
            (emit `(sub ,req 8)        ;length field not included
-                 `(mov ,seek-tag ,(tag 'seek-mark)) ;the tag is quite large
+                 `(mov ,seek-tag ,(tag 'seek-mark))
                  `(shl ,req ,(shift 'seek-mark))
                  `(or ,req ,seek-tag)
                  `(mov (mem64+ ,ret 8 ,(fx- (tag 'bytevector))) ,req)))
          ret))
       (($bytevector-truncate!)              ;UNSAFE
        (match operand*
-         [(bv^ n^)
-          (let ((bv (reg)) (len (reg)) (req (reg)))
+         [(bv^ n^ seek-offset^ seek^)
+          (let ((bv (reg)) (len (reg)) (req (reg)) (seek-offset (reg)) (seek (reg)))
             (emit `(mov ,bv ,(cg bv^ 'value env #f)))
+            (emit `(mov ,seek ,(cg seek^ 'value env #f)))
+            (emit `(mov ,seek-offset ,(cg seek-offset^ 'value env #f)))
             (emit `(mov ,len ,(cg n^ 'value env #f))
                   `(mov ,req ,len)
                   `(shr ,req ,(shift 'fixnum))
-                  `(add ,req ,(+ 8 8 15))
-                  `(and ,req -16))
+                  `(add ,req ,(+ 8 8 7))
+                  `(and ,req -8))
             (emit `(mov (mem64+ ,bv ,(fx- (tag 'bytevector))) ,len))
             (let ((seek-tag (reg)))
               ;; Update the seek mark
               (emit `(sub ,req 8)        ;length field not included
-                    `(mov ,seek-tag ,(tag 'seek-mark)) ;the tag is quite large
+                    `(mov ,seek-tag ,(tag 'seek-mark))
                     `(shl ,req ,(shift 'seek-mark))
                     `(or ,req ,seek-tag)
                     `(mov (mem64+ ,bv 8 ,(fx- (tag 'bytevector))) ,req)))
+            (unless (and (const? seek^) (eqv? #f (const-value seek^)))
+              (let ((seek-tag (reg)))
+                ;; Tell the GC to not read the discarded part of the
+                ;; bytevector.
+                (emit `(mov ,seek-tag ,(tag 'seek-mark))
+                      `(shl ,seek ,(shift 'seek-mark))
+                      `(or ,seek ,seek-tag)
+                      `(mov (mem64+ ,bv 8 8 ,seek-offset ,(fx- (tag 'bytevector))) ,seek))))
             bv)]))
       ((bytevector-u8-set!)
        (cg-bytevector-native-set! 'mem8+ 'dl 'u 8 operand* ctxt env))
@@ -1706,16 +1716,23 @@
          ret))
 
       (($make-vector)                 ;UNSAFE
-       (let ((len (reg)) (req (reg)))
+       (let ((len (reg)) (req (reg)) (fill (reg)))
          (emit `(mov ,len ,(cg (car operand*) 'value env #f))
-               `(lea ,req (mem64+ 8 ,len 15))
-               `(and ,req -16))
+               `(lea ,req (mem64+ 8 ,len)))
+         (when (pair? (cdr operand*))   ;optional fill value
+           (emit `(mov ,fill ,(cg (cadr operand*) 'value env #f))))
          (cg-allocation req)
          (let ((ret (reg)) (alloc (reg)))
            (emit `(mov ,alloc (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)))
                  `(mov (mem64+ ,alloc) ,len)
                  `(lea ,ret (mem+ ,alloc ,(tag 'vector)))
                  `(add (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)) ,req))
+           (when (pair? (cdr operand*))
+             (emit `(lea rdi (mem+ ,ret ,(- (tag 'vector)) 8))
+                   `(lea rcx (mem+ ,req -8))
+                   `(sar rcx 3)           ;quads
+                   `(mov rax ,fill)
+                   `(rep.stos (mem64+ rdi) rax)))
            ret)))
       ((vector-ref)
        (let* ((vec (reg)) (idx (reg)) (ret (reg)))
@@ -1748,19 +1765,24 @@
          (cg-void ctxt)))
 
       (($make-box)                    ;VERY UNSAFE
-       ;; ($make-box type length). Slots will be filled with zero.
-       ;; The length refers to the number of slots.
+       ;; ($make-box type length). Slots will be filled with zero. The
+       ;; length refers to the number of slots.
        (let ((req (reg)) (type (reg)) (len (reg)))
          (emit `(mov ,type ,(cg (car operand*) 'value env #f)))
          (emit `(mov ,len ,(cg (cadr operand*) 'value env #f))
-               `(lea ,req (mem64+ 8 ,len 15))
-               `(and ,req -16))
+               `(lea ,req (mem64+ 8 ,len)))
          (cg-allocation req)
          (let ((ret (reg)) (alloc (reg)))
            (emit `(mov ,alloc (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)))
                  `(mov (mem64+ ,alloc) ,type)
                  `(lea ,ret (mem+ ,alloc ,(tag 'box)))
                  `(add (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)) ,req))
+           ;; Clear the memory.
+           (emit `(lea rdi (mem+ ,ret ,(- (tag 'box)) 8))
+                 `(lea rcx (mem+ ,req -8))
+                 `(sar rcx 3)           ;quads
+                 `(xor eax eax)
+                 `(rep.stos (mem64+ rdi) rax))
            ret)))
       (($box-type-set!)               ;VERY UNSAFE
        ;; ($box-type-set! box value)
@@ -1849,7 +1871,7 @@
                                   r))
                               field-op*)))
             (emit `(mov ,rtd-reg ,(cg rtd 'value env #f)))
-            (let ((req (fxand -16 (fx+ 15 (fx* 8 (fx+ 1 (length field*))))))
+            (let ((req (fx* 8 (fx+ 1 (length field*))))
                   (alloc (reg)))
               (cg-allocation req)
               (emit `(mov ,alloc (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)))
@@ -1869,7 +1891,7 @@
                                (emit `(mov ,r ,(cg op 'value env #f)))
                                r))
                            operand*)))
-         (let ((req (fxand -16 (fx+ 15 (fx* 8 (fx+ 1 num-args)))))
+         (let ((req (fx* 8 (fx+ 1 num-args)))
                (alloc (reg)))
            (cg-allocation req)
            (emit `(mov ,alloc (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)))
@@ -1884,17 +1906,29 @@
              ret))))
 
       (($make-string)                 ;UNSAFE
-       (let ((size (reg)) (req (reg)) (ret (reg)) (alloc (reg)))
+       (let ((size (reg)) (req (reg)) (ret (reg)) (alloc (reg)) (fill (reg)))
+         (when (pair? (cdr operand*))   ;optional fill value
+           (emit `(mov ,fill ,(cg (cadr operand*) 'value env #f))))
          (emit `(mov ,size ,(cg (car operand*) 'value env #f))
                `(mov ,req ,size)
                `(shr ,req ,(fx- (shift 'fixnum) 2)) ;32-bit slots
-               `(lea ,req (mem64+ 8 ,req 15))
-               `(and ,req -16))
+               `(lea ,req (mem64+ 8 ,req 7))
+               `(and ,req -8))
          (cg-allocation req)
          (emit `(mov ,alloc (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)))
                `(mov (mem64+ ,alloc) ,size)
                `(lea ,ret (mem+ ,alloc ,(tag 'string)))
                `(add (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)) ,req))
+         (when (pair? (cdr operand*))
+           (let ((tmp (reg)))
+             (emit `(mov ,tmp ,fill)
+                   `(shl ,tmp 32)
+                   `(or ,fill ,tmp))
+             (emit `(lea rdi (mem+ ,ret ,(- (tag 'string)) 8))
+                   `(lea rcx (mem+ ,req -8))
+                   `(sar rcx 3)
+                   `(mov rax ,fill)
+                   `(rep.stos (mem64+ rdi) rax))))
          ret))
       (($string-truncate!)              ;UNSAFE
        (match operand*
@@ -3152,9 +3186,8 @@
     ;; take no memory.
     (if (combinator? c)
         0
-        (fxand (fx+ (fx* 8 (length (closure-free* c)))
-                    (fx+ 16 15))
-               -16)))
+        (fx+ (fx* 8 (length (closure-free* c)))
+             16)))
 
   (define (cg-closure x ctxt env)
     ;; Closures: label, info, free*.
@@ -3171,7 +3204,7 @@
            (info (vector 'info (proc-label c)))
            (name (encode-const (proc-name c)))
            (source (encode-const (proc-source c))))
-      (emit-data '(%align 16 0))
+      (emit-data '(%align 8 0))
       (emit-data `(%label ,info))
       (emit-data `(%u64 ,(encode-const (make-const info-rtd #f))
                         ,name
@@ -3184,7 +3217,7 @@
              ;; information is available at compile time.
              ;; TODO: (eq? (closure foo) (closure foo)) => #t
              (let ((ret (vector 'closure (const-value (proc-name c)))))
-               (emit-data '(%align 16 0))
+               (emit-data '(%align 8 0))
                (emit-data `(%label ,ret))
                (emit-data `(%u64 ,(proc-label c)
                                  (+ ,info ,(tag 'box))))

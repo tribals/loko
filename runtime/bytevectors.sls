@@ -102,16 +102,25 @@
 
 (define make-bytevector
   (case-lambda
-    ;; XXX: assumes uninitialized memory is zeroed
-    ((len) (make-bytevector len 0))
+    ((len)
+     (cond (#f
+            ;; This version returns uninitialized data. Faster but
+            ;; generally not a good idea. There are some places in the
+            ;; code that still make the assumption that memory is
+            ;; initialized to zero.
+            (assert (fx>=? len 0))
+            (if (eqv? len 0)
+                #vu8()
+                ($make-bytevector len)))
+           (else
+            (make-bytevector len 0))))
     ((len fill)
      (assert (fx>=? len 0))
      (assert (fx<=? -128 fill 255))
      (if (eqv? len 0)
          #vu8()
          (let ((bv ($make-bytevector len)))
-           (unless (eqv? fill 0)
-             (bytevector-fill! bv fill))
+           (bytevector-fill! bv fill)
            bv)))))
 
 (define (bytevector-length x) (sys:bytevector-length x))
@@ -909,8 +918,21 @@
   (sys:bytevector-address bv))
 
 (define (bytevector-truncate! bv n)
-  (cond ((eqv? n 0)
-         #vu8())
-        (else
-         (assert (fx<=? 0 n (bytevector-length bv)))
-         ($bytevector-truncate! bv n)))))
+  (let ((old-len (bytevector-length bv))
+        (word-size (if (> (fixnum-width) 32) 8 4)))
+    (cond ((eqv? n 0)
+           #vu8())
+          ((fx=? n old-len)
+           bv)
+          (else
+           (assert (fx<=? 0 n (bytevector-length bv)))
+           ;; The primitive wants to know if the bytevector shrinks so
+           ;; much that the updated seek mark no longer covers the
+           ;; whole bytevector.
+           (let* ((old (fxand (fx+ old-len (fx- word-size 1)) (fx- word-size)))
+                  (new (fxand (fx+ n (fx- word-size 1)) (fx- word-size)))
+                  (diff (fx- old new)))
+             (if (eqv? diff 0)
+                 ($bytevector-truncate! bv n #f #f)
+                 ($bytevector-truncate! bv n (fxdiv new word-size)
+                                        (fxdiv diff word-size)))))))))

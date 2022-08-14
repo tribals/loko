@@ -40,8 +40,7 @@
     ;; Find the length and do the heap overflow check.
     (mov rcx (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:STACK-TOP)))
     (sub rcx rsp)
-    (lea rdx (mem+ 8 8 rcx 15))
-    (and rdx -16)
+    (lea rdx (mem+ 8 8 rcx))
     (sub (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:HEAP-REMAINING)) rdx)
     ,@(let ((skip-gc '#(copy-stack-skip-gc)))
         `((jns ,skip-gc)
@@ -61,8 +60,7 @@
     (mov (mem64+ ,alloc 8) rcx)      ;store length
     ;; Allocate the box
     (lea rax (mem+ ,alloc ,(tag 'box))) ;return value
-    (lea ,alloc (mem64+ ,alloc 8 8 rcx 15))
-    (and ,alloc -16)
+    (lea ,alloc (mem64+ ,alloc 8 8 rcx))
     (mov (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER)) ,alloc)
     ;; Copy the stack into the box
     (shr rcx 3)                       ;copy 64 bits at a time

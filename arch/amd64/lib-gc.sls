@@ -94,7 +94,6 @@
     ;; Relocate all locals on the stack.
     (mov r9 rsp)
     (mov r10 (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:STACK-TOP)))
-    (%align 16)
     (%label ,gc-stack)
     (mov rax (mem+ r9))
     (call relocate)                     ;relocate a local
@@ -107,11 +106,11 @@
     (call gc-loop)
 
     ;; Clear the old heap.
-    (mov rdi (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:START-OTHER-HEAP)))
-    (mov rcx (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:SIZE-OTHER-HEAP)))
-    (sar rcx 3)                         ;quads
-    (xor eax eax)
-    (rep.stos (mem64+ rdi) rax)
+    ;; (mov rdi (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:START-OTHER-HEAP)))
+    ;; (mov rcx (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:SIZE-OTHER-HEAP)))
+    ;; (sar rcx 3)                         ;quads
+    ;; (xor eax eax)
+    ;; (rep.stos (mem64+ rdi) rax)
 
     ;; If the heap margin was temporarily lifted, i.e. it was possible
     ;; to briefly allocate things in that memory, then %heap-rem
@@ -170,9 +169,10 @@
     (ja ,relocate-ret)                  ;return if object outside heap
     (mov rsi rax)                       ;source = old object
     (and rsi ,(fxnot #b111))            ;unmask tag
-    (cmp (mem64+ rsi) ,(tag 'moved-mark)) ;object already moved?
+    (cmp (mem16+ rsi) ,(tag 'move))     ;object already moved?
     (jne ,relocate-copy)
-    (mov rax (mem+ rsi 8))              ;return new location
+    (mov rax (mem64+ rsi))
+    (sar rax ,(shift 'move))            ;return the new location
     (ret)
     (%label ,relocate-copy)             ;move the object
     (call gc-object-size)               ;rcx is aligned size of rax
@@ -180,9 +180,11 @@
     (rep.movs (mem64+ rdi) (mem64+ rsi))
     (mov rcx rax)
     (and rcx ,(fxnot #b111))
-    (mov (mem64+ rcx) ,(tag 'moved-mark)) ;mark as moved
-    (lea rax (mem+ ,%alloc rbx 1))
-    (mov (mem64+ rcx 8) rax)            ;store forwarding pointer
+    (lea rax (mem+ ,%alloc rbx 1))      ;add back the tag
+    (mov rbx rax)
+    (sal rbx ,(shift 'move))
+    (or rbx ,(tag 'move))
+    (mov (mem64+ rcx) rbx)              ;store a forwarding pointer
     (mov ,%alloc rdi)
     (%label ,relocate-ret)
     (ret)))
@@ -296,7 +298,7 @@
     ;; field. The rtd contains a field that gives the number of fields
     ;; in the record itself. Most recently a new box header type was
     ;; created that contains an explicit length field, counted in
-    ;; multiple of eight.
+    ;; multiples of eight.
     (mov rcx (mem+ rax ,(fx- (tag 'box))))
     (cmp cx ,(tag 'box-header))
     (je ,boxhdr)                        ;box header
@@ -310,36 +312,21 @@
     ;; something other then a box.
     (mov rcx (mem+ rax 8 ,(fx- (tag 'box))))
     (shr rcx ,(shift 'fixnum))
-    (add rcx 3)                         ;type + length + alignment trick
-    (and rcx -2)                        ;aligned to 16 bytes
+    (add rcx 2)                         ;+type+length
     (ret)
 
     (%label ,record)
     (mov rcx (mem+ rax ,(fx- (tag 'box)))) ;get rtd
-    ;; XXX: the code for moved-mark is not needed as long as the
-    ;; record size is not one of the first two words.
-    ;; (and rcx ,(fxnot #b111)) ;unmask the box tag
-    ;; (cmp (mem64+ rcx) ,(tag 'moved-mark)) ;rtd relocated?
-    ;; (je ,fixup)
-    ;; (%label ,fixup-done)
-    (mov rcx (mem+ rcx 8 8 ,(fx- (tag 'box))))   ;rtd:record-size
+    (mov rcx (mem64+ rcx 8 8 ,(fx- (tag 'box))))   ;rtd:record-size
     (shr rcx ,(shift 'fixnum))
-    (add ecx 2)                           ;32-bit mask, and type field, + alignment trick
-    (and rcx -2)                          ;aligned to 16 bytes
+    (add rcx 1)                           ;+type
     (ret)
 
     ;; Box header
     (%label ,boxhdr)
     (shr rcx ,(shift 'box-header:length))
-    (add rcx 2)                           ;+ box header + alignment trick
-    (and rcx -2)                          ;aligned to 16 bytes
-    (ret)
-
-    ;; (%label ,fixup)
-    ;; (mov rcx (mem64+ rcx 8))            ;get the forwarding pointer for the rtd
-    ;; (dec rcx)
-    ;; (jmp ,fixup-done)
-    ))
+    (add rcx 1)                           ;+header
+    (ret)))
 
 (define (lib-gc-pair-sizer)
   '((%align 8)
@@ -354,8 +341,7 @@
     (mov rcx (mem+ rax 8 ,(fx- (tag 'procedure)))) ;get "info"
     (mov rcx (mem+ rcx 16 ,(fx- (tag 'box))))      ;free vars
     (shr rcx ,(shift 'fixnum))
-    (add rcx 3)                        ;label and info field + alignment trick
-    (and rcx -2)                        ;aligned to 16 bytes
+    (add rcx 2)                         ;label and info field
     (ret)))
 
 (define (lib-gc-string-sizer)
@@ -366,8 +352,7 @@
     (add rcx 1)                         ;even number of u32s
     ;; (and rcx -2)                     ;rcx = even number of u32s (not needed)
     (shr rcx 1)                         ;number of u64s
-    (add rcx 2)                         ;+ length field + alignment trick
-    (and rcx -2)                        ;aligned to 16 bytes
+    (add rcx 1)                         ;+ length field
     (ret)))
 
 (define (lib-gc-bytevector-sizer)
@@ -376,10 +361,9 @@
     (mov rcx (mem+ rax ,(fx- (tag 'bytevector))))
     (shr rcx ,(shift 'fixnum))          ;rcx = number of u8s
     (add rcx 7)
-    ;;(and rcx -8)                        ;rcx aligned to u64s (not needed)
+    ;; (and rcx -8)                        ;rcx aligned to u64s (not needed)
     (shr rcx 3)                         ;number of u64s
-    (add rcx 3)                         ;length field + seek mark + alignment trick
-    (and rcx -2)                        ;aligned to 16 bytes
+    (add rcx 2)                         ;length field + seek mark
     (ret)))
 
 (define (lib-gc-vector-sizer)
@@ -387,8 +371,7 @@
     (%label vector-sizer invoke-trap)
     (mov rcx (mem+ rax ,(fx- (tag 'vector))))
     (shr rcx ,(shift 'fixnum))
-    (add rcx 2)                         ;length field + alignment trick
-    (and rcx -2)                        ;aligned to 16 bytes
+    (add rcx 1)                         ;length field
     (ret)))
 
 (define (lib-gc:text)

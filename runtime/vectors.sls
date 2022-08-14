@@ -31,10 +31,7 @@
             (assertion-violation 'make-vector "Expected a non-negative fixnum" n fill))
            ((eqv? n 0) '#())
            (else
-            (let ((v ($make-vector n)))
-              (unless (eqv? fill 0)
-                (vector-fill! v fill))
-              v))))))
+            ($make-vector n fill))))))
 
 (define vector
   (case-lambda

@@ -43,8 +43,6 @@
           #'(bitwise-ior #b00101111 (* 0 (expt 2 (shift 'singular)))))
          ((eof-object)
           #'(bitwise-ior #b00101111 (* 1 (expt 2 (shift 'singular)))))
-         ((moved-mark)
-          #'(bitwise-ior #b00101111 (* 2 (expt 2 (shift 'singular)))))
          ;; 12-bit tags
          ((kill-mark)  #b100000001111)
          ;; 16-bit tags
@@ -53,8 +51,9 @@
           ;; XXX: This is handled specially because of the high bit. The
           ;; bit is set so that no canonical address (in particular a
           ;; return address) can be mistaken for a seek-mark.
-          #'(bitwise-ior #b1000000000001111 (bitwise-arithmetic-shift-left 1 63)))
-         ((box-header) #b0100000000001111)
+          #x800000000000800f)
+         ((move) #xc00f)
+         ((box-header) #x400f)
          (else (syntax-violation 'tag "Unknown type for amd64" x)))))))
 
 (define-syntax mask
@@ -73,7 +72,7 @@
           #xfff)
          ((seek-mark)
           (bitwise-ior #xffff (bitwise-arithmetic-shift-left 1 63)))
-         ((null eof-object moved-mark box-header)
+         ((null eof-object move box-header)
           #xffff)
          ;; These are different from the ones above. A box may start with a
          ;; box header. The length field is the length of the rest of the
@@ -98,6 +97,7 @@
          ((flonum) 32)
          ((kill-mark) 12)
          ((seek-mark) 16)
+         ((move) 16)
          ((singular) 8)
          ((box-header:length) 32)
          ((box-header:refs?) 31)

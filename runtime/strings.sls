@@ -34,15 +34,12 @@
 (define make-string
   (case-lambda
     ((len)
-     (make-string len #\nul))
+     (make-string len #\space))
     ((len fill)
      (assert (and (fixnum? len) (not (fxnegative? len)) (char? fill)))
      (if (eqv? len 0)
          ""
-         (let ((v ($make-string len)))
-           (unless (eqv? fill #\nul)
-             (string-fill! v fill))
-           v)))))
+         ($make-string len fill)))))
 
 (define (string . chars)
   (let ((len (length chars)))

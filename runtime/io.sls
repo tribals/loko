@@ -395,7 +395,7 @@
   ($port-buffer-mode-set! port mode))
 
 (define (make-custom-binary-input-port id read! getpos setpos close)
-  (make-port (make-bytevector 512) (fxior PORT-DIR-INPUT BUFFER-MODE-BLOCK)
+  (make-port ($make-bytevector 512) (fxior PORT-DIR-INPUT BUFFER-MODE-BLOCK)
              #f read! getpos setpos close #f
              id #f))
 
@@ -406,7 +406,7 @@
              id #f))
 
 (define (make-custom-binary-output-port id write! getpos setpos close)
-  (make-port (make-bytevector 512) (fxior PORT-DIR-OUTPUT BUFFER-MODE-BLOCK)
+  (make-port ($make-bytevector 512) (fxior PORT-DIR-OUTPUT BUFFER-MODE-BLOCK)
              write! #f getpos setpos close #f
              id #f))
 
@@ -767,12 +767,12 @@
     (cond
       ((eqv? n 0) #vu8())
       ((and (eqv? rpos 0) (fx=? rend n))      ;steal the whole buffer
-       (port-buffer-set! p (make-bytevector (bytevector-length buf)))
+       (port-buffer-set! p ($make-bytevector (bytevector-length buf)))
        (port-buffer-rpos-set! p rend)
        buf)
       (else
        (let ((i (fxmin n (fx- rend rpos)))
-             (dst (make-bytevector n)))
+             (dst ($make-bytevector n)))
          ;; Take as much as possible from the port buffer
          (bytevector-copy! buf rpos dst 0 i)
          (port-buffer-rpos-set! p (fx+ rpos i))
@@ -803,7 +803,7 @@
     (cond
       ((eqv? n 0) 0)
       ((and (eqv? rpos 0) (fx=? rend n))      ;steal the whole buffer
-       (port-buffer-set! p (make-bytevector (bytevector-length buf)))
+       (port-buffer-set! p ($make-bytevector (bytevector-length buf)))
        (port-buffer-rpos-set! p rend)
        buf)
       (else
@@ -835,12 +835,12 @@
     (cond ((fx=? rpos rend)
            (eof-object))
           ((eqv? rpos 0)
-           (port-buffer-set! p (make-bytevector (bytevector-length buf)))
+           (port-buffer-set! p ($make-bytevector (bytevector-length buf)))
            (port-buffer-rpos-set! p rend)
            (bytevector-truncate! buf rend))
           (else
            (let* ((n (fx- rend rpos))
-                  (bv (make-bytevector n)))
+                  (bv ($make-bytevector n)))
              (bytevector-copy! buf rpos bv 0 n)
              (port-buffer-rpos-set! p rend)
              bv)))))
@@ -986,7 +986,7 @@
      (define pos 0)
      (define (grow! minimum)
        (when (fx<? (bytevector-length buf) minimum)
-         (let ((new (make-bytevector (max minimum (fx* (bytevector-length buf) 2)))))
+         (let ((new ($make-bytevector (fxmax minimum (fx* (bytevector-length buf) 2)))))
            (bytevector-copy! buf 0 new 0 (bytevector-length buf))
            (set! buf new))))
      (define (bytevector-extractor)
@@ -1008,13 +1008,11 @@
        count)
      (define (get-position)
        pos)
-     (define (set-position! pos)
-       (error 'set-position! "TODO: bytevector output ports" pos))
+     (define set-position! #f)          ;TODO: implement
      (define (close)
        (set! buf #vu8())
        (set! pos 0))
      (define port
-       ;; TODO: instead of *bytevector* name it after the caller
        (let ((p (make-custom-binary-output-port "*bytevector*"
                                                 write! get-position
                                                 set-position! close)))
@@ -1042,7 +1040,7 @@
   (define pos 0)
   (define (grow! minimum)
     (when (fx<? (string-length buf) minimum)
-      (do ((new (make-string (max minimum (fx* (string-length buf) 2))))
+      (do ((new (make-string (fxmax minimum (fx* (string-length buf) 2))))
            (i 0 (fx+ i 1)))
           ((fx=? i (string-length buf))
            (set! buf new))
