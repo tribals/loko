@@ -492,7 +492,7 @@
     ((str) (put-string (current-output-port) str))
     ((str port) (put-string port str))
     ((str port start) (put-string port str start))
-    ((str port start end) (put-string port str (fx- end start)))))
+    ((str port start end) (put-string port str start (fx- end start)))))
 
 (define-optional (flush-output-port [(port (current-output-port))])
   (r6:flush-output-port port))
