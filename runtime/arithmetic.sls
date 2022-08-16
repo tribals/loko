@@ -2558,10 +2558,7 @@ complex?, so no flag is needed.
 
 (define (bitwise-length n)
   (cond ((fixnum? n) (fxlength n))
-        ((int? n)
-         (if (int-negative? n)
-             (bitwise-length (bitwise-not n)) ;FIXME: optimize
-             (bnlength n)))
+        ((int? n) (bnlength n))
         (else
          (assertion-violation 'bitwise-length
                               "Expected an exact integer" n))))
@@ -3277,13 +3274,24 @@ complex?, so no flag is needed.
                  (digit-set! dst* i s)
                  (lp c* (fx- i 1)))))))))
 
-;; bitwise-length for non-negative ints.
+;; bitwise-length for ints.
 (define (bnlength int)
   (let ((u (int-used int)))
-    (if (fxzero? u)
-        0
-        (fx+ (fx* (digit-width) (fx- u 1))
-             (fxlength (digit-ref (int-digits int) (fx- u 1)))))))
+    (cond ((eqv? u 0)
+           0)
+          ((int-negative? int)
+           (let ((int* (int-digits int)))
+             (let lp ((carry 1) (i 0) (len 0))
+               (let ((d (digit-ref int* i)))
+                 (if (fx=? i (fx- u 1))
+                     (let ((d^ (fx+ carry (fxnot d))))
+                       (fx+ len (fxlength d^)))
+                     (lp (if (eqv? d 0) carry 0)
+                         (fx+ i 1)
+                         (fx+ len (digit-width))))))))
+          (else
+           (fx+ (fx* (digit-width) (fx- u 1))
+                (fxlength (digit-ref (int-digits int) (fx- u 1))))))))
 
 ;; Quick (expt 2 n) for non-negative n
 (define (bignum-expt2 n sign)
