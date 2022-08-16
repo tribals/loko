@@ -2609,10 +2609,9 @@ complex?, so no flag is needed.
   (assert (fx<=? 0 start end))
   (cond
     ((fx=? start end) 0)
-    ((and (int? n) (int-positive? n)
-          (let ((w (fx- end start)))
-            (fx<=? w (fx* 2 (digit-width)))))
-     (assert (fx<=? (fx* 2 (digit-width)) (fixnum-width)))
+    ((and (int? n)
+          (fx<=? (fx- end start) (fx* 2 (digit-width))))
+     (assert (fx<? (fx* 2 (digit-width)) (fixnum-width)))
      (bnbit-field1 n start end))
     (else
      (let ((mask (sys:bitwise-not (sys:bitwise-arithmetic-shift-left -1 end))))
@@ -3405,8 +3404,7 @@ complex?, so no flag is needed.
     (int-shr! ret a)
     (bnsimplify! ret)))
 
-;; bitwise-bit-field returning a fixnum. TODO: implement for negative
-;; numbers.
+;; bitwise-bit-field returning a fixnum.
 (define (bnbit-field1 int start end)
   (define (fxbit-field n start end)
     (let ((mask (fxnot (fxarithmetic-shift-left -1 end))))
@@ -3416,26 +3414,57 @@ complex?, so no flag is needed.
           (src* (int-digits int))
           (w (fx- end start)))
       (cond ((fx<? d used)
-             (let ((d0 (digit-ref src* d))
-                   (e (fx+ s w)))
-               (cond
-                 ((fx<=? e (digit-width))
-                  (fxbit-field d0 s e))
-                 ((fx<=? e (fx* 2 (digit-width)))
-                  (let ((d1 (if (fx<? (fx+ d 1) used) (digit-ref src* (fx+ d 1)) 0)))
-                    (let ((r0 (fxbit-field d0 s (digit-width)))
-                          (r1 (fxbit-field d1 0 (fx- e (digit-width)))))
-                      (fxior r0 (fxarithmetic-shift-left r1 (fx- (digit-width) s))))))
-                 (else
-                  (let ((d1 (if (fx<? (fx+ d 1) used) (digit-ref src* (fx+ d 1)) 0))
-                        (d2 (if (fx<? (fx+ d 2) used) (digit-ref src* (fx+ d 2)) 0)))
-                    (let ((r0 (fxbit-field d0 s (digit-width)))
-                          (r1 d1)
-                          (r2 (fxbit-field d2 0 (fx- e (fx* 2 (digit-width))))))
-                      (fxior r0
-                             (fxarithmetic-shift-left r1 (fx- (digit-width) s))
-                             (fxarithmetic-shift-left r2 (fx- (fx* 2 (digit-width)) s)))))))))
-            (else 0)))))
+             (if (not (int-negative? int))
+                 (let ((d0 (digit-ref src* d))
+                       (e (fx+ s w)))
+                   (cond
+                     ((fx<=? e (digit-width))
+                      (fxbit-field d0 s e))
+                     ((fx<=? e (fx* 2 (digit-width)))
+                      (let ((d1 (if (fx<? (fx+ d 1) used) (digit-ref src* (fx+ d 1)) 0)))
+                        (let ((r0 (fxbit-field d0 s (digit-width)))
+                              (r1 (fxbit-field d1 0 (fx- e (digit-width)))))
+                          (fxior r0 (fxarithmetic-shift-left r1 (fx- (digit-width) s))))))
+                     (else
+                      (let ((d1 (if (fx<? (fx+ d 1) used) (digit-ref src* (fx+ d 1)) 0))
+                            (d2 (if (fx<? (fx+ d 2) used) (digit-ref src* (fx+ d 2)) 0)))
+                        (let ((r0 (fxbit-field d0 s (digit-width)))
+                              (r1 d1)
+                              (r2 (fxbit-field d2 0 (fx- e (fx* 2 (digit-width))))))
+                          (fxior r0
+                                 (fxarithmetic-shift-left r1 (fx- (digit-width) s))
+                                 (fxarithmetic-shift-left r2 (fx- (fx* 2 (digit-width)) s))))))))
+                 (let* ((d0 (digit-ref src* d))
+                        (carry 1)
+                        (d0 (fxand (fx+ carry (fxnot d0)) (digit-mask)))
+                        (e (fx+ s w)))
+                   (cond
+                     ((fx<=? e (digit-width))
+                      (fxbit-field d0 s e))
+                     ((fx<=? e (fx* 2 (digit-width)))
+                      (let* ((d1 (if (fx<? (fx+ d 1) used) (digit-ref src* (fx+ d 1)) 0))
+                             (carry (if (eqv? d0 0) carry 0))
+                             (d1 (fxand (fx+ carry (fxnot d1)) (digit-mask))))
+                        (let ((r0 (fxbit-field d0 s (digit-width)))
+                              (r1 (fxbit-field d1 0 (fx- e (digit-width)))))
+                          (fxior r0 (fxarithmetic-shift-left r1 (fx- (digit-width) s))))))
+                     (else
+                      (let* ((d1 (if (fx<? (fx+ d 1) used) (digit-ref src* (fx+ d 1)) 0))
+                             (carry (if (eqv? d0 0) carry 0))
+                             (d1 (fxand (fx+ carry (fxnot d1)) (digit-mask)))
+                             (d2 (if (fx<? (fx+ d 2) used) (digit-ref src* (fx+ d 2)) 0))
+                             (carry (if (eqv? d1 0) carry 0))
+                             (d2 (fxand (fx+ carry (fxnot d2)) (digit-mask))))
+                        (let ((r0 (fxbit-field d0 s (digit-width)))
+                              (r1 d1)
+                              (r2 (fxbit-field d2 0 (fx- e (fx* 2 (digit-width))))))
+                          (fxior r0
+                                 (fxarithmetic-shift-left r1 (fx- (digit-width) s))
+                                 (fxarithmetic-shift-left r2 (fx- (fx* 2 (digit-width)) s))))))))))
+            (else
+             (if (int-negative? int)
+                 (fx- (fxarithmetic-shift-left 1 w) 1)
+                 0))))))
 
 ;; Bignum multiplication by a digit
 (define (bnfx* src1 src2)
