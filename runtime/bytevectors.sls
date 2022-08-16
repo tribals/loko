@@ -210,9 +210,6 @@
 
 ;;; Bytes and octets
 
-;; XXX: unless these procedures read the length, they will not
-;; trigger an alignment check.
-
 (define (bytevector-u8-ref x i) (sys:bytevector-u8-ref x i))
 
 (define (bytevector-s8-ref x i) (sys:bytevector-s8-ref x i))
@@ -230,8 +227,8 @@
       ((fx=? i -1) ret)))
 
 (define (u8-list->bytevector list)
-  ;; XXX: length checks for improper lists, but will report the
-  ;; wrong &who condition. TODO: add a length/f procedure?
+  ;; FIXME: length checks for improper lists, but will report the
+  ;; wrong &who condition
   (let ((len (length list)))
     (do ((ret (make-bytevector len))
          (i 0 (fx+ i 1))
@@ -246,7 +243,6 @@
 ;;; Integers of arbitrary size
 
 (define (bytevector-uint-ref bv k endian size)
-  ;; TODO: Read more bits per loop iteration.
   (assert (fxpositive? size))
   (assert (fx<=? 0 k (fx- (bytevector-length bv) size)))
   (case endian
@@ -265,8 +261,7 @@
          ((fx=? i end)
           ret)))
     (else
-     (assertion-violation 'bytevector-uint-ref
-                          "Unsupported endianness"
+     (assertion-violation 'bytevector-uint-ref "Unsupported endianness"
                           bv k endian size))))
 
 (define (bytevector-sint-ref bv k endian size)
@@ -291,62 +286,75 @@
      (assertion-violation 'bytevector-uint-ref "Unsupported endianness"
                           bv k endian size))))
 
-(define (bytevector-uint-set! bv k n^ endian size)
+(define (bytevector-uint-set! bv k n endian size)
   (assert (fxpositive? size))
-  (assert (fx<=? 0 k (fx- (bytevector-length bv) size)))
+  (assert (and (fx>=? k 0) (fx<=? k (fx- (bytevector-length bv) size))))
+  (unless (fx<=? (bitwise-length n) (fx* size 8))
+    (assertion-violation 'bytevector-uint-set! "Integer out of range"
+                         bv k n endian size))
   (case endian
     ((little)
-     (do ((i k (fx+ i 1))
-          (end (fx+ k (fx- size 1)))
-          (n n^ (bitwise-arithmetic-shift-right n 8)))
-         ((fx=? i end)
-          (unless (fx<=? 0 n 255)
-            (assertion-violation 'bytevector-uint-set! "Integer out of range"
-                                 bv k n^ endian size))
-          (bytevector-u8-set! bv i n))
-       (bytevector-u8-set! bv i (bitwise-and n #xff))))
+     (if (fixnum? n)
+         (do ((i k (fx+ i 1))
+              (end (fx+ k size))
+              (n n (fxarithmetic-shift-right n 8)))
+             ((fx=? i end))
+           (bytevector-u8-set! bv i (fxand n #xff)))
+         (do ((i k (fx+ i 1))
+              (s 0 (fx+ s 8))
+              (end (fx+ k size)))
+             ((fx=? i end))
+           (bytevector-u8-set! bv i (bitwise-bit-field n s (fx+ s 8))))))
     ((big)
-     (do ((end k)
-          (i (fx+ k (fx- size 1)) (fx- i 1))
-          (n n^ (bitwise-arithmetic-shift-right n 8)))
-         ((fx=? i end)
-          (unless (fx<=? 0 n 255)
-            (assertion-violation 'bytevector-uint-set! "Integer out of range"
-                                 bv k n^ endian size))
-          (bytevector-u8-set! bv i n))
-       (bytevector-u8-set! bv i (bitwise-and n #xff))))
+     (if (fixnum? n)
+         (do ((end (fx- k 1))
+              (i (fx+ k (fx- size 1)) (fx- i 1))
+              (n n (fxarithmetic-shift-right n 8)))
+             ((fx=? i end))
+           (bytevector-u8-set! bv i (fxand n #xff)))
+         (do ((i k (fx+ i 1))
+              (s (fx* (fx- size 1) 8) (fx- s 8))
+              (end (fx+ k size)))
+             ((fx=? i end))
+           (bytevector-u8-set! bv i (bitwise-bit-field n s (fx+ s 8))))))
     (else
      (assertion-violation 'bytevector-uint-set! "Unsupported endianness"
-                          bv k endian size))))
+                          bv k n endian size))))
 
-(define (bytevector-sint-set! bv k n^ endian size)
+(define (bytevector-sint-set! bv k n endian size)
   (assert (fxpositive? size))
-  (assert (fx<=? 0 k (fx- (bytevector-length bv) size)))
+  (assert (and (fx>=? k 0) (fx<=? k (fx- (bytevector-length bv) size))))
+  (unless (fx<? (bitwise-length n) (fx* size 8))
+    (assertion-violation 'bytevector-uint-set! "Integer out of range"
+                         bv k n endian size))
   (case endian
     ((little)
-     (do ((end (fx+ k (fx- size 1)))
-          (i k (fx+ i 1))
-          (n n^ (bitwise-arithmetic-shift-right n 8)))
-         ((fx=? i end)
-          (unless (fx<=? -128 n 127)
-            (assertion-violation 'bytevector-sint-set! "Integer out of range"
-                                 bv k n^ endian size))
-          (bytevector-s8-set! bv i n))
-       (bytevector-u8-set! bv i (bitwise-and n #xff))))
+     (if (fixnum? n)
+         (do ((end (fx+ k size))
+              (i k (fx+ i 1))
+              (n n (fxarithmetic-shift-right n 8)))
+             ((fx=? i end))
+           (bytevector-u8-set! bv i (fxand n #xff)))
+         (do ((i k (fx+ i 1))
+              (s 0 (fx+ s 8))
+              (end (fx+ k size)))
+             ((fx=? i end))
+           (bytevector-u8-set! bv i (bitwise-bit-field n s (fx+ s 8))))))
     ((big)
-     (do ((end k)
-          (i (fx+ k (fx- size 1)) (fx- i 1))
-          (n n^ (bitwise-arithmetic-shift-right n 8)))
-         ((fx=? i end)
-          (unless (fx<=? -128 n 127)
-            (assertion-violation 'bytevector-sint-set! "Integer out of range"
-                                 bv k n^ endian size))
-          (bytevector-s8-set! bv i n))
-       (bytevector-u8-set! bv i (bitwise-and n #xff))))
+     (if (fixnum? n)
+         (do ((end (fx- k 1))
+              (i (fx+ k (fx- size 1)) (fx- i 1))
+              (n n (fxarithmetic-shift-right n 8)))
+             ((fx=? i end))
+           (bytevector-u8-set! bv i (fxand n #xff)))
+         (do ((i k (fx+ i 1))
+              (s (fx* (fx- size 1) 8) (fx- s 8))
+              (end (fx+ k size)))
+             ((fx=? i end))
+           (bytevector-u8-set! bv i (bitwise-bit-field n s (fx+ s 8))))))
     (else
-     (assertion-violation 'bytevector-sint-set!
-                          "Unsupported endianness"
-                          bv k endian size))))
+     (assertion-violation 'bytevector-sint-set! "Unsupported endianness"
+                          bv k n endian size))))
 
 (define (bytevector->uint-list bv endian size)
   (unless (eqv? 0 (fxmod (bytevector-length bv) size))
@@ -420,8 +428,7 @@
 
 (define (bytevector-u16-ref bv idx endian)
   (define (wrong)
-    (assertion-violation 'bytevector-u16-ref
-                         "Unsupported endianness"
+    (assertion-violation 'bytevector-u16-ref "Unsupported endianness"
                          bv idx endian))
   (if (opencoded? ref u16)
       (case endian
@@ -439,8 +446,7 @@
 
 (define (bytevector-s16-ref bv idx endian)
   (define (wrong)
-    (assertion-violation 'bytevector-s16-ref
-                         "Unsupported endianness"
+    (assertion-violation 'bytevector-s16-ref "Unsupported endianness"
                          bv idx endian))
   (if (opencoded? ref s16)
       (case endian
@@ -472,8 +478,7 @@
      (bytevector-u8-set! bv idx (fxarithmetic-shift-right v 8))
      (bytevector-u8-set! bv (fx+ idx 1) (fxand v #xff)))
     (else
-     (assertion-violation 'bytevector-u16-set!
-                          "Unsupported endianness."
+     (assertion-violation 'bytevector-u16-set! "Unsupported endianness"
                           bv idx v endianness))))
 
 (define (bytevector-s16-set! bv idx v endian)
@@ -490,8 +495,7 @@
 
 (define (bytevector-u32-ref bv idx endian)
   (define (wrong)
-    (assertion-violation 'bytevector-u32-ref
-                         "Unsupported endianness."
+    (assertion-violation 'bytevector-u32-ref "Unsupported endianness"
                          bv idx endian))
   (if (opencoded? ref u32)
       (case endian
@@ -517,9 +521,7 @@
 
 (define (bytevector-s32-ref bv idx endian)
   (define (wrong)
-    (assertion-violation 'bytevector-s32-ref
-                         "Unsupported endianness."
-                         bv idx endian))
+    (assertion-violation 'bytevector-s32-ref "Unsupported endianness" bv idx endian))
   (if (opencoded? ref u32)
       (case endian
         ((little) (sys:bytevector-s32-ref bv idx (endianness little)))
@@ -551,12 +553,13 @@
 (define (bytevector-s32-native-ref bv i) (sys:bytevector-s32-native-ref bv i))
 
 (define (bytevector-u32-set! bv idx v endian)
-  (assert (fx<=? 0 v #xffffffff))
-  (assert (eq? (native-endianness) (endianness little)))
+  (define who 'bytevector-u32-set!)
+  (assert (and (fx>=? v 0) (fx<=? v #xffffffff)))
   (case endian
     ((little)
      (cond ((eqv? 0 (fxand idx #b11))
-            (bytevector-u32-native-set! bv idx v))
+            (assert (eq? (native-endianness) (endianness little)))
+            (sys:bytevector-u32-native-set! bv idx v))
            (else
             (bytevector-u8-set! bv idx (fxand v #xff))
             (bytevector-u8-set! bv (fx+ idx 1) (fxbit-field v 8 16))
@@ -568,13 +571,28 @@
      (bytevector-u8-set! bv (fx+ idx 2) (fxbit-field v 8 16))
      (bytevector-u8-set! bv (fx+ idx 3) (fxand v #xff)))
     (else
-     (assertion-violation 'bytevector-u32-set!
-                          "Unsupported endianness."
-                          bv idx v endian))))
+     (assertion-violation who "Unsupported endianness" bv idx v endian))))
 
 (define (bytevector-s32-set! bv idx v endian)
-  (assert (<= (- (expt 2 31)) v (- (expt 2 31) 1)))
-  (bytevector-u32-set! bv idx (bitwise-and v #xffffffff) endian))
+  (define who 'bytevector-s32-set!)
+  (assert (and (fx<=? (- (expt 2 31)) v) (fx<=? v (- (expt 2 31) 1))))
+  (case endian
+    ((little)
+     (cond ((eqv? 0 (fxand idx #b11))
+            (assert (eq? (native-endianness) (endianness little)))
+            (sys:bytevector-s32-native-set! bv idx v))
+           (else
+            (bytevector-u8-set! bv idx (fxand v #xff))
+            (bytevector-u8-set! bv (fx+ idx 1) (fxbit-field v 8 16))
+            (bytevector-u8-set! bv (fx+ idx 2) (fxbit-field v 16 24))
+            (bytevector-u8-set! bv (fx+ idx 3) (fxbit-field v 24 32)))))
+    ((big)
+     (bytevector-u8-set! bv idx (fxbit-field v 24 32))
+     (bytevector-u8-set! bv (fx+ idx 1) (fxbit-field v 16 24))
+     (bytevector-u8-set! bv (fx+ idx 2) (fxbit-field v 8 16))
+     (bytevector-u8-set! bv (fx+ idx 3) (fxand v #xff)))
+    (else
+     (assertion-violation who "Unsupported endianness" bv idx v endian))))
 
 (define (bytevector-u32-native-set! bv i v)
   (sys:bytevector-u32-native-set! bv i v))
@@ -597,9 +615,7 @@
        (bitwise-ior (bitwise-arithmetic-shift-left dw0 32)
                     dw1)))
     (else
-     (assertion-violation 'bytevector-u64-ref
-                          "Unsupported endianness."
-                          bv idx endian))))
+     (assertion-violation 'bytevector-u64-ref "Unsupported endianness" bv idx endian))))
 
 (define (bytevector-s64-ref bv idx endian)
   (case endian
@@ -614,9 +630,7 @@
        (bitwise-ior (bitwise-arithmetic-shift-left dw0 32)
                     dw1)))
     (else
-     (assertion-violation 'bytevector-u64-ref
-                          "Unsupported endianness"
-                          bv idx endian))))
+     (assertion-violation 'bytevector-u64-ref "Unsupported endianness" bv idx endian))))
 
 (define (bytevector-u64-native-ref bv idx)
   (assert (fxzero? (fxand idx #b111)))
@@ -628,33 +642,63 @@
 
 (define (bytevector-u64-set! bv idx v endian)
   (define who 'bytevector-u64-set!)
-  (assert (eq? (native-endianness) (endianness little)))
-  (unless (or (and (fixnum? v) (fx>=? v 0))
-              (and (not (negative? v)) (fx<=? (bitwise-length v) 64)))
-    (assertion-violation who "Expected an unsigned 64-bit integer" bv idx v endian))
-  (case endian
-    ((little)
-     (cond ((fixnum? v)
-            (bytevector-u32-set! bv idx (fxand v #xffffffff)
-                                 (endianness little))
-            (bytevector-u32-set! bv (fx+ idx 4) (fxarithmetic-shift-right v 32)
-                                 (endianness little)))
-           (else
-            (bytevector-u32-set! bv idx (bitwise-bit-field v 0 32)
-                                 (endianness little))
-            (bytevector-u32-set! bv (fx+ idx 4) (bitwise-bit-field v 32 64)
-                                 (endianness little)))))
-    ((big)
-     (bytevector-u32-set! bv idx (bitwise-bit-field v 32 64)
-                          (endianness big))
-     (bytevector-u32-set! bv (fx+ idx 4) (bitwise-bit-field v 0 32)
-                          (endianness big)))
-    (else
-     (assertion-violation who "Unsupported endianness" bv idx v endian))))
+  (cond ((and (fixnum? v) (fx>=? v 0))
+         (assert (< (greatest-fixnum) (- (expt 2 64) 1)))
+         (let ((l (fxand v #xFFFFFFFF))
+               (h (fxand (fxarithmetic-shift-right v 32) #xFFFFFFFF)))
+           (case endian
+             ((little)
+              (bytevector-u32-set! bv idx l (endianness little))
+              (bytevector-u32-set! bv (fx+ idx 4) h (endianness little)))
+             ((big)
+              (bytevector-u32-set! bv idx h (endianness big))
+              (bytevector-u32-set! bv (fx+ idx 4) l (endianness big)))
+             (else
+              (assertion-violation who "Unsupported endianness" bv idx v endian)))))
+        (else
+         (unless (fx<=? (bitwise-length v) 64)
+           (assertion-violation who "Expected an unsigned 64-bit integer" bv idx v endian))
+         (let ((l (bitwise-bit-field v 0 32))
+               (h (bitwise-bit-field v 32 64)))
+           (case endian
+             ((little)
+              (bytevector-u32-set! bv idx l (endianness little))
+              (bytevector-u32-set! bv (fx+ idx 4) h (endianness little)))
+             ((big)
+              (bytevector-u32-set! bv idx h (endianness big))
+              (bytevector-u32-set! bv (fx+ idx 4) l (endianness big)))
+             (else
+              (assertion-violation who "Unsupported endianness" bv idx v endian)))))))
 
 (define (bytevector-s64-set! bv idx v endian)
-  (assert (<= (- (expt 2 63)) v (- (expt 2 63) 1)))
-  (bytevector-u64-set! bv idx (bitwise-and v #xffffffffffffffff) endian))
+  (define who 'bytevector-s64-set!)
+  (cond ((fixnum? v)
+         (assert (< (greatest-fixnum) (- (expt 2 63) 1)))
+         (let ((l (fxand v #xFFFFFFFF))
+               (h (fxand (fxarithmetic-shift-right v 32) #xFFFFFFFF)))
+           (case endian
+             ((little)
+              (bytevector-u32-set! bv idx l (endianness little))
+              (bytevector-u32-set! bv (fx+ idx 4) h (endianness little)))
+             ((big)
+              (bytevector-u32-set! bv idx h (endianness big))
+              (bytevector-u32-set! bv (fx+ idx 4) l (endianness big)))
+             (else
+              (assertion-violation who "Unsupported endianness" bv idx v endian)))))
+        (else
+         (unless (fx<=? (bitwise-length v) 63)
+           (assertion-violation who "Expected an signed 64-bit integer" bv idx v endian))
+         (let ((l (bitwise-bit-field v 0 32))
+               (h (bitwise-bit-field v 32 64)))
+           (case endian
+             ((little)
+              (bytevector-u32-set! bv idx l (endianness little))
+              (bytevector-u32-set! bv (fx+ idx 4) h (endianness little)))
+             ((big)
+              (bytevector-u32-set! bv idx h (endianness big))
+              (bytevector-u32-set! bv (fx+ idx 4) l (endianness big)))
+             (else
+              (assertion-violation who "Unsupported endianness" bv idx v endian)))))))
 
 (define (bytevector-u64-native-set! bv idx v)
   (define who 'bytevector-u64-native-set!)
@@ -671,8 +715,35 @@
          (sys:bytevector-u32-native-set! bv (fx+ idx 4) (bitwise-bit-field v 32 64)))))
 
 (define (bytevector-s64-native-set! bv idx v)
-  (assert (fxzero? (fxand idx #b111)))
-  (bytevector-s64-set! bv idx v (native-endianness)))
+  (define who 'bytevector-s64-native-set!)
+  (unless (fxzero? (fxand idx #b111))
+    (assertion-violation who "Invalid index" bv idx v))
+  (cond ((fixnum? v)
+         (let ((l (fxand v #xFFFFFFFF))
+               (h (fxand (fxarithmetic-shift-right v 32) #xFFFFFFFF)))
+           (case (native-endianness)
+             ((little)
+              (sys:bytevector-u32-native-set! bv idx l)
+              (sys:bytevector-u32-native-set! bv (fx+ idx 4) h))
+             ((big)
+              (sys:bytevector-u32-native-set! bv idx h)
+              (sys:bytevector-u32-native-set! bv (fx+ idx 4) l))
+             (else
+              (assertion-violation who "Unsupported endianness" bv idx v (native-endianness))))))
+        (else
+         (unless (fx<=? (bitwise-length v) 63)
+           (assertion-violation who "Expected an signed 64-bit integer" bv idx v))
+         (let ((l (bitwise-bit-field v 0 32))
+               (h (bitwise-bit-field v 32 64)))
+           (case (native-endianness)
+             ((little)
+              (sys:bytevector-u32-native-set! bv idx l)
+              (sys:bytevector-u32-native-set! bv (fx+ idx 4) h))
+             ((big)
+              (sys:bytevector-u32-native-set! bv idx h)
+              (sys:bytevector-u32-native-set! bv (fx+ idx 4) l))
+             (else
+              (assertion-violation who "Unsupported endianness" bv idx v (native-endianness))))))))
 
 ;;; IEEE-754 representations
 
