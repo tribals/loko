@@ -379,13 +379,15 @@ complex?, so no flag is needed.
     ((n base)
      (assert (memv base '(10 16 2 8)))
      (cond ((fixnum? n)
-            (if (fx=? base 10)
+            (if (eqv? base 10)
                 (fx->decimal n)
                 (fx->binary-base n base)))
            ((int? n)
-            (call-with-string-output-port
-              (lambda (p)
-                (display-int n p base))))
+            (if (eqv? base 10)
+                (call-with-string-output-port
+                  (lambda (p)
+                    (display-int n p base)))
+                (bn->binary-base n base)))
            ((ratnum? n)
             (call-with-string-output-port
               (lambda (p)
@@ -2609,7 +2611,7 @@ complex?, so no flag is needed.
     ((and (int? n)
           (fx<=? (fx- end start) (fx* 2 (digit-width))))
      (assert (fx<? (fx* 2 (digit-width)) (fixnum-width)))
-     (bnbit-field1 n start end))
+     (bnbit-field1 n start end (int-negative? n)))
     (else
      (let ((mask (sys:bitwise-not (sys:bitwise-arithmetic-shift-left -1 end))))
        (sys:bitwise-arithmetic-shift-right (sys:bitwise-and n mask) start)))))
@@ -2925,6 +2927,36 @@ complex?, so no flag is needed.
          (split (abs n) p))
         (else
          (split n p))))
+
+(define (bn->binary-base n base)
+  (define bits-per-digit
+    (case base
+      ((2) 1)
+      ((8) 3)
+      ((16) 4)
+      (else (error 'bn->binary-base "Invalid base" base))))
+  (define bits-per-step 48)             ;multiple of (lcm 1 3 4)
+  (define digits-per-step (fxdiv bits-per-step bits-per-digit))
+  (define mask (fx- (fxarithmetic-shift-left 1 bits-per-digit) 1))
+  (let* ((nlen (bnlength n))
+         (sign (if (int-negative? n) 1 0))
+         (slen (fx+ sign (fxdiv (fx+ nlen (fx- bits-per-digit 1)) bits-per-digit)))
+         (ret (make-string slen #\0)))
+    (when (eqv? sign 1)
+      (string-set! ret 0 #\-))
+    (do ((ei (fx- sign 1))
+         (si (fx- slen 1) (fx- si digits-per-step))
+         (ni 0 (fx+ ni bits-per-step)))
+        ((fx<=? si ei)
+         ret)
+      (let ((part (bnbit-field1 n ni (fx+ ni bits-per-step) #f)))
+        (do ((si si (fx- si 1))
+             (part part (fxarithmetic-shift-right part bits-per-digit))
+             (i 0 (fx+ i 1)))
+            ((eqv? part 0))
+          (let ((digit (fxand part mask)))
+            (unless (eqv? digit 0)
+              (string-set! ret si (string-ref "0123456789ABCDEF" digit)))))))))
 
 (define (int-zero? i) (eqv? (int-used i) 0))
 
@@ -3413,7 +3445,7 @@ complex?, so no flag is needed.
     (bnsimplify! ret)))
 
 ;; bitwise-bit-field returning a fixnum.
-(define (bnbit-field1 int start end)
+(define (bnbit-field1 int start end negative?)
   (define (fxbit-field n start end)
     (let ((mask (fxnot (fxarithmetic-shift-left -1 end))))
       (fxarithmetic-shift-right (fxand n mask) start)))
@@ -3422,7 +3454,7 @@ complex?, so no flag is needed.
           (src* (int-digits int))
           (w (fx- end start)))
       (cond ((fx<? d used)
-             (if (not (int-negative? int))
+             (if (not negative?)
                  (let ((d0 (digit-ref src* d))
                        (e (fx+ s w)))
                    (cond

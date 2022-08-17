@@ -15,3 +15,4 @@ bytevector-u32-native-set_
 bytevector-u64-native-set_
 bytevector-uint-be-set_
 bytevector-uint-le-set_
+number2string16
