@@ -260,7 +260,7 @@
          ;; XXX: this only works because flonums are not boxed
          (eq-hash x))
         ((int? x)
-         (eqv-hash (bitwise-and x (greatest-fixnum))))
+         (bitwise-bit-field x 0 32))
         ((ratnum? x)
          (bitwise-and (+ (eqv-hash (numerator x))
                          (eqv-hash (denominator x)))
