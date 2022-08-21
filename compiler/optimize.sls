@@ -37,7 +37,8 @@
     (psyntax compat)
     (rename (loko runtime utils) (map-in-order map))
     (except (rnrs) map)
-    (rnrs mutable-pairs))
+    (rnrs mutable-pairs)
+    (loko match))
 
 ;;; Record types and stuff
 
@@ -888,6 +889,7 @@
             (live-variables! bblk*)
             (dead-assignment-elimination! bblk* (lambda _ #f))
 
+            (remove-trash bblk*)
             (let loop ()
               (letrec ((changes #f)
                        (opt++ (lambda _ (set! changes #t))))
@@ -925,6 +927,8 @@
           (renumber-blocks! bblk*)
           (find-loops! bblk*)
           (align-branch-targets! bblk*))
+
+        (remove-trash bblk*)
 
         (when debug
           (print "\n;; pass-optimize is finished with the procedure:")
@@ -2623,6 +2627,22 @@
       (renumber-blocks! bblk*)
       (setup-flow! bblk*)
       (print-blocks-graph bblk* "after.dot")))
+
+;;; Remove trash left from some optimization passes
+
+  (define (remove-trash bblk*)
+    (print ";; Remove trash")
+    (gap-for-each
+     (lambda (cblk)
+       (gap-filter!
+        (lambda (line)
+          (match (line-inst line)
+            [('%comment (or 'peephole 'redundant 'coalesced
+                            'dead 'rev 'unnecessary 'reordered) . _)
+             #f]
+            [_ #t]))
+        (bblk-line* cblk)))
+     bblk*))
 
 ;;;
 
