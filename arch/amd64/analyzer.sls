@@ -1464,6 +1464,16 @@
                        `(mov ,mreg0 ,m)
                        `(and ,r1 ,mreg0)))))
 
+         ;; (mov ecx 120)                     ;sets: (rcx) uses: () deads: ()
+         ;; (mov (mem64+ r10 rcx 8 -1) rax)   ;sets: () uses: (r10 rcx rax) deads: (rcx rax)
+         ([('mov (? register32+? r0) (? signed-int32? m0))
+           ('mov (and dst ('mem64+ r1 (? register64? r2) . m-rest)) src)
+           . _]
+          (and (fx=? (register-index r0) (register-index r2))
+               (list #b11
+                     a
+                     `(mov (mem64+ ,r1 ,m0 . ,m-rest) ,src))))
+
          (else #f))))))
 
 ;;   (assembler-case (a b c d)
