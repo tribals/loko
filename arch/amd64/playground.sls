@@ -128,14 +128,15 @@
                (print "  (Standard deviation)   σ  = " (fmt σ))
                (print "  (Population variance)  σ² = " (fmt σ²))
                (display "                    min x_i = µ")
-               (let ((devs (/ (- least µ) σ)))
-                 (cond ((positive? devs) (print "+" (fmt devs) "σ"))
-                       ((negative? devs) (print (fmt devs) "σ")))
-                 (print "  Used " n " samples ("
-                        (- iterations n) " outliers discarded).")
-                 (when (> (abs devs) 1)
-                   (print "\n  You might have a bad test setup. Disable frequency scaling, etc.\n"
-                          "  Do not simply rerun the test until this message disappears.\n")))
+               (unless (eqv? σ 0)
+                 (let ((devs (/ (- least µ) σ)))
+                   (cond ((positive? devs) (print "+" (fmt devs) "σ"))
+                         ((negative? devs) (print (fmt devs) "σ")))
+                   (print "  Used " n " samples ("
+                          (- iterations n) " outliers discarded).")
+                   (when (> (abs devs) 1)
+                     (print "\n  You might have a bad test setup. Disable frequency scaling, etc.\n"
+                            "  Do not simply rerun the test until this message disappears.\n"))))
                least))
             (else
              (let* ((gc0 (collections))
