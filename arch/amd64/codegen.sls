@@ -236,6 +236,13 @@
              (const? (infer-expr x))
              (fixnum? (const-value (infer-expr x))))))
 
+  (define (constant-char? x)
+    (or (and (const? x)
+             (char? (const-value x)))
+        (and (infer? x)
+             (const? (infer-expr x))
+             (char? (const-value (infer-expr x))))))
+
   (define (constant-s31? op)
     (and (constant? op)
          (s31? (constant-value op))))
@@ -791,6 +798,50 @@
       [_
        (cg-primcall-proc label name operand* ctxt env tail?)]))
 
+  (define (cg-chcmp-predicate label name operand* ctxt env tail?)
+    ;; Generates code for char=?, char<?, etc.
+    (match operand*
+      [(a b)
+       (let ((condition (case name
+                          ((char=?) 'rflags.z)
+                          ((char<?) 'rflags.l)
+                          ((char>?) 'rflags.g)
+                          ((char>=?) 'rflags.ge)
+                          ((char<=?) 'rflags.le)
+                          (else
+                           (error 'cg-chcmp-predicate "Internal error"))))
+             (op1 (reg)) (op2 (reg)))
+         (emit `(mov ,op1 ,(cg a 'value env #f)))
+         (emit `(mov ,op2 ,(cg b 'value env #f)))
+         (cg-check-char? op1 a
+                         op2 b)
+         (emit `(cmp ,op1 ,op2))
+         (cg-test ctxt condition))]
+      [(a x b)
+       (if (and (eq? name 'char<=?)
+                (constant-char? a)
+                (constant-char? b)
+                (char<=? (constant-value a) (constant-value b)))
+           ;; Hacker's Delight 4-1. a ≤ x ≤ b  ==>  x-a ≤u b-a
+           (let ((a^ (char->integer (constant-value a)))
+                 (b^ (char->integer (constant-value b)))
+                 (t0 (reg))
+                 (t1 (reg))
+                 (t2 (reg)))
+             (emit `(mov ,t0 ,(cg x 'value env #f)))
+             (cg-check-char? t0 x)
+             (emit `(shr ,t0 ,(fx- (shift 'char) (shift 'fixnum))))
+             (cond ((eqv? a^ 0)
+                    (emit `(mov ,t1 ,t0)))
+                   (else
+                    (emit `(lea ,t1 (mem+ ,t0 ,(immediate (- a^)))))))
+             (emit `(mov ,t2 ,(immediate (fx- b^ a^)))
+                   `(cmp ,t1 ,t2))
+             (cg-test ctxt 'rflags.be))
+           (cg-primcall-proc label name operand* ctxt env tail?))]
+      [_
+       (cg-primcall-proc label name operand* ctxt env tail?)]))
+
   (define (cg-type-predicate operand* type-mask type-tag ctxt env)
     ;; TODO: partial access of pseudoregisters
     (assert (and (fixnum? type-mask) (fixnum? type-tag)))
@@ -940,6 +991,32 @@
               (emit `(or ,tmp ,reg2)
                     `(test ,tmp ,(mask 'fixnum))
                     `(jz ,proceed)))))))))
+
+  (define cg-check-char?
+    (case-lambda
+      ((reg1 op)
+       (unless (inferred-as? op 'char)
+         (with-restart-handler (char? proceed)
+           (let ((tmp (reg)))
+             ;; FIXME: verify that this is optimized
+             (emit `(mov ,tmp ,reg1)
+                   `(and ,tmp ,(mask 'char))
+                   `(cmp ,tmp ,(tag 'char))
+                   `(je ,proceed))))))
+      ((reg1 op1 reg2 op2)
+       (cond
+         ((inferred-as? op1 'char)
+          (cg-check-char? reg2 op2))
+         ((inferred-as? op2 'char)
+          (cg-check-char? reg1 op1))
+         (else
+          (let ((tmp (reg)))
+            (with-restart-handler (char? proceed)
+              (emit `(mov ,tmp ,reg1))
+              (emit `(or ,tmp ,reg2)
+                    `(and ,tmp ,(mask 'char))
+                    `(cmp ,tmp ,(tag 'char))
+                    `(je ,proceed)))))))))
 
   (define cg-check-flonum?
     (case-lambda
@@ -1222,6 +1299,8 @@
          r))
       ((fx=? fx<? fx>? fx>=? fx<=?)
        (cg-fxcmp-predicate label name operand* ctxt env tail?))
+      ((char=? char<? char>? char>=? char<=?)
+       (cg-chcmp-predicate label name operand* ctxt env tail?))
       ((fxand)
        (if (eqv? (length operand*) 2)
            (let f ((op1 (car operand*))
