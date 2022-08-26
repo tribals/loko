@@ -1192,16 +1192,15 @@
 
 (define put-string
   (case-lambda
-    ((p bv)
-     (put-string p bv 0 (string-length bv)))
-    ((p bv start)
-     (put-string p bv start (fx- (string-length bv) start)))
-    ((p bv start count)
-     (let ((end (fx+ start count)))
-       (assert (fx<=? 0 start end (string-length bv)))
-       (do ((i start (fx+ i 1)))
-           ((fx=? i end))
-         (sys:put-char p (string-ref bv i)))))))
+    ((p str)
+     (put-string p str 0 (string-length str)))
+    ((p str start)
+     (put-string p str start (fx- (string-length str) start)))
+    ((p str start count)
+     (do ((end (fx+ start count))
+          (i start (fx+ i 1)))
+         ((fx=? i end))
+       (sys:put-char p (string-ref str i))))))
 
 (define (put-datum tp d)
   (write d tp))
