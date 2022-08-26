@@ -395,7 +395,7 @@
   ($port-buffer-mode-set! port mode))
 
 (define (make-custom-binary-input-port id read! getpos setpos close)
-  (make-port ($make-bytevector 512) (fxior PORT-DIR-INPUT BUFFER-MODE-BLOCK)
+  (make-port ($make-bytevector 4096) (fxior PORT-DIR-INPUT BUFFER-MODE-BLOCK)
              #f read! getpos setpos close #f
              id #f))
 
@@ -406,7 +406,7 @@
              id #f))
 
 (define (make-custom-binary-output-port id write! getpos setpos close)
-  (make-port ($make-bytevector 512) (fxior PORT-DIR-OUTPUT BUFFER-MODE-BLOCK)
+  (make-port ($make-bytevector 4096) (fxior PORT-DIR-OUTPUT BUFFER-MODE-BLOCK)
              write! #f getpos setpos close #f
              id #f))
 
