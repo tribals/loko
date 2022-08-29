@@ -90,8 +90,8 @@
 (define-syntax define-char-op
   (syntax-rules ()
     [(_ name unsafe-op)
-     (define (name c)
-       (unsafe-op c))]))
+     ;; XXX: These operations are safe in Loko
+     (define name unsafe-op)]))
 
 (define-char-op char-upcase $char-upcase)
 (define-char-op char-downcase $char-downcase)
