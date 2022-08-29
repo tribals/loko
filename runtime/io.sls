@@ -54,7 +54,6 @@
     close-input-port close-output-port read-char peek-char
     write-char newline display write
 
-    find-cycles                         ;temporarily for pretty-print
     make-file-options                   ;for psyntax/expander
     $port-buffer-mode-set!              ;for various open-file-stuff
     $init-standard-ports
@@ -65,13 +64,11 @@
     port-buffer-mode-set!
     port-reader
     port-reader-set!
-    port-id
+    port-closed?
+    port-id (rename (port-id port-name))
     add-fdes-finalizer!
     call-fd-finalizer
     input-port-open? output-port-open?
-    write-shared
-    write-simple
-    print-dialects
     current-output-port*
     current-error-port*
     current-input-port*
@@ -110,10 +107,11 @@
             call-with-input-file call-with-output-file with-input-from-file
             with-output-to-file open-input-file open-output-file
             close-input-port close-output-port read-char peek-char read
-            write-char newline display write)
+            write-char)
     (only (rnrs mutable-strings) string-set!)
     (rnrs mutable-pairs)
     (prefix (rnrs io ports) sys:)
+    (prefix (rnrs io simple) sys:)
     (loko runtime io-tc)
     (only (loko runtime arithmetic) $display-number)
     (only (loko runtime symbols) $gensym-generate-names!)
@@ -124,7 +122,8 @@
     (prefix (only (loko) open-output-string get-output-string) sys:)
     (loko system $primitives)
     (loko compiler compat)
-    (loko system fibers))
+    (loko system fibers)
+    (only (loko runtime io-printer) open-textual-null-port))
 
 ;; Tracing this only works when $debug-put-u8 is used directly.
 (define-syntax trace
@@ -311,6 +310,7 @@
    ;; 2     1 = textual, 0 = binary
    ;; 3     \
    ;; 4     /  0=none, 1=line, 2=block
+   ;; 5     1 = string/bytevector input/output port
    (mutable flags)
    (mutable buffer)
    (mutable buffer-rpos)
@@ -362,6 +362,9 @@
             sink source getpos setpos closer extractor
             id file-descriptor transcoder cvar reader at-eof))))))
 
+(define (port-closed? p)
+  (not (port-buffer p)))
+
 (define (port-buffer-mode p)
   (unless (port? p)
     (assertion-violation 'port-buffer-mode "Expected a port" p))
@@ -371,15 +374,16 @@
           (else 'block))))
 
 (define ($port-buffer-mode-set! port mode)
+  (assert (not (fxtest (port-flags port) PORT-FLAG-IN-MEMORY)))
   ;; It's the caller's responsibility to check that the mode is a
   ;; valid buffer-mode. The buffer mode can also only be changed once,
   ;; right after the port has been created.
   (port-flags-set! port (fxior (case mode
-                                  ((none) BUFFER-MODE-NONE)
-                                  ((line) BUFFER-MODE-LINE)
-                                  (else BUFFER-MODE-BLOCK))
-                                (fxand (fxnot BUFFER-MODE-MASK)
-                                       (port-flags port))))
+                                 ((none) BUFFER-MODE-NONE)
+                                 ((line) BUFFER-MODE-LINE)
+                                 (else BUFFER-MODE-BLOCK))
+                               (fxand (fxnot BUFFER-MODE-MASK)
+                                      (port-flags port))))
   (case mode
     ((line)
      (port-nl-set! port #\newline))
@@ -442,7 +446,7 @@
 ;; original port is closed. Used by transcoded-port: "transcoded-port
 ;; closes binary-port in a special way…".
 ;; FIXME: investigate if this is really needed
-(define (clone/close-port p tc)
+(define ($clone/close-port p tc)
   (assert (port? p))
   (assert (port-buffer p))
   (let* ((ret (make-port (port-buffer p)
@@ -485,7 +489,7 @@
     (assertion-violation 'transcoded-port
                          "Expected a transcoder as the second argument" binp tc))
   (let* ((id (port-id binp))
-         (binp (clone/close-port binp tc)))
+         (binp ($clone/close-port binp tc)))
     (let ((p (transcode-port id binp tc)))
       (port-file-descriptor-set! p (port-file-descriptor binp))
       ($port-buffer-mode-set! p (port-buffer-mode binp))
@@ -670,6 +674,7 @@
        (unless (or (string? b) (bytevector? b))
          (assertion-violation who "The input port is closed" p))
        (unless (eqv? 0 (port-buffer-wend p))
+         ;; Switch the port from writing to reading
          (flush-output-port p)
          (port-buffer-wend-set! p 0))
        ;; FIXME: two fibers might get to here. Block all others until
@@ -1041,9 +1046,9 @@
     ((proc transcoder)
      (let-values (((port extractor) (open-bytevector-output-port transcoder)))
        (proc port)
-       (flush-output-port port)
+       (sys:flush-output-port port)
        (let ((ret (extractor)))
-         (close-port port)
+         (sys:close-port port)
          ret)))))
 
 (define (open-string-output-port)
@@ -1063,23 +1068,25 @@
 ;;; SRFI 6-style string ports
 
 (define (open-output-string)
-  (define (write! port)
+  (define (grow-output-string! port)
     ;; Grow the string output port's buffer
-    (let* ((buf (port-buffer port))
-           (old-len (string-length buf))
-           (new-len (fxmax 8 (fx* old-len 2))))
-      (do ((new ($make-string new-len #\nul))
-           (i 0 (fx+ i 1)))
-          ((fx=? i old-len)
-           (port-buffer-set! port new)
-           (port-buffer-wend-set! port (string-length new)))
-        (string-set! new i (string-ref buf i)))))
+    (when (eq? ($port-buffer-wpos port)
+               ($port-buffer-wend port))
+      (let* ((buf (port-buffer port))
+             (old-len (string-length buf))
+             (new-len (fxmax 8 (fx* old-len 2))))
+        (do ((new ($make-string new-len #\nul))
+             (i 0 (fx+ i 1)))
+            ((fx=? i old-len)
+             (port-buffer-set! port new)
+             (port-buffer-wend-set! port (string-length new)))
+          (string-set! new i (string-ref buf i))))))
   (define close #f)
   (define port
     (make-port (make-string 8)
                (fxior PORT-TYPE-TEXTUAL PORT-FLAG-IN-MEMORY
                       PORT-DIR-OUTPUT BUFFER-MODE-BLOCK)
-               write! #f
+               grow-output-string! #f
                #f #f ;; TODO: getpos setpos
                close #f
                "*string*" #f))
@@ -1175,12 +1182,13 @@
   (when (and (not (eqv? 0 (port-buffer-wpos p)))
              (fx=? (port-buffer-wpos p) (port-buffer-wend p)))
     (flush-output-port p))
-  (let ((wpos (port-buffer-wpos p)))
+  (let* ((wpos (port-buffer-wpos p))
+         (wpos+1 (fx+ wpos 1)))
     (string-set! (port-buffer p) wpos c)
-    (port-buffer-wpos-set! p (fx+ wpos 1)))
-  (when (or (eq? c (port-nl p))
-            (fx>=? (port-buffer-wpos p) (port-buffer-wend p)))
-    (flush-output-port p)))
+    (port-buffer-wpos-set! p wpos+1)
+    (when (or (eq? c ($port-nl p))
+              (fx>=? wpos+1 ($port-buffer-wend p)))
+      (flush-output-port p))))
 
 (define (put-char p c)
   (unless (char? c)
@@ -1219,13 +1227,13 @@
 (define (call-with-input-file filename proc)
   (let ((p (open-input-file filename)))
     (let-values ((ret (proc p)))
-      (close-input-port p)
+      (sys:close-input-port p)
       (apply values ret))))
 
 (define (call-with-output-file filename proc)
   (let ((p (open-output-file filename)))
     (let-values ((ret (proc p)))
-      (close-output-port p)
+      (sys:close-output-port p)
       (apply values ret))))
 
 (define (with-input-from-file filename thunk)
@@ -1241,512 +1249,41 @@
         (thunk)))))
 
 (define (open-input-file filename)
-  (open-file-input-port filename
-                        (file-options)
-                        (buffer-mode block)
-                        (native-transcoder)))
+  (sys:open-file-input-port filename
+                            (file-options)
+                            (buffer-mode block)
+                            (native-transcoder)))
 
 (define (open-output-file filename)
-  (open-file-output-port filename
-                         (file-options)
-                         (buffer-mode block)
-                         (native-transcoder)))
+  (sys:open-file-output-port filename
+                             (file-options)
+                             (buffer-mode block)
+                             (native-transcoder)))
 
 (define (close-input-port p)
   (assert (input-port? p))
-  (close-port p))
+  (sys:close-port p))
 
 (define (close-output-port p)
   (assert (output-port? p))
-  (close-port p))
+  (sys:close-port p))
 
 (define read-char
   (case-lambda
-    (() (get-char (current-input-port*)))
+    (() (read-char (current-input-port*)))
     ((tp) (get-char tp))))
 
 (define peek-char
   (case-lambda
-    (() (lookahead-char (current-input-port*)))
+    (() (peek-char (current-input-port*)))
     ((tp) (lookahead-char tp))))
 
 (define write-char
   (case-lambda
-    ((ch) (sys:put-char (current-output-port*) ch))
+    ((ch) (write-char ch (current-output-port*)))
     ((ch tp) (sys:put-char tp ch))))
 
-(define newline
-  (case-lambda
-    (() (write-char #\linefeed))
-    ((p) (write-char #\linefeed p))))
-
-(define-syntax %bytevector
-  (lambda (x)
-    (syntax-case x ()
-      ((_ v)
-       (string? (syntax->datum #'v))
-       (string->utf8 (syntax->datum #'v))))))
-
-(define (display-hex24 i p)
-  ;; Displays 24-bit integers in hexadecimal notation
-  (define chars (%bytevector "0123456789ABCDEF"))
-  (when (eqv? i 0) (sys:put-char p #\0))
-  (let lp ((s 24) (lz #t))
-    (unless (fx<? s 0)
-      (let* ((nibble (fxand (fxarithmetic-shift-right i s) #xf))
-             (lz (and lz (eqv? nibble 0))))
-        (when (not lz)
-          (sys:put-char p (integer->char (bytevector-u8-ref chars nibble))))
-        (lp (fx- s 4) lz)))))
-
-(define (display-char-escape c p)
-  (sys:put-char p #\\)
-  (sys:put-char p #\x)
-  (display-hex24 (char->integer c) p)
-  (sys:put-char p #\;))
-
-(define (write-symbol name p)
-  ;; FIXME: handle latin-1 ports
-  (define (char-initial? c)
-    (or (char<=? #\a c #\z)
-        (char<=? #\A c #\Z)
-        (memv c '(#\! #\$ #\% #\& #\* #\/ #\: #\< #\= #\> #\? #\^ #\_ #\~))
-        (and (fx>? (char->integer c) 127)
-             (memq (char-general-category c)
-                   '(Lu Ll Lt Lm Lo Mn Nl No Pd Pc Po Sc Sm Sk So Co)))))
-  (define (char-subsequent? c)
-    (or (char<=? #\a c #\z)
-        (char<=? #\A c #\Z)
-        (char<=? #\0 c #\9)
-        (memv c '(#\! #\$ #\% #\& #\* #\/ #\: #\< #\= #\> #\? #\^ #\_ #\~
-                  #\+ #\- #\. #\@))
-        (and (fx>? (char->integer c) 127)
-             (memq (char-general-category c)
-                   '(Lu Ll Lt Lm Lo Mn Nl No Pd Pc Po Sc Sm Sk So Co
-                        Nd Mc Me)))))
-  (cond ((eqv? 0 (string-length name))
-         (display "||" p))                  ;not in R6RS
-        ((member name '("+" "-" "..."))
-         (display name p))
-        (else
-         (let ((c0 (string-ref name 0)))
-           (if (or (char-initial? c0)
-                   (and (eqv? c0 #\-)
-                        (fx>=? (string-length name) 2)
-                        (eqv? (string-ref name 1) #\>)))
-               (sys:put-char p c0)
-               (display-char-escape c0 p)))
-         (do ((i 1 (fx+ i 1)))
-             ((fx=? i (string-length name)))
-           (let ((c (string-ref name i)))
-             (if (not (char-subsequent? c))
-                 (display-char-escape c p)
-                 (sys:put-char p c)))))))
-
-(define (display* v p write?)
-  (define (char-unprintable? c)
-    ;; TODO: unicode
-    ;; some are unprintable as chars, some in strings too.
-    ;; which ones are printable depends on the encoding
-    ;; of the output port!
-    (let ((v (char->integer c)))
-      (or (fx<? v (char->integer #\space))
-          (fx<=? #x7f v #x9f))))
-  (define chars
-    '#("nul" #f #f #f #f #f #f "alarm" "backspace" "tab"
-       "linefeed" "vtab" "page" "return" #f #f #f #f #f #f #f #f
-       #f #f #f #f #f "esc" #f #f #f #f "space" #f #f #f #f #f #f
-       #f #f #f #f #f #f #f #f #f #f #f #f #f #f #f #f #f #f #f
-       #f #f #f #f #f #f #f #f #f #f #f #f #f #f #f #f #f #f #f
-       #f #f #f #f #f #f #f #f #f #f #f #f #f #f #f #f #f #f #f
-       #f #f #f #f #f #f #f #f #f #f #f #f #f #f #f #f #f #f #f
-       #f #f #f #f #f #f #f #f #f #f #f #f "delete"))
-  (define string-escapes
-    (%bytevector
-     "XXXXXXXabtnvfrXXXXXXXXXXXXXXXXXXXX\"XXXXXXXXXXXXXXXXXXXXX\
-        XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\\"))
-  (cond
-    ((char? v)
-     (cond (write?
-            (sys:put-char p #\#)
-            (sys:put-char p #\\)
-            (let ((i (char->integer v)))
-              (cond ((and (fx<? i (vector-length chars))
-                          (vector-ref chars i))
-                     => (lambda (str) (put-string p str)))
-                    ((char-unprintable? v)
-                     (sys:put-char p #\x)
-                     (display-hex24 i p))
-                    (else
-                     (sys:put-char p v)))))
-           (else
-            (sys:put-char p v))))
-    ((bytevector? v)
-     (if (memq 'r7rs (print-dialects))
-         (display "#u8(" p)
-         (display "#vu8(" p))
-     (let ((len (bytevector-length v)))
-       (unless (eqv? len 0)
-         (display (bytevector-u8-ref v 0) p)
-         (do ((i 1 (fx+ i 1)))
-             ((fx=? i len))
-           (sys:put-char p #\space)
-           (display (bytevector-u8-ref v i) p))))
-     (sys:put-char p #\)))
-    ((null? v)
-     (sys:put-char p #\()
-     (sys:put-char p #\)))
-    ((boolean? v)
-     (sys:put-char p #\#)
-     (if v (sys:put-char p #\t) (sys:put-char p #\f)))
-    ((eof-object? v)
-     (display "#!eof" p))
-    (($void? v)
-     (display "#<void #x" p)
-     (display (number->string ($void->fixnum v) 16) p)
-     (display ">" p))
-    (($immsym? v)
-     (let ((alphabet     "abcdefghijklmnopqrstuvwxyz-/<=>")
-           (end-alphabet "acdefghklmnopqrstvxy!*+-/08<=>?"))
-       (let ((s ($immsym->fixnum v)))
-         (let ((s (fxarithmetic-shift-right s 5))
-               (c (fx- (fxand s #b11111) 1)))
-           ;; The first character might need to be escaped
-           (let ((ch (string-ref (if (eqv? s 0) end-alphabet alphabet) c)))
-             (if (and write? (or (memv ch '(#\0 #\8))
-                                 (and (not (eqv? s 0)) (memv ch '(#\- #\+)))))
-                 (display-char-escape ch p)
-                 (sys:put-char p ch)))
-           ;; Output the rest of the characters, if there are any
-           (let lp ((s s))
-             (unless (eqv? s 0)
-               (let ((s (fxarithmetic-shift-right s 5))
-                     (c (fx- (fxand s #b11111) 1)))
-                 (cond ((eqv? s 0)
-                        (sys:put-char p (string-ref end-alphabet c)))
-                       (else
-                        (sys:put-char p (string-ref alphabet c))
-                        (lp s))))))))))
-    ((string? v)
-     (if write? (sys:put-char p #\"))
-     (do ((len (string-length v))
-          (i 0 (fx+ i 1)))
-         ((fx=? i len))
-       (let* ((c (string-ref v i))
-              (v (char->integer c)))
-         (cond ((and write? (fx<? v (bytevector-length string-escapes))
-                     (not (eqv? (bytevector-u8-ref string-escapes v)
-                                (char->integer #\X))))
-                (sys:put-char p #\\)
-                (sys:put-char p (integer->char (bytevector-u8-ref string-escapes v))))
-               ((and write? (char-unprintable? c))
-                (display-char-escape c p))
-               (else
-                (sys:put-char p c)))))
-     (if write? (sys:put-char p #\")))
-    ((pair? v)
-     (cond ((and (pair? (cdr v))
-                 (null? (cddr v))
-                 (assq (car v) '((quote . "'")
-                                 (quasiquote . "`")
-                                 (unquote . ",")
-                                 (unquote-splicing . ",@")
-                                 (syntax . "#'")
-                                 (quasisyntax . "#`")
-                                 (unsyntax . "#,")
-                                 (unsyntax-splicing . "#,@"))))
-            => (lambda (a)
-                 (display (cdr a) p)
-                 (display* (cadr v) p write?)))
-           (else
-            (sys:put-char p #\()
-            (let lp ((i v))
-              (unless (null? i)
-                (display* (car i) p write?)
-                (let ((i (cdr i)))
-                  (cond ((null? i))
-                        ((pair? i)
-                         (sys:put-char p #\space)
-                         (lp i))
-                        (else
-                         (sys:put-char p #\space)
-                         (sys:put-char p #\.)
-                         (sys:put-char p #\space)
-                         (display* i p write?))))))
-            (sys:put-char p #\)))))
-    ((vector? v)
-     (sys:put-char p #\#) (sys:put-char p #\()
-     (let ((len (vector-length v)))
-       (unless (eqv? len 0)
-         (display* (vector-ref v 0) p write?)
-         (do ((i 1 (fx+ i 1)))
-             ((fx=? i len))
-           (sys:put-char p #\space)
-           (display* (vector-ref v i) p write?))))
-     (sys:put-char p #\)))
-    ((number? v)
-     ($display-number v p))
-    ((procedure? v)
-     (let ()
-       (define-record-type info
-         (sealed #t)
-         (nongenerative loko-procinfo-555bfd14-d155-420f-a058-8ccd8ab0301e)
-         (fields name (mutable free-length) source label end-label))
-       (let ((info ($procedure-info v)))
-         (cond ((info? info)
-                (if (eqv? (info-free-length info) 0)
-                    (display "#<procedure " p)
-                    (display "#<closure " p))
-                (if (info-name info)
-                    (display (info-name info) p)
-                    (display "(anonymous)" p))
-                (when (info-source info)
-                  (sys:put-char p #\space)
-                  (display (vector-ref (info-source info) 0) p)
-                  (sys:put-char p #\:)
-                  (display (vector-ref (info-source info) 1) p)
-                  (sys:put-char p #\:)
-                  (display (vector-ref (info-source info) 2) p)))
-               (else
-                ;; really shouldn't happen
-                (display "#<procedure>" p)))))
-     (display ">" p))
-    ((port? v)
-     ;; [binary|textual]-[input|output|input/output]-port
-     (display "#<" p)
-     (if (textual-port? v)
-         (display "textual-" p)
-         (display "binary-" p))
-     (if (input-port? v)
-         (if (output-port? v)
-             (display "input/output-port " p)
-             (display "input-port " p))
-         (display "output-port " p))
-     (write (port-id v) p)
-     (display " buffer-mode: " p)
-     (display (port-buffer-mode v) p)
-     (cond ((port-file-descriptor v) =>
-            (lambda (fd)
-              (display " fd: " p)
-              (display fd p))))
-     (when (not (port-buffer v))
-       (display " (closed)" p))
-     (display #\> p))
-    (($box? v)
-     (let ((t ($box-type v)))
-       (cond (($box-header-type-eq? t 'symbol)
-              (cond ((and write? (gensym? v))
-                     ;; Gensym write syntax
-                     (let ((symbol-name (gensym-prefix v))
-                           (unique-string (gensym->unique-string v)))
-                       (display "#{" p)
-                       (display symbol-name p)
-                       (display " |" p)
-                       (display unique-string p)
-                       (display "|}" p)))
-                    (else
-                     (let ((name (symbol->string v)))
-                       (if write?
-                           (write-symbol name p)
-                           (display name p))))))
-             ((record-type-descriptor? t) ;v is a record
-              (let ((writer (record-writer t)))
-                (writer v p write)))
-             (($box-header-type-eq? t 'rtd) ;v is an rtd
-              (display "#<rtd " p)
-              (write ($box-ref v 0) p)
-              (display ">" p))
-             (else
-              (display "#<" p)
-              (display t p)
-              (display ">" p)))))
-    (else
-     (display "#<unknown>" p))))
-
-(define display
-  (case-lambda
-    ((v) (display* v (current-output-port*) #f))
-    ((v p) (display* v p #f))))
-
-(define write
-  (case-lambda
-    ((v)
-     (write v (current-output-port*)))
-    ((v p)
-     (let ((counter -1)
-           (shared (find-cycles v)))
-       (if (eqv? 0 (hashtable-size shared))
-           (display* v p #t)
-           (letrec ((increment!
-                     (lambda ()
-                       (set! counter (fx+ counter 1))
-                       counter)))
-             ;; Cycles were detected.
-             (write/c v p shared increment!)))))))
-
-(define write-shared
-  (case-lambda
-    ((v)
-     (write-shared v (current-output-port*)))
-    ((v p)
-     (let ((counter -1)
-           (shared (find-shared v)))
-       (if (eqv? 0 (hashtable-size shared))
-           (display* v p #t)
-           (letrec ((increment!
-                     (lambda ()
-                       (set! counter (fx+ counter 1))
-                       counter)))
-             ;; Shared structures were detected.
-             (write/c v p shared increment!)))))))
-
-(define write-simple
-  (case-lambda
-    ((v)
-     (write-simple v (current-output-port*)))
-    ((v p)
-     (display* v p #t))))
-
-;; Print with cycles in pairs, vectors and records.
-(define (write/c v p shared increment!)
-  (define (write-prefix id)
-    (sys:put-char p #\#)
-    (display id p)
-    (sys:put-char p #\=))
-  (define (write-ref id)
-    (sys:put-char p #\#)
-    (display id p)
-    (sys:put-char p #\#))
-  (define (number! v)
-    (let ((id (hashtable-ref shared v #f)))
-      (when (eq? id 'must-assign)
-        (let ((id (increment!)))
-          (write-prefix id)
-          (hashtable-set! shared v id)))
-      id))
-  (let ((id (number! v)))
-    (cond
-      ((fixnum? id)
-       (write-ref id))
-      ((pair? v)
-       (cond ((and (pair? (cdr v))
-                   (null? (cddr v))
-                   (assq (car v) '((quote . "'")
-                                   (quasiquote . "`")
-                                   (unquote . ",")
-                                   (unquote-splicing . ",@")
-                                   (syntax . "#'")
-                                   (quasisyntax . "#`")
-                                   (unsyntax . "#,")
-                                   (unsyntax-splicing . "#,@"))))
-              => (lambda (a)
-                   (display (cdr a) p)
-                   (write/c (cadr v) p shared increment!)))
-             (else
-              ;; FIXME: cycles are not detected here
-              (sys:put-char p #\()
-              (let lp ((i v))
-                (unless (null? i)
-                  (write/c (car i) p shared increment!)
-                  (let ((i (cdr i)))
-                    (cond ((null? i))
-                          ((pair? i)
-                           (let ((id (number! i)))
-                             (cond ((fixnum? id)
-                                    (sys:put-char p #\space)
-                                    (sys:put-char p #\.)
-                                    (sys:put-char p #\space)
-                                    (write-ref id))
-                                   (else
-                                    (sys:put-char p #\space)
-                                    (lp i)))))
-                          (else
-                           (sys:put-char p #\space)
-                           (sys:put-char p #\.)
-                           (sys:put-char p #\space)
-                           (write/c i p shared increment!))))))
-              (sys:put-char p #\)))))
-      ((vector? v)
-       (sys:put-char p #\#) (sys:put-char p #\()
-       (let ((len (vector-length v)))
-         (unless (eqv? len 0)
-           (write/c (vector-ref v 0) p shared increment!)
-           (do ((i 1 (fx+ i 1)))
-               ((fx=? i len))
-             (sys:put-char p #\space)
-             (write/c (vector-ref v i) p shared increment!))))
-       (sys:put-char p #\)))
-      ((record? v)
-       (let* ((t ($box-type v))
-              (writer (record-writer t)))
-         (writer v p (lambda (v p) (write/c v p shared increment!)))))
-      (else
-       (write v p)))))
-
-(define (open-textual-null-port)
-  (define (write! _buf _start count) count)
-  (define (read! _buf _start _count) 0)
-  (make-custom-textual-input/output-port "*null*" read! write! #f #f #f))
-
-;; Build a hashtable that maps objects to 'must-assign if they appear
-;; inside themselves.
-(define (find-cycles v)
-  (define dummy (open-textual-null-port))
-  (let ((s (make-eq-hashtable)))
-    (let f ((v v))
-      (when (or (pair? v) (vector? v) (record? v))
-        (cond ((hashtable-ref s v #f) =>
-               (lambda (id)
-                 (when (eq? id 'unassigned)
-                   (hashtable-set! s v 'must-assign))))
-              ((pair? v)
-               (hashtable-set! s v 'unassigned)
-               (f (car v))
-               (f (cdr v)))
-              ((vector? v)
-               (when (fxpositive? (vector-length v))
-                 (hashtable-set! s v 'unassigned)
-                 (vector-for-each f v)))
-              ((record? v)
-               (hashtable-set! s v 'unassigned)
-               (let* ((t ($box-type v))
-                      (writer (record-writer t)))
-                 (writer v dummy (lambda (v _) (f v))))))
-        (when (eq? (hashtable-ref s v #f) 'unassigned)
-          ;; The object does not contain a reference to itself.
-          (hashtable-set! s v #f))))
-    s))
-
-;; Build a hashtable that maps (some) objects to 'must-assign if they
-;; appear more than once in the structure.
-(define (find-shared v)
-  (define dummy (open-textual-null-port))
-  (let ((s (make-eq-hashtable)))
-    (let f ((v v))
-      (when (or (pair? v)
-                (and (vector? v) (not (eqv? 0 (vector-length v))))
-                (record? v)
-                (and (string? v) (not (eqv? 0 (string-length v)))))
-        (cond ((hashtable-ref s v #f) =>
-               (lambda (id)
-                 (when (eq? id 'unassigned)
-                   (hashtable-set! s v 'must-assign))))
-              ((pair? v)
-               (hashtable-set! s v 'unassigned)
-               (f (car v))
-               (f (cdr v)))
-              ((vector? v)
-               (when (fxpositive? (vector-length v))
-                 (hashtable-set! s v 'unassigned)
-                 (vector-for-each f v)))
-              ((record? v)
-               (hashtable-set! s v 'unassigned)
-               (let* ((t ($box-type v))
-                      (writer (record-writer t)))
-                 (writer v dummy (lambda (v _) (f v)))))
-              ((string? v)
-               (hashtable-set! s v 'unassigned)))))
-    s))
+;; See (loko runtime io-printer) for the printer.
 
 ;;; File system
 

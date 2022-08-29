@@ -61,6 +61,7 @@
         "loko/queues"
         "loko/runtime/logging"
         "loko/runtime/fibers"
+        "loko/runtime/io-printer"
         "loko/runtime/io-tc"
         "loko/runtime/io"
         "loko/runtime/pretty"

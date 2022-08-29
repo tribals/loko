@@ -44,7 +44,7 @@ All the bugs are mine. -- weinholt
   (import
     (rnrs)
     (rnrs mutable-strings)
-    (only (loko runtime io) find-cycles write-simple))
+    (only (loko runtime io-printer) find-cycles write-simple))
 
 (define (generic-write obj width use-simple-write output)
   (define (read-macro? l)

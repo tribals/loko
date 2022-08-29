@@ -1088,6 +1088,8 @@
     (port-file-descriptor      ^)       ;for SRFI-170
     (port-file-descriptor-set! ^)       ;for SRFI-170
     (port-buffer-mode-set!     ^)       ;for SRFI-170
+    (port-name                 ^)       ;Chez compatible
+    (port-closed?              ^)       ;Chez compatible
     (parameterize              ^)       ;Chez-style (not SRFI-39)
     (make-parameter            ^)       ;Chez-style (not SRFI-39)
     (record-writer             ^)       ;Chez-style record writers
