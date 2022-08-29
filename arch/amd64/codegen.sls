@@ -876,9 +876,11 @@
       r1))
 
   (define (cg-void ctxt)
-    (let ((r (reg)))
-      (emit `(mov ,r (+ (<< $ ,(shift 'void)) ,(tag 'void))))
-      r))
+    (if (eq? ctxt 'value)
+        (let ((r (reg)))
+          (emit `(mov ,r (+ (<< $ ,(shift 'void)) ,(tag 'void))))
+          r)
+        'bug:void))
 
   (define (cg-source src)
     (when (const? src)
