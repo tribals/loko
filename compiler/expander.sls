@@ -1257,6 +1257,7 @@
     ($fx*/false               $p)
     ($fxquo+rem               $p)
     ($fxasl/false             $p)
+    ($box                     $p)
     ($box?                    $p)
     ($make-box                $p)
     ($box-type                $p)

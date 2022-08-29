@@ -1962,7 +1962,7 @@
                   `(or ,ret ,rlength))
             ret)]))
 
-      (($record)
+      (($record $box)
        (match operand*
          [(rtd . field-op*)
           (let* ((rtd-reg (reg))

@@ -156,12 +156,11 @@
       (find-bootstrap-symbol s)
       (hashtable-ref *interned* s #f)
       (let* ((hash (string-hash* s))
-             (sym ($make-box ($make-box-header 'symbol #t #b000 LENGTH-SYMBOL) LENGTH-SYMBOL)))
-        (let ((s^ (string-copy s))) ;TODO: make immutable
-          ($box-set! sym SYMBOL-NAME s^)
-          ($box-set! sym SYMBOL-HASH hash)
-          (hashtable-set! *interned* s^ sym)
-          sym))))
+             (s^ (string-copy s))       ;TODO: make immutable
+             (sym ($box ($make-box-header 'symbol #t #b000 LENGTH-SYMBOL)
+                        s^ hash)))
+        (hashtable-set! *interned* s^ sym)
+        sym)))
 
 (define ($symbol-hash s)
   (cond (($immsym? s)
@@ -210,12 +209,12 @@
                     (else
                      (error 'gensym "This procedure needs a string or a symbol"
                             prefix)))))
-       (let ((ret ($make-box ($make-box-header 'symbol #t #b010 LENGTH-GENSYM) LENGTH-GENSYM)))
-         ($box-set! ret SYMBOL-NAME p)
-         ($box-set! ret SYMBOL-HASH #f)   ;generated later
-         ($box-set! ret SYMBOL-UNIQUE #f) ;generated later
-         ($box-set! ret SYMBOL-VALUE/IDX *unbound-hack*)
-         ret)))))
+       (let ((name p)
+             (hash #f)                  ;generated later
+             (unique #f)                ;generated later
+             (value/idx *unbound-hack*))
+         ($box ($make-box-header 'symbol #t #b010 LENGTH-GENSYM)
+               name hash unique value/idx))))))
 
 (define (gensym-from-bootstrap? symbol)
   (eqv? 1 (fxand 1 ($box-header-value ($box-type symbol)))))

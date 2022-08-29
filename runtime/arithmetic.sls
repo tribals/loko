@@ -37,8 +37,9 @@ These predicates on heap-allocated numbers should be easily open coded:
 All heap-allocated numbers are created with:
 
    ($make-box ($make-box-header type refs? value length) length)
+   ($box ($make-box-header type refs? value length) field* ...)
 
-The type field is one of .
+The type field is one of the btags from tools/typetags.py.
 
 The value field encodes these predicates:
 
@@ -2831,14 +2832,12 @@ complex?, so no flag is needed.
   (define make-int
     (case-lambda
       ((len sign . _)
-       (let ((i ($make-box ($make-box-header 'bignum #t
-                                             (fxior number:exact? number:real?)
-                                             3)
-                           3)))
-         ($box-set! i 0 len)
-         ($box-set! i 1 sign)
-         ($box-set! i 2 (make-vector len 0))
-         i))))
+       ($box ($make-box-header 'bignum #t
+                               (fxior number:exact? number:real?)
+                               3)
+             len
+             sign
+             (make-vector len 0)))))
   (define ø (make-int 0 1))
   (define (int? obj)
     (and ($box? obj)

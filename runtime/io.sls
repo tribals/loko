@@ -288,9 +288,7 @@
            #`(begin
                (define make
                  (prot (lambda (flagval arg* ...)
-                         (let ((b ($make-box ($make-box-header 'name #t flagval len) len)))
-                           ($box-set! b idx* arg*) ...
-                           b))))
+                         ($box ($make-box-header 'name #t flagval len) arg* ...))))
                (define (pred obj)
                  (and ($box? obj)
                       ($box-header-type-eq? ($box-type obj) 'name)))
