@@ -42,7 +42,7 @@
     mv-values? make-mv-values mv-values-expr* mv-values-source
     tagbody? make-tagbody tagbody-label tagbody-body tagbody-source
     goto? make-goto goto-label goto-source
-    infer? make-infer infer-expr infer-facts
+    infer? make-infer infer-expr infer-facts set-infer-facts!
 
     artd? make-artd
     artd-name artd-parent artd-uid artd-sealed?
@@ -370,7 +370,7 @@
           ((const? x)
            `(quote ,(strip-gensyms (const-value x))))
           ((infer? x)
-           `(the ,(car (infer-facts x))
+           `(the ,@(reverse (infer-facts x))
                  ,(pass (infer-expr x))))
           ((ref? x)
            (pass (ref-name x)))

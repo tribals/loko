@@ -236,6 +236,16 @@
              (const? (infer-expr x))
              (fixnum? (const-value (infer-expr x))))))
 
+  (define (inferred-positive-fixnum? x)
+    (or (and (const? x)
+             (let ((v (const-value x)))
+               ;; TODO: use target-fixnum?.
+               (and (fixnum? v) (positive? v))))
+        (and (infer? x)
+             (let ((facts (infer-facts x)))
+               (and (memq 'positive facts)
+                 (memq 'fixnum facts))))))
+
   (define (constant-char? x)
     (or (and (const? x)
              (char? (const-value x)))
@@ -1423,9 +1433,19 @@
          (else
           (cg-primcall-proc label name operand* ctxt env tail?))))
       ((fxmod)
-       ;; TODO: (eqv? (bitwise-bit-count d) 1), and d for
-       ;; (least-fixnum), -1, and 1 are easy.
        (cond
+         ((and (eqv? (length operand*) 2)
+               (inferred-positive-fixnum? (car operand*))
+               (constant-fixnum? (cadr operand*))
+               (positive? (constant-value (cadr operand*)))
+               (eqv? 1 (bitwise-bit-count (constant-value (cadr operand*)))))
+          ;; fxmod of a positive number with known power-of-two divisor.
+          (let ((n (constant-value (cadr operand*)))
+                (r (reg)))
+            (emit `(mov ,r ,(cg (car operand*) 'value env #f)))
+            (cg-check-fixnum? r (car operand*))
+            (emit `(and ,r ,(immediate (- n 1))))
+            r))
          ((and (= (length operand*) 2)
                (constant-fixnum? (cadr operand*))
                ;; Forbidden: (least-fixnum), -1, 0, 1

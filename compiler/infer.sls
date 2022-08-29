@@ -17,6 +17,7 @@
   (import
     (loko compiler recordize)
     (rename (loko runtime utils) (map-in-order map))
+    (loko match)
     (except (rnrs) map)
     (rnrs mutable-pairs))
 
@@ -42,6 +43,20 @@
       (make-infer dst (infer-facts src))
       dst))
 
+(define (constant? x)
+  (or (const? x)
+      (and (infer? x)
+           (const? (infer-expr x)))))
+
+(define (inferred-positive-fixnum? x)
+  (or (and (constant? x)
+           (let ((v (constant-value x)))
+             (and (target-fixnum? v) (positive? v))))
+      (and (infer? x)
+           (let ((facts (infer-facts x)))
+             (and (memq 'positive facts)
+                  (memq 'fixnum facts))))))
+
 (define (constant-positive-fixnum? x)
   (and (infer? x)
        (let ((e (infer-expr x)))
@@ -58,6 +73,11 @@
                        (or (fx=? i (vector-length v))
                            (and (target-fixnum? (vector-ref v i))
                                 (lp (fx+ i 1)))))))))))
+
+(define (constant-value x)
+  (if (infer? x)
+      (constant-value (infer-expr x))
+      (const-value x)))
 
 (define (pass-infer x)
   (define who 'pass-infer)
@@ -110,7 +130,7 @@
                  ((integer->char)
                   (infer x^ 'char))
                  ((char->integer)
-                  (infer x^ 'fixnum))
+                  (make-infer x^ (list 'fixnum 'positive)))
                  ((string-ref)
                   (infer x^ 'char))
                  ((bytevector-length string-length vector-length
@@ -138,7 +158,7 @@
                  ((bytevector-ieee-single-native-ref
                    bytevector-ieee-single-ref)
                   (infer x^ 'flonum))
-                 ((fxmax fxmin fx+ fx* fx- fxdiv fxmod fxdiv0 fxmod0
+                 ((fxmax fxmin fx+ fx* fx- fxdiv0 fxmod0
                          fxnot fxand fxior fxxor fxif
                          fxcopy-bit fxbit-field fxcopy-bit-field
                          fxarithmetic-shift fxarithmetic-shift-left
@@ -146,6 +166,10 @@
                          fxrotate-bit-field fxreverse-bit-field
                          fxfirst-bit-set fxlength)
                   (infer x^ 'fixnum))
+                 ((fxdiv fxmod)
+                  (if (for-all inferred-positive-fixnum? operand*^)
+                      (make-infer x^ (list 'fixnum 'positive))
+                      (infer x^ 'fixnum)))
                  ((real->flonum flmax flmin fl+ fl* fl- fl/ flabs fldiv flmod
                                 fldiv0 flmod0 flnumerator fldenominator
                                 flfloor flceiling fltruncate flround
@@ -164,6 +188,17 @@
                   (if (exists constant-positive-fixnum? operand*^)
                       (infer x^ 'fixnum)
                       x^))
+                 ((bitwise-bit-field)
+                  (match operand*^
+                    [(_ (? constant-positive-fixnum? start^)
+                        (? constant-positive-fixnum? end^))
+                     (let ((start (constant-value start^))
+                           (end (constant-value end^)))
+                       (cond ((and (<= start end)
+                                   (< (- end start) (fixnum-width))
+                                   (infer x^ 'fixnum)))
+                             (else x^)))]
+                    [_ x^]))
                  ;; Loko stuff.
                  ((syscall bytevector-address
                            $immsym->fixnum
@@ -197,7 +232,9 @@
            (let ((v (const-value x)))
              (cond
                ((target-fixnum? v)
-                (infer x 'fixnum))
+                (if (positive? v)
+                    (make-infer x (list 'fixnum 'positive))
+                    (infer x 'fixnum)))
                ((flonum? v)
                 (infer x 'flonum))
                ;; ((char? v)
@@ -236,10 +273,22 @@
                (when (or (not (infer? rhs))
                          (not (equal? (infer-facts v)
                                       (infer-facts rhs))))
-                 ;; XXX: The new value of the variable does not
-                 ;; agree with the original, so forget about the
-                 ;; original fact.
-                 (set-car! (infer-facts v) 'object)))
+                 (let ((facts (infer-facts v)))
+                   ;; TODO: It would be better to not put
+                   ;; infers on constants.
+                   (when (constant? v)
+                     (set-infer-facts! v (map values (infer-facts v))))
+                   (when (constant? rhs)
+                     (set-infer-facts! rhs (map values (infer-facts rhs))))
+                   (cond
+                     ((and (infer? rhs)
+                           (eq? (car (infer-facts v))
+                                (car (infer-facts rhs))))
+                      ;; (fixnum positive) is rewritten to (fixnum)
+                      (set-cdr! facts '()))
+                     (else
+                      (set-car! facts 'object)
+                      (set-cdr! facts '()))))))
              (make-mutate (mutate-name x) rhs)))
           (else
            (error who "Unknown type" x))))
