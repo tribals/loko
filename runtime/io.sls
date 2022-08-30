@@ -363,9 +363,7 @@
 (define (port-closed? p)
   (not (port-buffer p)))
 
-(define (port-buffer-mode p)
-  (unless (port? p)
-    (assertion-violation 'port-buffer-mode "Expected a port" p))
+(define ($port-buffer-mode p)
   (let ((mode (fxand BUFFER-MODE-MASK (port-flags p))))
     (cond ((eqv? mode BUFFER-MODE-NONE) 'none)
           ((eqv? mode BUFFER-MODE-LINE) 'line)
@@ -490,7 +488,7 @@
          (binp ($clone/close-port binp tc)))
     (let ((p (transcode-port id binp tc)))
       (port-file-descriptor-set! p (port-file-descriptor binp))
-      ($port-buffer-mode-set! p (port-buffer-mode binp))
+      ($port-buffer-mode-set! p ($port-buffer-mode binp))
       p)))
 
 ;;; Predicates and general stuff
@@ -989,7 +987,7 @@
 
 (define (output-port-buffer-mode p)
   (assert (output-port? p))
-  (port-buffer-mode p))
+  ($port-buffer-mode p))
 
 ;; open-file-output-port is defined elsewhere.
 
@@ -1107,16 +1105,14 @@
   (unless (output-port-open? p)
     (assertion-violation who "Expected an open port" p u8))
   (flush-output-port p)
-  (bytevector-u8-set! (port-buffer p) 0 u8)
-  (port-buffer-wpos-set! p 1)
-  (case (port-buffer-mode p)
-    ((none)
-     (flush-output-port p)))
-  (unless (eq? (port-buffer-mode p) 'none)
-    (let ((buf (port-buffer p)))
-      (port-buffer-wend-set! p (if (string? buf)
-                                   (string-length buf)
-                                   (bytevector-length buf))))))
+  (bytevector-u8-set! ($port-buffer p) 0 u8)
+  ($port-buffer-wpos-set! p 1)
+  (if (eqv? BUFFER-MODE-NONE (fxand BUFFER-MODE-MASK (port-flags p)))
+      (flush-output-port p)
+      (let ((buf (port-buffer p)))
+        ($port-buffer-wend-set! p (if (string? buf)
+                                      (string-length buf)
+                                      (bytevector-length buf))))))
 
 (define (put-u8 p u8)
   (unless (binary-output-port? p)
@@ -1297,18 +1293,18 @@
 (define *stdout-bufmode* (buffer-mode line))
 
 (define (standard-input-port)
-  (let ((p (make-custom-binary-input-port "*stdin*" *stdin-read* #f #f #f)))
+  (let ((p (sys:make-custom-binary-input-port "*stdin*" *stdin-read* #f #f #f)))
     (port-file-descriptor-set! p 0)
     p))
 
 (define (standard-output-port)
-  (let ((p (make-custom-binary-output-port "*stdout*" *stdout-write* #f #f #f)))
+  (let ((p (sys:make-custom-binary-output-port "*stdout*" *stdout-write* #f #f #f)))
     (port-file-descriptor-set! p 1)
     ($port-buffer-mode-set! p *stdout-bufmode*)
     p))
 
 (define (standard-error-port)
-  (let ((p (make-custom-binary-output-port "*stderr*" *stderr-write* #f #f #f)))
+  (let ((p (sys:make-custom-binary-output-port "*stderr*" *stderr-write* #f #f #f)))
     (port-file-descriptor-set! p 2)
     ($port-buffer-mode-set! p (buffer-mode line))
     p))
