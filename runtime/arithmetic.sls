@@ -36,7 +36,6 @@ These predicates on heap-allocated numbers should be easily open coded:
 
 All heap-allocated numbers are created with:
 
-   ($make-box ($make-box-header type refs? value length) length)
    ($box ($make-box-header type refs? value length) field* ...)
 
 The type field is one of the btags from tools/typetags.py.
@@ -141,17 +140,10 @@ complex?, so no flag is needed.
 (define (ratnum-n x) (assert (ratnum? x)) ($box-ref x 0))
 (define (ratnum-d x) (assert (ratnum? x)) ($box-ref x 1))
 
-(define (%make-ratnum n d)
-  ;; Don't use this directly, use make-ratnum. (Unless, of course,
-  ;; you really need a ratnum).
-  (when (eqv? d 0)
-    (error 'make-ratnum "Attempt to make a ratnum with zero denominator" n d))
-  (let ((ret ($make-box ($make-box-header 'ratnum #t (fxior number:exact? number:real?) 2) 2)))
-    ($box-set! ret 0 n)
-    ($box-set! ret 1 d)
-    ret))
-
 (define (make-ratnum num den)
+  (define (%make-ratnum n d)
+    ($box ($make-box-header 'ratnum #t (fxior number:exact? number:real?) 2)
+          n d))
   (unless (or (fixnum? num) (int? num))
     (error 'make-ratnum "Internal error: bad numerator" num den))
   (unless (or (fixnum? den) (int? den))
@@ -160,7 +152,6 @@ complex?, so no flag is needed.
   (if (eqv? den 1)
       num
       (let ((d (gcd num den)))
-        ;; FIXME: maybe check for d=0.
         (let-values (((num* z0) (div-and-mod num d))
                      ((den* z1) (div-and-mod den d)))
           (unless (and (eqv? z0 0) (eqv? z1 0))
@@ -191,17 +182,13 @@ complex?, so no flag is needed.
      (assert (and (real? r) (real? i)))
      (cond
        ((or (flonum? r) (flonum? i))
-        (let ((ret ($make-box ($make-box-header 'rcompnum #t (fxior number:compnum?) 2) 2)))
-          (let ((r (inexact r))
-                (i (inexact i)))
-            ($box-set! ret 0 r)
-            ($box-set! ret 1 i)
-            ret)))
+        (let ((r (inexact r))
+              (i (inexact i)))
+          ($box ($make-box-header 'rcompnum #t (fxior number:compnum?) 2)
+                r i)))
        (else
-        (let ((ret ($make-box ($make-box-header 'rcompnum #t (fxior number:compnum? number:exact?) 2) 2)))
-          ($box-set! ret 0 r)
-          ($box-set! ret 1 i)
-          ret))))))
+        ($box ($make-box-header 'rcompnum #t (fxior number:compnum? number:exact?) 2)
+              r i))))))
 
 (define (pcompnum? obj)               ;polar complex number
   (and ($box? obj)
@@ -210,33 +197,30 @@ complex?, so no flag is needed.
 (define (pcompnum-a x) (assert (pcompnum? x)) ($box-ref x 1))
 
 (define (make-pcompnum m a)
+  (define (%make-pcompnum m a)
+    ($box ($make-box-header 'pcompnum #t
+                            (if (flonum? m)
+                                number:compnum?
+                                (fxior number:compnum? number:exact?))
+                            2)
+          m a))
   (assert (and (real? m) (real? a)))
   (let lp ((m m) (a a))
-    (let ((p (lambda (m a)
-               (let ((ret ($make-box ($make-box-header 'pcompnum #t
-                                                       (if (flonum? m)
-                                                           number:compnum?
-                                                           (fxior number:compnum? number:exact?))
-                                                       2)
-                                     2)))
-                 ($box-set! ret 0 m)
-                 ($box-set! ret 1 a)
-                 ret))))
-      (cond ((eqv? a 0)
-             m)
-            ((not (and (>= a 0) (< a (* 2 pi))))
-             ;; Limit the polar angle to [0,2π). If it's ever outside
-             ;; this interval then it becomes inexact.
-             (lp m (flmod (inexact a) (* 2 pi))))
-            ((or (negative? m) (eqv? m -0.0))
-             ;; Let's keep the magnitude non-negative.
-             (lp (abs m) (+ a pi)))
-            ((flonum? m)
-             (p m (inexact a)))
-            ((flonum? a)
-             (p (inexact m) a))
-            (else
-             (p m a))))))
+    (cond ((eqv? a 0)
+           m)
+          ((not (and (>= a 0) (< a (* 2 pi))))
+           ;; Limit the polar angle to [0,2π). If it's ever outside
+           ;; this interval then it becomes inexact.
+           (lp m (flmod (inexact a) (* 2 pi))))
+          ((or (negative? m) (eqv? m -0.0))
+           ;; Let's keep the magnitude non-negative.
+           (lp (abs m) (+ a pi)))
+          ((flonum? m)
+           (%make-pcompnum m (inexact a)))
+          ((flonum? a)
+           (%make-pcompnum (inexact m) a))
+          (else
+           (%make-pcompnum m a)))))
 
 (define (compnum? obj)
   (and ($box? obj)
