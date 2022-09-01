@@ -314,11 +314,11 @@ complex?, so no flag is needed.
       (define bias 1023)
       (define p 53)
       (define w 11)
-      (let ((S (bitwise-bit-field bits 63 64))
-            (E (bitwise-bit-field bits 52 63))
-            (T (bitwise-bit-field bits 0 52)))
+      (let ((S (sys:bitwise-bit-field bits 63 64))
+            (E (sys:bitwise-bit-field bits 52 63))
+            (T (sys:bitwise-bit-field bits 0 52)))
         (cond
-          ((and (fx=? E (- (expt 2 w) 1)))
+          ((and (fx=? E (- (sys:expt 2 w) 1)))
            (put-char port (if (eqv? S 1) #\- #\+))
            (put-string port (if (not (eqv? T 0)) "nan.0" "inf.0")))
           ((and (eqv? E 0) (eqv? T 0))
@@ -329,7 +329,7 @@ complex?, so no flag is needed.
            (when (eqv? S 1)
              (put-char port #\-))
            (let ((e (if (eqv? E 0) E (- E bias 52)))
-                 (f (if (eqv? E 0) T (bitwise-ior T (fxarithmetic-shift-left 1 (- p 1))))))
+                 (f (if (eqv? E 0) T (fxior T (fxarithmetic-shift-left 1 (- p 1))))))
              (let ((x* (flonum->digits (flabs n) f e)))
                ;; TODO: Show mantissa width (|20 etc) when it's less
                ;; than the full precision of a flonum.
