@@ -292,21 +292,37 @@
       ((memv member memq)
        (match operand*
          ((val (? const? lst))
-          (and (eq-able? (const-value lst))
-               (match (const-value lst)
-                 (() (C '#f))
-                 ((x) (make-test* (F 'eq? val (C x)) lst (C '#f) ctxt env ec sc))
-                 ((x y)
-                  (if (ref? val)
-                      (make-test* (F 'eq? val (C x))
-                                  lst
-                                  (make-test* (F 'eq? val (C y))
-                                              (C (list y))
-                                              (C '#f)
-                                              ctxt env ec sc)
-                                  ctxt env ec sc)
-                      (apply F 'memq operand*)))
-                 (_ (apply F 'memq operand*)))))
+          (cond ((eq-able? (const-value lst))
+                 (match (const-value lst)
+                   (() (C '#f))
+                   ((x) (make-test* (F 'eq? val (C x))
+                                    lst
+                                    (C '#f)
+                                    ctxt env ec sc))
+                   (y*
+                    (if (match y* [(_a _b _c _d . _) #t] [_ #f])
+                        (F 'fast-memq val lst)
+                        (let* ((var (if (ref? val)
+                                        (ref-name val)
+                                        (fresh-residual-variable
+                                         (symbol->variable 'memqinline))))
+                               (body
+                                (let lp ((y* y*))
+                                  (cond
+                                    ((null? y*)
+                                     (C #f))
+                                    (else
+                                     (make-test* (F 'eq? (make-ref var) (C (car y*)))
+                                                 (C y*)
+                                                 (lp (cdr y*))
+                                                 ctxt env ec sc))))))
+                          (if (ref? val)
+                              body
+                              (make-bind (list var) (list val) body)))))))
+                ((and (eq? 'memq (primref-name e))
+                      (list? (const-value lst)))
+                 (F 'fast-memq val lst))
+                (else #f)))
          (_ #f)))
       ((eqv? equal?)
        (match operand*

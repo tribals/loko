@@ -1109,6 +1109,7 @@
     (raise-mutator-error)
     (make-record-type-descriptor/nongenerative)
     (make-record-type-descriptor/generative)
+    (fast-memq)
 
     ;; The (loko system r7rs) library.
     ;; Users should use these via (scheme base) or (scheme write).

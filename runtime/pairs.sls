@@ -19,7 +19,8 @@
     memp member memv memq
     assp assoc assv assq
     cons*
-    set-car! set-cdr!)
+    set-car! set-cdr!
+    fast-memq)
   (import
     (except (rnrs)
             pair? cons
@@ -672,6 +673,31 @@
 (define-member member obj (lambda (x) x) (lambda (x) (equal? obj x)))
 (define-member memv obj (lambda (x) x) (lambda (x) (eqv? obj x)))
 (define-member memq obj (lambda (x) x) (lambda (x) (eq? obj x)))
+
+;; Unrolled memq that does not check for non-lists. Unrolling should
+;; help the branch predictor.
+(define (fast-memq x lst)
+  (if (null? lst)
+      #f
+      (if (eq? (car lst) x)
+          lst
+          (let ((lst (cdr lst)))
+            (if (null? lst)
+                #f
+                (if (eq? (car lst) x)
+                    lst
+                    (let ((lst (cdr lst)))
+                      (if (null? lst)
+                          #f
+                          (if (eq? (car lst) x)
+                              lst
+                              (let lp ((lst (cdr lst)))
+                                (if (null? lst)
+                                    #f
+                                    (if (eq? (car lst) x)
+                                        lst
+                                        (let ((lst (cdr lst)))
+                                          (lp lst))))))))))))))
 
 (define-syntax define-assoc
   (lambda (x)
