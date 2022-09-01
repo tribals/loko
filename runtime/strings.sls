@@ -128,7 +128,7 @@
         ""
         (do ((new ($make-string len))
              (i 0 (fx+ i 1))
-             (j start (fx+ j 1)))
+             (j (fx+ start 0) (fx+ j 1)))
             ((fx=? i len) new)
           (string-set! new i (string-ref string j))))))
 
@@ -142,11 +142,12 @@
              (x* x* (cdr x*))
              (n 0 (fx+ n (string-length (car x*)))))
             ((null? x*) str)
-          (do ((s (car x*))
-               (i 0 (fx+ i 1))
-               (j n (fx+ j 1)))
-              ((fx=? i (string-length s)))
-            (string-set! str j (string-ref s i)))))))
+          (let* ((s (car x*))
+                 (len (string-length s)))
+            (do ((i 0 (fx+ i 1))
+                 (j n (fx+ j 1)))
+                ((fx=? i len))
+              (string-set! str j (string-ref s i))))))))
 
 (define (string->list s)
   (do ((i (fx- (string-length s) 1) (fx- i 1))
