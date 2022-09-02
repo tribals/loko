@@ -1359,12 +1359,15 @@ complex?, so no flag is needed.
   (cond ((fixnum? x) (fxzero? x))
         ((flonum? x) (fl=? x 0.0))
         ((ratnum? x) #f)
-        ((int? x) #f)                 ;should never happen
         ((rcompnum? x)
-         (and (zero? (rcompnum-r x))
-              (zero? (rcompnum-i x))))
+         (let ((r (rcompnum-r x))
+               (i (rcompnum-i x)))
+           (and (or (eqv? r 0) (and (flonum? r) (fl=? r 0.0)))
+                (or (eqv? i 0) (and (flonum? i) (fl=? i 0.0))))))
         ((pcompnum? x)
-         (zero? (pcompnum-m x)))
+         (let ((m (pcompnum-m x)))
+           (or (eqv? m 0) (and (flonum? m) (fl=? m 0.0)))))
+        ((int? x) #f)
         (else
          (assertion-violation 'zero? "Expected a number" x))))
 
