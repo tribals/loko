@@ -327,7 +327,7 @@
 
    id
    (mutable file-descriptor)            ;fd or #f
-   transcoder
+   (mutable transcoder)
    (mutable cvar)
    (mutable reader)
    (mutable at-eof))
@@ -456,7 +456,7 @@
                          (port-extractor p)
 
                          (port-id p)
-                         tc)))
+                         #f)))
     (port-buffer-rpos-set! ret (port-buffer-rpos p))
     (port-buffer-rend-set! ret (port-buffer-rend p))
     (port-buffer-wpos-set! ret (port-buffer-wpos p))
@@ -489,6 +489,7 @@
     (let ((p (transcode-port id binp tc)))
       (port-file-descriptor-set! p (port-file-descriptor binp))
       ($port-buffer-mode-set! p ($port-buffer-mode binp))
+      ($port-transcoder-set! p tc)
       p)))
 
 ;;; Predicates and general stuff
