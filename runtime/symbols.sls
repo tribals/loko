@@ -82,17 +82,16 @@
     (assertion-violation 'string-ref "Expected a non-negative fixnum" (symbol->string v) k))
   (cond
     (($immsym? v)
-     (let* ((s (if (fx>=? k (fxdiv (fixnum-width) 5))
-                   0
-                   (fxarithmetic-shift-right ($immsym->fixnum v) (fx* 5 k))))
+     (let ((len (fxdiv (fx+ 4 (fxlength ($immsym->fixnum v))) 5)))
+       (unless (fx<? k len)
+         (assertion-violation 'string-ref "The string index is out of range"
+                              (symbol->string v) k)))
+     (let* ((s (fxarithmetic-shift-right ($immsym->fixnum v) (fx* 5 k)))
             (c (fx- (fxand s #b11111) 1))
             (s^ (fxarithmetic-shift-right s 5)))
-       (cond ((eqv? s 0)
-              (assertion-violation 'string-ref "The string index is out of range" (symbol->string v) k))
-             ((eqv? s^ 0)
-              (string-ref end-alphabet c))
-             (else
-              (string-ref alphabet c)))))
+       (if (eqv? s^ 0)
+           (string-ref end-alphabet c)
+           (string-ref alphabet c))))
     ((and ($box? v)
           ($box-header-type-eq? ($box-type v) 'symbol))
      (when (and (gensym? v) (not ($box-ref v SYMBOL-NAME)))
