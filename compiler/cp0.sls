@@ -442,6 +442,20 @@
                       [else #f])]
                    [else #f])))]
          [_ #f]))
+      ((string-length)
+       (match operand*
+         [((? funcall? v))
+          (let ([op (funcall-operator v)])
+            (and (primref? op)
+                 (case (primref-name op)
+                   [(symbol->string)
+                    ;; (string-length (symbol->string sym)) => (symbol-length sym)
+                    (match (funcall-operand* v)
+                      [(sym)
+                       (F 'symbol-length sym)]
+                      [else #f])]
+                   [else #f])))]
+         [_ #f]))
       ((bytevector-s16-ref bytevector-u16-ref
         bytevector-s32-ref bytevector-u32-ref
         bytevector-s64-ref bytevector-u64-ref

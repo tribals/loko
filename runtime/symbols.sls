@@ -9,7 +9,7 @@
 (library (loko runtime symbols)
   (export
     symbol? symbol->string symbol=? string->symbol
-    symbol-ref
+    symbol-ref symbol-length
 
     symbol-hash $symbol-hash
 
@@ -98,6 +98,18 @@
      (when (and (gensym? v) (not ($box-ref v SYMBOL-NAME)))
        ($gensym-generate-names! v))
      (string-ref ($box-ref v SYMBOL-NAME) k))
+    (else
+     (assertion-violation 'symbol->string "Expected a symbol" v))))
+
+(define (symbol-length v)
+  (cond
+    (($immsym? v)
+     (fxdiv (fx+ 4 (fxlength ($immsym->fixnum v))) 5))
+    ((and ($box? v)
+          ($box-header-type-eq? ($box-type v) 'symbol))
+     (when (and (gensym? v) (not ($box-ref v SYMBOL-NAME)))
+       ($gensym-generate-names! v))
+     (string-length ($box-ref v SYMBOL-NAME)))
     (else
      (assertion-violation 'symbol->string "Expected a symbol" v))))
 

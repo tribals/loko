@@ -1105,6 +1105,7 @@
     ;; Procedures that cp0 can emit calls to
     (bitwise-lsr)
     (symbol-ref)
+    (symbol-length)
     (raise-accessor-error)
     (raise-mutator-error)
     (make-record-type-descriptor/nongenerative)
