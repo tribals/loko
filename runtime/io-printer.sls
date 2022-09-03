@@ -176,8 +176,15 @@
                (c (fx- (fxand s #b11111) 1)))
            ;; The first character might need to be escaped
            (let ((ch (string-ref (if (eqv? s 0) end-alphabet alphabet) c)))
-             (if (and write? (or (memv ch '(#\0 #\8))
-                                 (and (not (eqv? s 0)) (memv ch '(#\- #\+)))))
+             (if (and write?
+                      (or (memv ch '(#\0 #\8))
+                          ;; + is not escaped, but + as a prefix is escaped
+                          (and (eqv? ch #\+) (not (eqv? s 0)))
+                          ;; - is not escaped, but - as a prefix is
+                          ;; escaped, except -> which is not escaped
+                          (and (eqv? ch '#\-)
+                               (not (or (eqv? s 0)
+                                        (eqv? (string-ref (symbol->string v) 1) #\>))))))
                  (display-char-escape ch p)
                  (put-char p ch)))
            ;; Output the rest of the characters, if there are any
