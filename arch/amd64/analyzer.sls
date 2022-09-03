@@ -1474,6 +1474,12 @@
                      a
                      `(mov (mem64+ ,r1 ,m0 . ,m-rest) ,src))))
 
+         ;; All constants are in the first 2GB
+         ([('mov (? register64? dst) (and ('+ (? vector?) n) const))
+           . _]
+          (list #b1
+                `(mov ,(reg32 dst) ,const)))
+
          (else #f))))))
 
 ;;   (assembler-case (a b c d)
