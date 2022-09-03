@@ -972,7 +972,7 @@
               car cdr cadr vector-ref string-ref list-ref
               fxlength fxdiv fxmod div mod ceiling floor log
               length string-length
-              boolean?
+              boolean? symbol?
               $box?
               $fx-/false $fx+/false $fx*/false $fxasl/false $fxasr/false)))
 
