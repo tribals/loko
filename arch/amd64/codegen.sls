@@ -122,14 +122,14 @@
         ;; body.
         ((_ () expr* ... (emit (q (call target))))
          #'(begin
-             ;;(emit #;'(%comment save-live-registers))
+             (emit '(%comment save-live-registers))
              expr* ...
              (emit (q (call target)))
              ;; The optimizer will do liveness analysis and replace
              ;; this comment with a note to the GC. If there is no
              ;; note then the whole frame is live.
              (emit '(%comment liveness-information))
-             #;(emit '(%comment restore-live-registers)))))))
+             (emit '(%comment restore-live-registers)))))))
 
   (define-syntax with-restart-handler
     (lambda (x)
@@ -1075,12 +1075,10 @@
       (let ((alloc-ok (vector 'alloc-ok)))
         (emit `(sub (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:HEAP-REMAINING)) ,size)
               `(jns ,alloc-ok))
-        (emit '(%comment save-live-registers))
         (with-new-frame ()
           (emit '(%comment unlikely))
           (emit '(mov rdi rsp))         ;tell the gc the stack start
           (emit '(call stop-and-copy)))
-        (emit '(%comment restore-live-registers))
         (emit `(%label ,alloc-ok)))))
 
   ;; Inlined versions of car, cdr, c...r
