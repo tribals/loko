@@ -32,7 +32,7 @@ I asked Marc for a clarification of the above conditions:
 >
 > Marc
 
-I've extended it with support for some R6RS stuff, with more to come.
+I've extended it with support for some R6RS/R7RS stuff.
 All the bugs are mine. -- weinholt
 
 |#
@@ -235,6 +235,9 @@ All the bugs are mine. -- weinholt
     (define (pp-DO expr col extra)
       (pp-general expr col extra #f pp-expr-list pp-expr-list pp-expr))
 
+    (define (pp-SYNTAX-CASE expr col extra)
+      (pp-general expr col extra #t pp-expr-list #f pp-expr))
+
 ;;; define formatting style (change these to suit your style)
 
     (define indent-general 2)
@@ -245,8 +248,16 @@ All the bugs are mine. -- weinholt
 
     (define (style head)
       (case head
-        ((lambda let* letrec letrec* define when unless fix guard library define-library
-                 let-values let*-values)
+        ((lambda let* letrec letrec* define
+                 when unless fix guard library
+                 let-values let*-values
+                 let-syntax let*-syntax letrec-syntax with-syntax
+                 parameterize
+                 syntax-rules
+                 define-library
+                 define-syntax
+                 define-enumeration
+                 define-record-type)
          pp-LAMBDA)
         ((if)                        pp-IF)
         ((set!)                      pp-SET!)
@@ -256,6 +267,7 @@ All the bugs are mine. -- weinholt
         ((let)                       pp-LET)
         ((begin)                     pp-BEGIN)
         ((do)                        pp-DO)
+        ((syntax-case define-condition-type) pp-SYNTAX-CASE)
         (else                        #f)))
 
     (pr obj col 0 pp-expr))
