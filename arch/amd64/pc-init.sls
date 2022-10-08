@@ -1513,6 +1513,11 @@
       (bitwise-ior (get-mem-u32 (fx+ addr 8))
                    (bitwise-arithmetic-shift-left (get-mem-u32 (fx+ addr 12)) 32)))
     (define (type addr) (get-mem-u32 (fx+ addr 16)))
+    (define (qemu-nonsense? entry-base entry-len)
+      ;; Check for a pointless e820 entry introduced by
+      ;; qemu-project/qemu@8504f129.
+      (and (eqv? entry-base #xfd00000000)
+           (eqv? entry-len #x300000000)))
     ;; Mark all usable memory.
     (do ((addr start (fx+ addr (fx+ (size addr) 4))))
         ((fx>=? addr end))
@@ -1525,7 +1530,8 @@
         ((fx>=? addr end))
       (let* ((saddr (fx+ addr 4))
              (type (type saddr)))
-        (unless (eq? type 1)
+        (unless (or (eqv? type 1)
+                    (qemu-nonsense? (base saddr) (len saddr)))
           (mark-reserved (base saddr) (len saddr)
                          (case type
                            ((2) 'reserved)
