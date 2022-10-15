@@ -4,6 +4,65 @@ SPDX-FileCopyrightText: 2022 Göran Weinholt <goran@weinholt.se>
 SPDX-License-Identifier: EUPL-1.2+
 -->
 
+# Version 0.12.0
+
+This version fixes bugs, improves performance and adds features.
+
+There is a new graphics system called Valand. It is a simple
+compositing window system that takes inspiration from Wayland. The
+`bin/pc-repl` program now uses Valand. It starts up with a log window
+and a repl window, and it is possible to launch ELF binaries from the
+repl by typing `@/path-to-the-binary`. Doom has been ported as a proof
+of concept: <https://gitlab.com/weinholt/doomgeneric>.
+
+This version is the first one that is capable of compiling itself
+directly on a PC (see commit 73264dba).
+
+This version no longer has any content licensed under CC0-1.0, which
+is disfavored by some distributions. For more information,
+see: <https://lwn.net/Articles/902410/>.
+
+## Compiler
+
+* Partial unrolling of `memq`.
+* Add a shortcut for `(string-length (symbol->string sym))`.
+
+## Runtime
+
+* Faster `gcd` implementation.
+* Fast path for `bitwise-bit-field` returns a fixnum.
+* Faster code for the `bytevector-...-set!` procedures.
+* Faster code for `bitwise-bit-field` and `bitwise-length` for
+  negative bignums.
+* Faster implementation of `number->string` for binary bases.
+  printout could hang should be fixed.
+* Faster string output ports.
+* The default buffer size for binary ports is now 4096.
+* The `read` procedure is faster.
+* Memory allocations no longer require a pre-zeroed heap.
+* Fix `port-transcoder` for transcoded ports (dc6b6013).
+* Fix printing of the `->` symbol in write mode.
+* Symbols are now printed without allocating memory.
+* Handle pretty printing for all standard R6RS and R7RS forms.
+
+## Kernel
+
+* Logical storage devices with caching (b01d3346). This greatly
+  improves file system performance.
+* The Linux syscall implementation now supports passing traps to user
+  space as signals.
+* Some preparations have been made for I/O APIC support.
+
+## Architecture support (amd64)
+
+This version fixes booting on QEMU 7.1.0, which introduced an e820
+memory map entry that triggered an assertion in pc startup code.
+
+* Fix a bug in scheduler->process message queuing (81a24e50).
+* Open-coding of the non-folding character predicates.
+* Assume all data is in the first 2GB of memory space. This reduces
+  the size of the code.
+
 # Version 0.11.0
 
 This version is distributed under a different licence than previous
