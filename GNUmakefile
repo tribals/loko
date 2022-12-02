@@ -43,7 +43,7 @@ config.sls: config.sls.in Akku.manifest
 	akku install
 
 bootstrap: config.sls loko-prebuilt
-loko-prebuilt:
+loko-prebuilt: .akku/env
 	LOKO_SOURCE=.akku/lib .akku/env $(BOOTSTRAPSCHEME) compile-loko.sps
 	chmod +x loko-prebuilt.out
 	if [ -f loko-prebuilt ]; then mv -f loko-prebuilt loko-prebuilt.old; fi
