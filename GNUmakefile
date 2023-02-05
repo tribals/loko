@@ -21,9 +21,13 @@ export LOKO_HEAP = 1024
 #DEFAULT_TARGET = netbsd
 #GDB_AUTOLOAD_PATH = /usr/pkg/share/gdb/auto-load
 
+SCHEME_LIST = scheme chez chez-scheme
+$(foreach scm,$(SCHEME_LIST),$(if $(SCHEME),,$(eval SCHEME := $(shell which $(scm)))))
+$(if $(SCHEME),,$(error No scheme program found))
+
 # Chez Scheme
-BOOTSTRAPSCHEME = scheme --program
-SCHEMESCRIPT = scheme --program
+BOOTSTRAPSCHEME = $(SCHEME) --program
+SCHEMESCRIPT = $(SCHEME) --program
 
 #BOOTSTRAPSCHEME = ikarus --r6rs-script
 #SCHEMESCRIPT = ikarus --r6rs-script
