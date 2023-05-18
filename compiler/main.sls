@@ -27,7 +27,7 @@
     (only (psyntax compat) pretty-print)
     (rnrs))
 
-(define (assemble-text-file filename codes primlocs locs-ht locs-rev verbose)
+(define (assemble-text-file filename codes primlocs locs-ht locs-rev verbose codegen-options)
   (define (print . x)
     (when verbose (for-each display x) (newline)))
   (define (generate-assembler codes)
@@ -41,7 +41,7 @@
                 (newline))
               codes)
     (let-values ([(text data) (code-generator (config-target-cpu) codes primlocs
-                                              'make-init-code)])
+                                              'make-init-code codegen-options)])
       (print "Optimizing code...")
       (cond ((instruction-analyzer (config-target-cpu))
              => (lambda (a) (pass-optimize text data a

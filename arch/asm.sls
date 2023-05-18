@@ -70,10 +70,10 @@
 
 ;; Takes records from (loko compiler recordize) and returns a list of
 ;; instructions.
-(define (code-generator cpu-id code primlocs make-init-code?)
+(define (code-generator cpu-id code primlocs make-init-code? codegen-options)
   (cond ((find-target cpu-id) =>
          (lambda (target)
-           ((target-code-generator target) code primlocs make-init-code?)))
+           ((target-code-generator target) code primlocs make-init-code? codegen-options)))
         (else
          (assertion-violation 'code-generator "Unsupported CPU architecture" cpu-id))))
 

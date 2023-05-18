@@ -275,5 +275,7 @@
                                 (let ((code (compiler-passes name core)))
                                   ;; (pretty-print (compiler-code->sexpr code))
                                   code))
-                              name* core*)))
-          (assemble-text-file out-fn codes primlocs locs-ht locs-rev verbose)))))))
+                              name* core*))
+               (codegen-options (filter pair? options)))
+          (assemble-text-file out-fn codes primlocs locs-ht locs-rev verbose
+                              codegen-options)))))))

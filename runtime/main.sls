@@ -125,6 +125,8 @@
                                            (string-length target)))))
          (cp0-effort-limit n))
        (loop-args (cons exec-name rest) options)]
+      [(exec-name "-fcoverage=afl++" . rest)
+       (loop-args (cons exec-name rest) (cons '(coverage . afl++) options))]
       [(exec-name "-feval" . rest)
        (loop-args (cons exec-name rest) (append '(eval use-primlocs) options))]
       [(exec-name "-ffreestanding" . rest)

@@ -180,23 +180,35 @@
 
 ;; Setup for AFL, American Fuzzy Lop.
 (define (linux-init-setup-afl)
+  (define afl-map-size (expt 2 16))
   (define (afl-fork-server)
     (define FORKSRV_FD 198)
     (define SIZE 4)
     (define NULL 0)
+    (define FS_OPT_ENABLED     #x80000001)
+    (define FS_OPT_MAPSIZE     #x40000000)
+    (define FS_OPT_SNAPSHOT    #x20000000)
+    (define FS_OPT_AUTODICT    #x10000000)
+    (define FS_OPT_SHDMEM_FUZZ #x01000000)
+    (define FS_OPT_NEWCMPLOG   #x02000000)
     (let ((tmp (make-bytevector SIZE 0)))
-      ;; Tells AFL that the fork server has started.
+      ;; Tell AFL that the fork server has started and let it know
+      ;; some things about us.
+      (bytevector-u32-native-set! tmp 0
+                                  (fxior FS_OPT_ENABLED
+                                         FS_OPT_MAPSIZE
+                                         (fxarithmetic-shift-left (- afl-map-size 1) 1)))
       (when (eqv? (sys_write (+ FORKSRV_FD 1) (bytevector-address tmp) SIZE
                              (lambda (errno) #f))
                   SIZE)
         (let loop ()
-          ;; wait
+          ;; Wait for a command and then fork a new process
           (unless (eqv? SIZE (sys_read FORKSRV_FD (bytevector-address tmp) SIZE))
             (exit 2))
           (let ((pid (sys_fork)))
             (cond ((eqv? pid 0)
                    ;; Child.
-                   (put-mem-s61 ($linker-address 'afl-location) 0)
+                   (put-mem-s61 ($linker-address 'afl-location) afl-map-size)
                    (sys_close FORKSRV_FD)
                    (sys_close (+ FORKSRV_FD 1)))
                   (else
@@ -213,7 +225,7 @@
                   (else #f))))
     (when id
       (guard (exn (else #f))
-        (sys_shmat id ($linker-address 'afl-map) SHM_REMAP))
+        (sys_shmat id (fx+ afl-map-size ($linker-address 'afl-map)) SHM_REMAP))
       (afl-fork-server))))
 
 ;; Preemption timer
@@ -290,10 +302,10 @@
   (amd64-init-memory-map memory-map)
   (linux-elf-init-process-data memory-map)
   (linux-init-vdso)
-  (linux-init-setup-afl)
-  (linux-init-preemption-timer)
-
   (let ((buddies (linux-init-heap memory-map)))
+    (linux-init-setup-afl)
+    (linux-init-preemption-timer)
+
     (scheduler-loop 'linux buddies memory-map)))
 
 (when (eq? ($boot-loader-type) 'linux)

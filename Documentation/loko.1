@@ -95,6 +95,11 @@ useful for testing the compiler. The whole expand-time Scheme language
 is available, but no standard libraries are available except for the
 compiler primitives.
 .
+.TP
+.B \-fcoverage=afl++
+Build with instrumentation for AFL++. See the manual for full
+instructions on how to use this for fuzzing.
+.
 .PP
 The following options are used to run a program or a script.
 .TP
@@ -136,7 +141,7 @@ Written by G\[:o]ran Weinholt.
 .
 .
 .SH COPYRIGHT
-Copyright \(co 2019\(en2022 G\[:o]ran Weinholt.
+Copyright \(co 2019\(en2023 G\[:o]ran Weinholt.
 .br
 Licensed under the EUPL v. 1.2 or later.
 .br

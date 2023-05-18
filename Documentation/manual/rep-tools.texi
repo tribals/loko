@@ -92,7 +92,35 @@ uninitialized memory. Don't believe it.
 @node Fuzzing
 @subsection Fuzzing
 
-Loko can be run with @url{http://lcamtuf.coredump.cx/afl/, AFL}. This
-requires an instrumented binary, which has some overhead. The support
-needs to be enabled in @code{(loko arch amd64 codegen)} first. Change
-@code{use-branch-instrumentation} to @code{#t} and recompile.
+Loko can be used with @url{https://aflplus.plus/, AFL++}. This tool
+can explore all possible paths through a program in order to find
+crashes. You can use it to automatically check that, e.g., a parser
+does not crash on any inputs.
+
+The way to use it is to prepare a small program that reads from the
+standard input and passes it to the code under test. Build your
+program with @code{loko -fcoverage=afl++ program.sps}. This flag tells
+Loko to add branch instrumentation for AFL++. There is some overhead
+associated with this code, so only use it during fuzzing.
+
+The instrumented binary will mutate a memory area that is shared with
+@code{afl-fuzz}. Every @code{if} expression (including syntax which
+expands to an @code{if} expression) will mutate the area differently
+depending on whether the true or the false branch was taken. This
+should mean that the area gives a unique fingerprint for each path
+taken through the program.
+
+When fuzzing a program built with Loko you should normally run the
+fuzzer with @code{AFL_CRASH_EXITCODE=70 afl-fuzz -i inputs/ -o
+outputs/ -- ./program}, where inputs is a directory with files that
+contain sample inputs.
+
+It makes sense to verify that the interaction between AFL++ and the
+program is working as intended and that AFL++ detects crashes. This
+can be done by introducing an explicit crash in the program for
+certain inputs.
+
+A full discussion about AFL++ is out of scope for this manual. Please
+see the AFL++ website for more reading material.
+
+The instrumentation support has been tested with AFL++ 4.04c.

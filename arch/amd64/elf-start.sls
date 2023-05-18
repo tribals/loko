@@ -309,6 +309,7 @@
 ;; an ELF image, and before entering scheme-start, set up the basic
 ;; environment.
 (define (text-start)
+  (define afl-map-size 65536)
   `((%align 8)
     (%mode 64)
     ;;;
@@ -342,7 +343,8 @@
     ;;; afl shared memory area (remapped later). Make it twice as
     ;;; large, so that the fork server has somewhere to write to
     ;;; which is not the same area as the instrumented children.
-    (%comm afl-map ,(* 2 (expt 2 16)) 4096)))
+    (%comm afl-map ,(* 2 afl-map-size) 4096)
+    (%comm afl-location 8 8)))
 
 (define (text)
   '())
@@ -350,6 +352,4 @@
 ;;; .data
 
 (define (data)
-  `((%align 8 0)
-    (%label afl-location)          ;Initially writes outside the area.
-    (%u64 #x10000))))
+  `()))

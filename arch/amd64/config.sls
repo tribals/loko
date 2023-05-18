@@ -17,7 +17,6 @@
     %value-count
     %value-count/64
 
-    use-branch-instrumentation
     use-sse4.1
     use-popcnt)
   (import
@@ -49,9 +48,6 @@
 (define-const %value-count 'r10d)
 
 (define-const %value-count/64 'r10)
-
-;; Enables branch instrumentation, for AFL
-(define-const use-branch-instrumentation #f)
 
 (define-const use-sse4.1 #f)
 

@@ -27,13 +27,16 @@
 
 ;; codes is a list of records. Returns a list of assembler text and
 ;; a list of assembler data.
-(define (codegen codes primlocs make-init-code?)
+(define (codegen codes primlocs make-init-code? codegen-options)
   (define who 'simple-cg)
   (define debug #f)
   (define code '())
   (define data '())
   (define bss-globals '())
   (define globals (make-eq-hashtable))
+  (define use-branch-instrumentation
+    (cond ((assq 'coverage codegen-options) => (lambda (x) (eq? (cdr x) 'afl++)))
+          (else #f)))
   ;; This works for all supported targets. Linux doesn't support the
   ;; 7th argument. NetBSD's src/sys/arch/amd64/include/frame_regs.h
   ;; claims support for ten arguments, but src/sys/syscallargs.h
@@ -269,11 +272,11 @@
     (when use-branch-instrumentation
       (let (#;(r (reg))
             (current-location (compile-time-random-u16)))
-        (emit `(mov r8 (mem64+ afl-location))
-              `(xor r8 ,current-location)
-              `(inc (mem8+ afl-map r8))
-              `(shr r8w 1)
-              `(mov (mem64+ afl-location) r8)))))
+        (emit `(mov rcx (mem64+ afl-location))
+              `(xor cx ,current-location)
+              `(inc (mem8+ afl-map rcx))
+              `(shr cx 1)
+              `(mov (mem64+ afl-location) rcx)))))
 
   (define (cg-get-i/o eax operand* ctxt env)
     (let ((port (car operand*)))
