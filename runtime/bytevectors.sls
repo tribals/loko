@@ -1,6 +1,6 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: EUPL-1.2+
-;; SPDX-FileCopyrightText: 2019-2021 Göran Weinholt
+;; SPDX-FileCopyrightText: 2019-2021 G. Weinholt
 ;;
 ;; The utf8->string! procedure is based on C code:
 ;; SPDX-FileCopyrightText: 2008-2010 Bjoern Hoehrmann <bjoern@hoehrmann.de>

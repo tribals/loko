@@ -1,6 +1,6 @@
 ;; SPDX-License-Identifier: EUPL-1.2+
 ;; Loko Scheme PC bare-metal graphical REPL
-;; Copyright © 2019-2022 Göran Weinholt
+;; Copyright © 2019-2022 G. Weinholt
 #!r6rs
 
 ;;; REPL that runs in a Valand window

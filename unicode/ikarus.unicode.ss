@@ -1,6 +1,6 @@
 ;; Copyright (C) 2008  Abdulaziz Ghuloum, R. Kent Dybvig
 ;; Copyright (C) 2006,2007  Abdulaziz Ghuloum
-;; Copyright © 2020 Göran Weinholt
+;; Copyright © 2020 G. Weinholt
 ;; SPDX-License-Identifier: MIT
 ;;
 ;; Permission is hereby granted, free of charge, to any person obtaining a

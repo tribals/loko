@@ -1,6 +1,6 @@
 @c -*-texinfo-*-
 @c Loko Scheme Developer's Manual.
-@c Copyright © 2019, 2020, 2021, 2022 Göran Weinholt
+@c Copyright © 2019, 2020, 2021, 2022 G. Weinholt
 @c SPDX-License-Identifier: EUPL-1.2+
 
 @section Loko Scheme website
@@ -32,8 +32,10 @@ Another resource that has popped up recently is Discord. There is a
 
 @section Issue tracker
 
-There is no public issue tracker. You can submit issues via email by
-sending them to @email{goran@@weinholt.se}.
+There may be an issue tracker at
+@url{https://gitlab.com/weinholt/loko, GitLab}, but please instead use
+channels where issues nobody cares about can be lost in the mists of
+time. You can send bug reports to @email{bugs@@scheme.fail}.
 
 @section Package repositories
 

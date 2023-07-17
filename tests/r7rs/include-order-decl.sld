@@ -1,5 +1,5 @@
 ;; -*-scheme-*-
-;; Copyright © 2020 Göran Weinholt
+;; Copyright © 2020 G. Weinholt
 ;; SPDX-License-Identifier: EUPL-1.2+
 (define-library (include-order-decl)
   (export foo-a foo-b FOO-A FOO-B)

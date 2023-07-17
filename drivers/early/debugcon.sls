@@ -1,6 +1,6 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: EUPL-1.2+
-;; Copyright © 2019-2022 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019-2022 G. Weinholt
 #!r6rs
 
 ;;; Early output via Bochs port_e9_hack / QEMU debugcon

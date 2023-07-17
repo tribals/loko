@@ -1,6 +1,6 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: EUPL-1.2+
-;; Copyright © 2021 Göran Weinholt
+;; Copyright © 2021 G. Weinholt
 
 ;;; Check that a simple cons in a loop does not leak memory.
 

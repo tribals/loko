@@ -1,7 +1,7 @@
 ;;; Copyright (c) 2006, 2007  Abdulaziz Ghuloum and Kent Dybvig
 ;;; Copyright (c) 2008, 2009  Abdulaziz Ghuloum
 ;;; Copyright (c) 2007-2015  Llewellyn Pritchard
-;;; Copyright (c) 2020, 2021  Göran Weinholt
+;;; Copyright (c) 2020, 2021  G. Weinholt
 ;;; SPDX-License-Identifier: MIT
 ;;;
 ;;; Permission is hereby granted, free of charge, to any person obtaining a

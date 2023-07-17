@@ -1,6 +1,6 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: EUPL-1.2+
-;; Copyright © 2007, 2020, 2021 Göran Weinholt
+;; Copyright © 2007, 2020, 2021 G. Weinholt
 #!r6rs
 
 ;;; Intel 8255x 10/100 Mbps Ethernet Controller driver

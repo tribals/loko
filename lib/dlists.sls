@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; SPDX-FileCopyrightText: © 2022 Göran Weinholt <goran@weinholt.se>
+;; SPDX-FileCopyrightText: © 2022 G. Weinholt
 ;; SPDX-License-Identifier: EUPL-1.2+
 #!r6rs
 

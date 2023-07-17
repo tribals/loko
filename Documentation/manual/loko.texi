@@ -1,5 +1,5 @@
 \input texinfo   @c -*-texinfo-*-
-@c SPDX-FileCopyrightText: 2022 Göran Weinholt <goran@weinholt.se>
+@c SPDX-FileCopyrightText: 2022 G. Weinholt
 @c
 @c SPDX-License-Identifier: EUPL-1.2+
 @c

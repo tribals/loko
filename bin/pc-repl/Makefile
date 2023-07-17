@@ -1,4 +1,4 @@
-# Copyright © 2019, 2020, 2021 Göran Weinholt
+# Copyright © 2019, 2020, 2021 G. Weinholt
 # SPDX-License-Identifier: EUPL-1.2+
 
 ROOT = ../..

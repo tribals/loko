@@ -1,6 +1,6 @@
 #!/usr/bin/env -S loko --program
 ;; SPDX-License-Identifier: EUPL-1.2+
-;; Copyright © 2020 Göran Weinholt
+;; Copyright © 2020 G. Weinholt
 
 (import
   (rnrs)

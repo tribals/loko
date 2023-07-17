@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019-2020 Göran Weinholt <goran@weinholt.se>
+;; Copyright © 2019-2020 G. Weinholt
 ;; SPDX-License-Identifier: MIT
 #!r6rs
 

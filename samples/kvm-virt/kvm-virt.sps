@@ -1,6 +1,6 @@
 #!/usr/bin/env -S loko --program
 ;; SPDX-License-Identifier: EUPL-1.2+
-;; © 2021 Göran Weinholt
+;; © 2021 G. Weinholt
 
 ;;; Hacked together PC emulator using Linux KVM.
 

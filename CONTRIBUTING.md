@@ -1,5 +1,5 @@
 <!--
-SPDX-FileCopyrightText: 2022 Göran Weinholt <goran@weinholt.se>
+SPDX-FileCopyrightText: 2022 G. Weinholt
 
 SPDX-License-Identifier: EUPL-1.2+
 -->
@@ -11,14 +11,14 @@ license of the project.
 
 Use one of these options:
 
-1. Open a merge request on GitLab (https://gitlab.com/weinholt/loko);
+1. Open a merge request on GitLab (https://gitlab.com/weinholt/loko); or
 
 2. Push your code to any public git repository and
-   email [goran@weinholt.se](mailto:goran@weinholt.se) asking for a
+   email [bugs@scheme.fail](mailto:bugs@scheme.fail) asking for a
    branch to be merged; or
 
 3. Use `git format-patch` and email it
-   to [goran@weinholt.se](mailto:goran@weinholt.se).
+   to [bugs@scheme.fail](mailto:bugs@scheme.fail).
 
 This project follows
 the [REUSE specification](https://reuse.software/). Please run `reuse
@@ -29,5 +29,6 @@ anywhere then you can add it to the `contrib/` directory.
 
 # Issues
 
-There is no public issue tracker. There are ephemeral channels for
-discussion, see [README.md](README.md).
+There may be an issue tracker at <https://gitlab.com/weinholt/loko>,
+but please instead use channels where issues nobody cares about can be
+lost in the mists of time.

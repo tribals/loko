@@ -1,6 +1,6 @@
 #!/usr/bin/env scheme-script
 ;; SPDX-License-Identifier: EUPL-1.2+
-;; Copyright © 2019, 2021 Göran Weinholt
+;; Copyright © 2019, 2021 G. Weinholt
 #!r6rs
 
 (import

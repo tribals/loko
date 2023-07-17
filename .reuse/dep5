@@ -1,6 +1,6 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: Loko Scheme
-Upstream-Contact: Göran Weinholt <goran@weinholt.se>
+Upstream-Contact: G. Weinholt
 Source: https://scheme.fail/
 Comment:
   Public domain files are marked as MIT here. They were previously
@@ -13,7 +13,7 @@ Files:     Akku.manifest
            */*/Akku.lock
            tests/acpi/*.aml
            tests/perf/*.csv
-Copyright: 2022 Göran Weinholt
+Copyright: 2022 G. Weinholt
 License:   EUPL-1.2+
 
 Files:     lib/font/*.bdf

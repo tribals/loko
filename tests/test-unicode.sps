@@ -1,4 +1,4 @@
-;; Copyright (c) 2020 Göran Weinholt
+;; Copyright (c) 2020 G. Weinholt
 ;; SPDX-License-Identifier: MIT
 
 ;;; Test Unicode normalization

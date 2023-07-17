@@ -1,4 +1,4 @@
-# Copyright © 2022 Göran Weinholt
+# Copyright © 2022 G. Weinholt
 # SPDX-License-Identifier: EUPL-1.2+
 
 ROOT = ../..
