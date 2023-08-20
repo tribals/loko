@@ -156,6 +156,7 @@ test_built:
     - (cd bin/pc-repl; make)
     - loko --program tests/srfi-19-test-suite.scm
     - loko --program tests/test-n2s.sps
+    - loko --program tests/test-bugs.sps
 
 # Check that the samples can be build
 test_samples:

@@ -37,15 +37,28 @@
   (nongenerative)
   (fields type v))
 
+(define (delete-duplicates x*)
+  (let ((seen (make-eq-hashtable)))
+    (let lp ((ret '())
+             (x* x*))
+      (cond ((null? x*)
+             (reverse ret))
+            ((hashtable-contains? seen (car x*))
+             (lp ret (cdr x*)))
+            (else
+             (hashtable-set! seen (car x*) #t)
+             (lp (cons (car x*) ret) (cdr x*)))))))
+
 (define (make-enumeration symbol-list)
   (unless (for-all symbol? symbol-list)
     (assertion-violation 'make-enumeration
                          "Expected a list of symbols" symbol-list))
-  (let ((ht (make-eq-hashtable)))
+  (let ((ht (make-eq-hashtable))
+        (symbol-list (delete-duplicates symbol-list)))
     (do ((s* symbol-list (cdr s*))
          (i 0 (fx+ i 1)))
         ((null? s*)
-         (let ((t (make-enum-type (apply list symbol-list) ht)))
+         (let ((t (make-enum-type symbol-list ht)))
            (make-enum-set t (- (expt 2 i) 1))))
       (hashtable-set! ht (car s*) i))))
 
