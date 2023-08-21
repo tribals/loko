@@ -22,7 +22,7 @@ export LOKO_HEAP = 1024
 #GDB_AUTOLOAD_PATH = /usr/pkg/share/gdb/auto-load
 
 # Chez Scheme
-BOOTSTRAPSCHEME = scheme --program
+BOOTSTRAPSCHEME = ./scheme-wrapper --program
 SCHEMESCRIPT = scheme --program
 
 #BOOTSTRAPSCHEME = ikarus --r6rs-script
