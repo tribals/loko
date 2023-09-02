@@ -4,9 +4,15 @@
 ROOT = ../..
 export LOKO_SOURCE=$(ROOT)/.akku/lib
 
+ifeq ("$(wildcard /usr/lib/SYSLINUX)", "")
+SYSLINUX_LIB := /usr/lib/syslinux/bios
+SYSLINUX_MODS_BIOS := /usr/lib/syslinux/bios
+else
 # These paths work on Debian
-SYSLINUX_LIB = /usr/lib/SYSLINUX
-SYSLINUX_MODS_BIOS = /usr/lib/syslinux/modules/bios
+SYSLINUX_LIB := /usr/lib/SYSLINUX
+SYSLINUX_MODS_BIOS := /usr/lib/syslinux/modules/bios
+endif
+
 OVMF_CODE = /usr/share/ovmf/OVMF.fd
 OVMF_VARS = /usr/share/OVMF/OVMF_VARS.fd
 
