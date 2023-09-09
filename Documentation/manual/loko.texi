@@ -21,7 +21,7 @@
 This manual is for Loko Scheme @value{VERSION}, an
 optimizing Scheme compiler.
 
-Copyright @copyright{} 2019-2022 G@"oran Weinholt
+Copyright @copyright{} 2019-2022 G. Weinholt
 
 Licensed under the EUPL version 1.2 or later.
 @end copying
@@ -34,7 +34,7 @@ Licensed under the EUPL version 1.2 or later.
 
 @titlepage
 @title The Loko Scheme Developer's Manual
-@author G@"oran Weinholt
+@author G. Weinholt
 
 @c  The following two commands
 @c  start the copyright page.

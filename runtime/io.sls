@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: EUPL-1.2+
 ;; This file is a part of Loko Scheme, an R6RS Scheme system
-;; Copyright © 2019-2021 G. Weinholt
+;; Copyright © 2019-2023 G. Weinholt
 #!r6rs
 
 ;;; Scheme I/O ports
@@ -15,6 +15,8 @@
 ;; output/none: pass each u8 or bytevector in one go. put-char puts whole char.
 ;; output/block: try to fill and send the whole buffer
 ;; output/line: try to fill the buffer until there's a linefeed
+
+;; TODO: make ports friendlier to concurrent access through fibers
 
 (library (loko runtime io)
   (export
@@ -655,49 +657,42 @@
 
 ;;; Binary input
 
-(define (port-fill-buffer p who eof-handling)
+(define (port-fill-buffer p who)
   ;; Called iff the port input buffer is empty. Ensures that there is
-  ;; at least one item in the buffer and then returns it.
-  (assert (input-port? p))
-  (cond
-    ((and ($port-at-eof p) (eq? eof-handling 'bypass))
-     ;; lookahead-* does not consume the eof-object, get-* consumes
-     ;; it, get-bytevector-some always tries to read
-     (when eof-handling
-       ($port-at-eof-set! p #f))
-     (eof-object))
-    (else
-     (let ((b (port-buffer p)))
-       (unless (or (string? b) (bytevector? b))
-         (assertion-violation who "The input port is closed" p))
-       (unless (eqv? 0 (port-buffer-wend p))
-         ;; Switch the port from writing to reading
-         (flush-output-port p)
-         (port-buffer-wend-set! p 0))
-       ;; FIXME: two fibers might get to here. Block all others until
-       ;; the source returns.
-       (let* ((source (port-source p))
-              (req (if (bytevector? b) (bytevector-length b) (string-length b)))
-              (items (source b 0 req)))
-         (assert (fx<=? 0 items req))
-         (cond ((eqv? items 0)
-                ($port-at-eof-set! p #t)
-                (eof-object))
-               (else
-                ($port-at-eof-set! p #f)
-                ($port-buffer-rpos-set! p (if (memq who '(get-u8 get-char))
-                                              1 0))
-                ($port-buffer-rend-set! p items)
-                (if (bytevector? b)
-                    (bytevector-u8-ref b 0)
-                    (string-ref b 0)))))))))
+  ;; at least one item in the buffer and then returns the item.
+  (let ((b (port-buffer p)))
+    (unless (or (string? b) (bytevector? b))
+      (assertion-violation who "The input port is closed" p))
+    (unless (eqv? 0 (port-buffer-wend p))
+      ;; Switch the port from writing to reading
+      (flush-output-port p)
+      (port-buffer-wend-set! p 0))
+    (let* ((source (port-source p))
+           (req (if (bytevector? b) (bytevector-length b) (string-length b)))
+           (items (source b 0 req)))
+      (assert (fx<=? 0 items req))
+      (cond ((eqv? items 0)
+             (eof-object))
+            (else
+             ($port-buffer-rpos-set! p (if (memq who '(get-u8 get-char))
+                                           1 0))
+             ($port-buffer-rend-set! p items)
+             (if (bytevector? b)
+                 (bytevector-u8-ref b 0)
+                 (string-ref b 0)))))))
 
 (define (get-u8 p)
   (unless (binary-input-port? p)
     (assertion-violation 'get-u8 "Expected an open input port" p))
   (let ((r ($port-buffer-rpos p)))
     (cond ((eq? r ($port-buffer-rend p))
-           (port-fill-buffer p 'get-u8 #t))
+           (cond (($port-at-eof p)
+                  ($port-at-eof-set! p #f)
+                  (eof-object))
+                 (else
+                  (let ((x (port-fill-buffer p 'get-u8)))
+                    ($port-at-eof-set! p #f)
+                    x))))
           (else
            ($port-buffer-rpos-set! p (fx+ r 1))
            (bytevector-u8-ref ($port-buffer p) r)))))
@@ -707,7 +702,11 @@
     (assertion-violation 'lookahead-u8 "Expected an open input port" p))
   (let ((r ($port-buffer-rpos p)))
     (cond ((eq? r ($port-buffer-rend p))
-           (port-fill-buffer p 'lookahead-u8 #f))
+           (if ($port-at-eof p)
+               (eof-object)
+               (let ((x (port-fill-buffer p 'lookahead-u8)))
+                 ($port-at-eof-set! p (eof-object? x))
+                 x)))
           (else
            (bytevector-u8-ref ($port-buffer p) r)))))
 
@@ -773,10 +772,14 @@
         (rend (port-buffer-rend p)))
     (cond
       ((eqv? n 0) #vu8())
-      ((and (eqv? rpos 0) (fx=? rend n))      ;steal the whole buffer
+      ((and (eqv? rpos 0) (fx=? rend n) (fx=? (bytevector-length buf) n))
+       ;; Steal the whole buffer.
        (port-buffer-set! p ($make-bytevector (bytevector-length buf)))
        (port-buffer-rpos-set! p rend)
-       buf)
+       (bytevector-truncate! buf n))
+      (($port-at-eof p)
+       ($port-at-eof-set! p #f)
+       (eof-object))
       (else
        (let ((i (fxmin n (fx- rend rpos)))
              (dst ($make-bytevector n)))
@@ -790,9 +793,12 @@
                  (if (eqv? i 0) (eof-object) dst)
                  (let ((bytes (source dst i remaining)))
                    (if (eqv? bytes 0)   ;early eof
-                       (if (eqv? i 0)
-                           (eof-object)
-                           (bytevector-truncate! dst i))
+                       (cond ((eqv? i 0)
+                              ($port-at-eof-set! p #f)
+                              (eof-object))
+                             (else
+                              ($port-at-eof-set! p #t)
+                              (bytevector-truncate! dst i)))
                        (lp (fx+ i bytes) (fx- remaining bytes))))))))))))
 
 (define (get-bytevector-n! p dst start n)
@@ -809,10 +815,9 @@
         (rend (port-buffer-rend p)))
     (cond
       ((eqv? n 0) 0)
-      ((and (eqv? rpos 0) (fx=? rend n))      ;steal the whole buffer
-       (port-buffer-set! p ($make-bytevector (bytevector-length buf)))
-       (port-buffer-rpos-set! p rend)
-       buf)
+      (($port-at-eof p)
+       ($port-at-eof-set! p #f)
+       (eof-object))
       (else
        (let ((i (fxmin n (fx- rend rpos))))
          ;; Take as much as possible from the port buffer
@@ -825,23 +830,29 @@
                  (if (eqv? i 0) (eof-object) (fx- i start))
                  (let ((bytes (source dst i remaining)))
                    (if (eqv? bytes 0)   ;early eof
-                       (if (eqv? i 0)
-                           (eof-object)
-                           (fx- i start))
+                       (cond ((eqv? i 0)
+                              ($port-at-eof-set! p #f)
+                              (eof-object))
+                             (else
+                              ($port-at-eof-set! p #t)
+                              (fx- i start)))
                        (lp (fx+ i bytes) (fx- remaining bytes))))))))))))
 
 (define (get-bytevector-some p)
   (unless (binary-input-port? p)
     (assertion-violation 'get-bytevector-some
                          "Expected a binary input port" p))
-  (when (fx=? (port-buffer-rpos p) (port-buffer-rend p))
-    (port-fill-buffer p 'get-bytevector-some 'bypass))
+  (when (and (fx=? (port-buffer-rpos p) (port-buffer-rend p))
+             (not ($port-at-eof p)))
+    ($port-at-eof-set! p (eof-object? (port-fill-buffer p 'get-bytevector-some))))
   (let ((rpos (port-buffer-rpos p))
         (rend (port-buffer-rend p))
         (buf (port-buffer p)))
-    (cond ((fx=? rpos rend)
+    (cond (($port-at-eof p)
+           ($port-at-eof-set! p #f)
            (eof-object))
           ((eqv? rpos 0)
+           ;; Steal the buffer
            (port-buffer-set! p ($make-bytevector (bytevector-length buf)))
            (port-buffer-rpos-set! p rend)
            (bytevector-truncate! buf rend))
@@ -853,16 +864,27 @@
              bv)))))
 
 (define (get-bytevector-all ip)
-  (let ((datum (get-bytevector-n ip 4096)))
-    (if (eof-object? datum)
-        datum
-        (call-with-bytevector-output-port
-          (lambda (op)
-            (let lp ((datum datum))
-              (put-bytevector op datum)
-              (let ((datum (get-bytevector-n ip 4096)))
-                (unless (eof-object? datum)
-                  (lp datum)))))))))
+  (unless (binary-input-port? ip)
+    (assertion-violation 'get-bytevector-all
+                         "Expected a binary input port" ip))
+  (cond
+    (($port-at-eof ip)
+     ($port-at-eof-set! ip #f)
+     (eof-object))
+    (else
+     ;; XXX: This reads until the next eof. The eof is consumed.
+     (let ((datum (get-bytevector-n ip 4096)))
+       (if (eof-object? datum)
+           datum
+           (call-with-bytevector-output-port
+             (lambda (op)
+               (put-bytevector op datum)
+               (let lp ()
+                 (let ((datum (get-bytevector-n ip 4096)))
+                   (when (bytevector? datum)
+                     (put-bytevector op datum)
+                     (when (not ($port-at-eof ip))
+                       (lp))))))))))))
 
 ;;; Textual input
 
@@ -871,7 +893,13 @@
     (assertion-violation 'get-char "Expected a textual input port" p))
   (let ((rpos ($port-buffer-rpos p)))
     (cond ((fx=? rpos ($port-buffer-rend p))
-           (port-fill-buffer p 'get-char #f))
+           (cond (($port-at-eof p)
+                  ($port-at-eof-set! p #f)
+                  (eof-object))
+                 (else
+                  (let ((x (port-fill-buffer p 'get-char)))
+                    ($port-at-eof-set! p #f)
+                    x))))
           (else
            ($port-buffer-rpos-set! p (fx+ rpos 1))
            (string-ref ($port-buffer p) rpos)))))
@@ -881,7 +909,11 @@
     (assertion-violation 'lookahead-char "Expected a textual input port" p))
   (let ((rpos ($port-buffer-rpos p)))
     (cond ((fx=? rpos ($port-buffer-rend p))
-           (port-fill-buffer p 'lookahead-char #f))
+           (if ($port-at-eof p)
+               (eof-object)
+               (let ((x (port-fill-buffer p 'lookahead-char)))
+                 ($port-at-eof-set! p (eof-object? x))
+                 x)))
           (else
            (string-ref ($port-buffer p) rpos)))))
 
@@ -893,70 +925,143 @@
      ($input-port-ready? p))
     (() (char-ready? (current-input-port*)))))
 
-(define (get-string-n port n)
-  ;; TODO: optimize the same as get-bytevector-n
-  (let ((buf (make-string n)))
-    (let lp ((i 0))
-      (if (fx=? n i)
-          buf
-          (let ((c (sys:get-char port)))
-            (cond
-              ((eof-object? c)
-               (if (eqv? i 0)
-                   (eof-object)
-                   (string-truncate! buf i)))
-              (else
-               (string-set! buf i c)
-               (lp (fx+ i 1)))))))))
+(define (string-copy! s ss t ts k)
+  (assert (not (eq? t s)))
+  (do ((i (fx- k 1) (fx- i 1))
+       (ti ts (fx+ ti 1))
+       (si ss (fx+ si 1)))
+      ((eqv? i -1))
+    (string-set! t ti (string-ref s si))))
 
-(define (get-string-n! port buf start n)
-  (unless (and (fixnum? start) (not (fxnegative? start))
+(define (get-string-n p n)
+  (unless (fx>=? n 0)
+    (assertion-violation 'get-string-n
+                         "Expected a non-negative count" p n))
+  (unless (textual-input-port? p)
+    (assertion-violation 'get-string
+                         "Expected a binary input port" p))
+  (let ((buf (port-buffer p))
+        (rpos (port-buffer-rpos p))
+        (rend (port-buffer-rend p)))
+    (cond
+      ((eqv? n 0) "")
+      ((and (eqv? rpos 0) (fx=? rend n) (fx=? (string-length buf) n))
+       ;; Steal the whole buffer.
+       (port-buffer-set! p ($make-string (string-length buf)))
+       (port-buffer-rpos-set! p rend)
+       (string-truncate! buf n))
+      (($port-at-eof p)
+       ($port-at-eof-set! p #f)
+       (eof-object))
+      (else
+       (let ((i (fxmin n (fx- rend rpos)))
+             (dst ($make-string n)))
+         ;; Take as much as possible from the port buffer
+         (string-copy! buf rpos dst 0 i)
+         (port-buffer-rpos-set! p (fx+ rpos i))
+         ;; Use the source directly until eof or the buffer is filled
+         (let ((source (port-source p)))
+           (let lp ((i i) (remaining (fx- n i)))
+             (if (eqv? remaining 0)
+                 (if (eqv? i 0) (eof-object) dst)
+                 (let ((chars (source dst i remaining)))
+                   (if (eqv? chars 0)   ;early eof
+                       (cond ((eqv? i 0)
+                              ($port-at-eof-set! p #f)
+                              (eof-object))
+                             (else
+                              ($port-at-eof-set! p #t)
+                              (string-truncate! dst i)))
+                       (lp (fx+ i chars) (fx- remaining chars))))))))))))
+
+(define (get-string-n! p dst start n)
+  (unless (and (fixnum? n) (not (fxnegative? n))
                (fixnum? n) (not (fxnegative? n)))
     (assertion-violation 'get-string-n!
                          "Expected an exact, non-negative start and count"
-                         port buf start n))
-  ;; TODO: optimize the same as get-bytevector-n!
-  (let ((end (fx+ start n)))
-    (unless (fx>=? (string-length buf) end)
-      (assertion-violation 'get-string-n!
-                           "Expected a string that is at least start+count long"
-                           port buf start n))
-    (let lp ((i start) (read 0))
-      (if (fx=? i end)
-          read
-          (let ((c (sys:get-char port)))
-            (cond ((eof-object? c)
-                   (if (eqv? read 0)
-                       (eof-object)
-                       read))
-                  (else
-                   (string-set! buf i c)
-                   (lp (fx+ i 1) (fx+ read 1)))))))))
+                         p dst start n))
+  (unless (textual-input-port? p)
+    (assertion-violation 'get-string-n!
+                         "Expected a binary input port" p))
+  (let ((buf (port-buffer p))
+        (rpos (port-buffer-rpos p))
+        (rend (port-buffer-rend p)))
+    (cond
+      ((eqv? n 0) 0)
+      (($port-at-eof p)
+       ($port-at-eof-set! p #f)
+       (eof-object))
+      (else
+       (let ((i (fxmin n (fx- rend rpos))))
+         ;; Take as much as possible from the port buffer
+         (string-copy! buf rpos dst start i)
+         (port-buffer-rpos-set! p (fx+ rpos i))
+         ;; Use the source directly until eof or the buffer is filled
+         (let ((source (port-source p)))
+           (let lp ((i (fx+ start i)) (remaining (fx- n i)))
+             (if (eqv? remaining 0)
+                 (if (eqv? i 0) (eof-object) (fx- i start))
+                 (let ((chars (source dst i remaining)))
+                   (if (eqv? chars 0)   ;early eof
+                       (cond ((eqv? i 0)
+                              ($port-at-eof-set! p #f)
+                              (eof-object))
+                             (else
+                              ($port-at-eof-set! p #t)
+                              (fx- i start)))
+                       (lp (fx+ i chars) (fx- remaining chars))))))))))))
 
-(define (get-string-all p)
-  ;; TODO: optimize
-  (if (port-eof? p)
-      (eof-object)
-      (call-with-string-output-port
-        (lambda (o)
-          (let lp ()
-            (let ((c (sys:get-char p)))
-              (unless (eof-object? c)
-                (sys:put-char o c)
-                (lp))))))))
+(define (get-string-all ip)
+  (unless (textual-input-port? ip)
+    (assertion-violation 'get-string-all
+                         "Expected a textual input port" ip))
+  (cond
+    (($port-at-eof ip)
+     ($port-at-eof-set! ip #f)
+     (eof-object))
+    (else
+     ;; XXX: This reads until the next eof, consuming the eof, kind of
+     ;; like get-line.
+     (let ((datum (get-string-n ip 512)))
+       (if (eof-object? datum)
+           datum
+           (call-with-string-output-port
+             (lambda (op)
+               (put-string op datum)
+               (let lp ()
+                 (let ((datum (get-string-n ip 512)))
+                   (when (string? datum)
+                     (put-string op datum)
+                     (unless ($port-at-eof ip)
+                       (lp))))))))))))
 
-(define (get-line p)
-  ;; TODO: optimize
-  (if (port-eof? p)
-      (eof-object)
-      (call-with-string-output-port
-        (lambda (o)
-          (let lp ()
-            (let ((c (sys:get-char p)))
-              (unless (or (eof-object? c)
-                          (eqv? c #\linefeed))
-                (sys:put-char o c)
-                (lp))))))))
+(define (get-line ip)
+  (unless (textual-input-port? ip)
+    (assertion-violation 'get-line
+                         "Expected a textual input port" ip))
+  (cond
+    (($port-at-eof ip)
+     ($port-at-eof-set! ip #f)
+     (eof-object))
+    (else
+     (let ((c (sys:get-char ip)))
+       (if (eof-object? c)
+           c
+           (call-with-string-output-port
+             (lambda (op)
+               ;; TODO: it would be faster to scan the buffer to a
+               ;; newline character.
+               (unless (eqv? c #\newline)
+                 (put-char op c)
+                 (let lp ()
+                   (unless ($port-at-eof ip)
+                     (let ((c (get-char ip)))
+                       (when (eof-object? c)
+                         ($port-at-eof-set! ip #t))
+                       (when (and (char? c)
+                                  (not (eqv? c #\newline)))
+                         (put-char op c)
+                         (lp)))))))))))))
 
 ;;; Output ports
 
