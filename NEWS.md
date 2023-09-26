@@ -4,6 +4,23 @@ SPDX-FileCopyrightText: 2022 G. Weinholt
 SPDX-License-Identifier: EUPL-1.2+
 -->
 
+# Version 0.12.1
+
+This is a bug fix release:
+
+* The bootstrapping process now looks for Chez Scheme under several
+  different names.
+* Fix syslinux path for Arch-based distros.
+* Fix several problems with port read operations, especially
+  end-of-file handling and one case where get-bytevector-n returned a
+  bytevector larger than intended.
+* Fix make-enumeration to remove duplicate symbols.
+* Fix crash in utf8->string for truncated inputs.
+* Fix fuzzing support and update it for AFL++.
+* GNUmakefile: loko-prebuilt requires .akku/env.
+
+Thanks to Amirouche and Vadym Kochan for contributing to this release.
+
 # Version 0.12.0
 
 This version fixes bugs, improves performance and adds features.
