@@ -159,6 +159,8 @@ test_built:
     - loko --program tests/test-bugs.sps
     - loko --program tests/test-eof.sps | tee tests/test-eof-result.txt && diff -u tests/test-eof-expect.txt tests/test-eof-result.txt
     - loko --compile tests/test-eof.sps && tests/test-eof | tee tests/test-eof-result.txt && diff -u tests/test-eof-expect.txt tests/test-eof-result.txt
+    - loko --program tests/srfi/test-srfi-229.sps
+    - loko --compile tests/srfi/test-srfi-229.sps && tests/srfi/test-srfi-229
 
 # Check that the samples can be build
 test_samples:

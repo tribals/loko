@@ -219,7 +219,8 @@
 
   (define (combinator? x)
     (and (closure? x)
-         (null? (closure-free* x))))
+         (null? (closure-free* x))
+         (const? (closure-tag x))))
 
   (define (constant? x)
     (or (const? x)
@@ -3289,14 +3290,16 @@
     (if (combinator? c)
         0
         (fx+ (fx* 8 (length (closure-free* c)))
-             16)))
+             ;; The procedure tag (SRFI 229) takes an extra slot.
+             (if (proc-tag (closure-code c)) (fx+ 16 8) 16))))
 
   (define (cg-closure x ctxt env)
     ;; Closures: label, info, free*.
     (define-record-type info
       (sealed #t)
-      (nongenerative loko-procinfo-555bfd14-d155-420f-a058-8ccd8ab0301e)
-      (fields name (mutable free-length) source label end-label))
+      (nongenerative loko-procinfo-ddc1207f-5bba-4ce4-8415-0f2129658640)
+      ;; XXX: Note that free-length is 1 extra if tag? is #t
+      (fields name (mutable free-length) source label end-label tag?))
     (define info-rtd (record-type-descriptor info))
     (when debug
       (display (if (combinator? x) "A COMBINATOR: " "A CLOSURE: "))
@@ -3310,10 +3313,12 @@
       (emit-data `(%label ,info))
       (emit-data `(%u64 ,(encode-const (make-const info-rtd #f))
                         ,name
-                        ,(immediate (length (closure-free* x)))
+                        ,(immediate (fx+ (length (closure-free* x))
+                                         (if (closure-has-tag? x) 1 0)))
                         ,source
                         (<< ,(proc-label c) ,(shift 'fixnum))
-                        (<< ,(proc-end-label c) ,(shift 'fixnum))))
+                        (<< ,(proc-end-label c) ,(shift 'fixnum))
+                        ,(immediate (proc-tag c))))
       (cond ((combinator? x)
              ;; There are no free variables, so all the necessary
              ;; information is available at compile time.
@@ -3323,19 +3328,27 @@
                (emit-data `(%label ,ret))
                (emit-data `(%u64 ,(proc-label c)
                                  (+ ,info ,(tag 'box))))
+               (emit-data `(%u64 ,(encode-const (closure-tag x))))
                `(+ ,ret ,(tag 'procedure))))
             (else
-             (unless (eq? ctxt 'fix)
-               ;; The overflow check was already done by fix.
-               (cg-allocation (closure-size x)))
-             (let ((alloc (reg)))
+             (let ((tag-reg (and (not (eq? ctxt 'fix))
+                                 (closure-has-tag? x)
+                                 (let ((t (reg)))
+                                   (emit `(mov ,t ,(cg (closure-tag x) 'value env #f)))
+                                   t)))
+                   (alloc (reg)))
+               (unless (eq? ctxt 'fix)
+                 ;; The overflow check was already done by fix.
+                 (cg-allocation (closure-size x)))
                (emit `(mov ,alloc (mem64+ ,%pcb ,(pvec PROCESS-VECTOR:ALLOCATION-POINTER))))
                (emit `(mov (mem64+ ,alloc) ,(proc-label c)))
                (emit `(mov (mem64+ ,alloc 8) (+ ,info ,(tag 'box))))
                ;; Store the free variables.
                (do ((free* (closure-free* x) (cdr free*))
                     (offset (* 2 8) (fx+ offset 8)))
-                   ((null? free*))
+                   ((null? free*)
+                    (when tag-reg
+                      (emit `(mov (mem64+ ,alloc ,offset) ,tag-reg))))
                  (let ((t (reg)))
                    (emit `(mov ,t ,(lookup (car free*) env)))
                    (emit `(mov (mem64+ ,alloc ,offset) ,t))))
@@ -3369,11 +3382,24 @@
                ;; Emit the right-hand sides. Cleverly arranged so
                ;; that cg-closure will use the same addresses as
                ;; were calculated above.
-               (do ((rhs* (fix-rhs* x) (cdr rhs*)))
-                   ((null? rhs*))
-                 (assert (closure? (car rhs*)))
-                 (unless (combinator? (car rhs*))
-                   (cg-closure (car rhs*) 'fix env)))
+               (let ((closure-regs
+                      (map (lambda (x)
+                             (assert (closure? x))
+                             (or (combinator? x)
+                                 (cg-closure x 'fix env)))
+                           (fix-rhs* x))))
+                 ;; Emit the tag expressions.
+                 (for-each (lambda (closure-reg x)
+                             (let ((c (closure-code x)))
+                               (when (and (not (combinator? x))
+                                          (closure-has-tag? x))
+                                 (let ((t (reg)))
+                                   (emit `(mov ,t ,(cg (closure-tag x) 'value env #f))
+                                         `(mov (mem64+ ,closure-reg ,(- (tag 'procedure))
+                                                       16 ,(* 8 (length (closure-free* x))))
+                                               ,t))))))
+                           closure-regs
+                           (fix-rhs* x)))
                ;; And finally emit the body.
                (cg (fix-body x) 'value env tail?))))))
 

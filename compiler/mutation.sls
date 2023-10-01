@@ -112,7 +112,9 @@
                            (proc-cases x))
                       (proc-free x)
                       (proc-name x)
-                      (proc-source x)))
+                      (proc-source x)
+                      (cond ((proc-tag x) => pass)
+                            (else #f))))
           ((fix? x)
            ;; Only binds lambdas, but they can be exported
            (make-fix (fix-lhs* x)

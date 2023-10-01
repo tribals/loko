@@ -112,6 +112,7 @@
             write-char)
     (only (rnrs mutable-strings) string-set!)
     (rnrs mutable-pairs)
+    (srfi :229)
     (prefix (rnrs io ports) sys:)
     (prefix (rnrs io simple) sys:)
     (loko runtime io-tc)
