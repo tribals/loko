@@ -20,6 +20,7 @@
     const? make-const const-value const-ref set-const-ref!
     seq? make-seq seq-e0 seq-e1
     proc? make-proc proc-label proc-end-label proc-cases proc-free proc-name proc-source
+    proc-tag
     set-proc-label!
     proccase? make-proccase proccase-info proccase-body
     caseinfo? make-caseinfo caseinfo-label caseinfo-formals caseinfo-proper?
@@ -36,7 +37,8 @@
     ref? make-ref ref-name
     mutate? make-mutate mutate-name mutate-expr
     labels? make-labels labels-top-level-name labels-proc* labels-body
-    closure? make-closure closure-code closure-free*
+    closure? make-closure closure-code closure-free* closure-tag
+    closure-has-tag?
     mv-call? make-mv-call mv-call-producer mv-call-consumer mv-call-source
     mv-let? make-mv-let mv-let-expr mv-let-lhs* mv-let-body mv-let-source
     mv-values? make-mv-values mv-values-expr* mv-values-source
@@ -67,7 +69,9 @@
 
 (define-record seq (e0 e1))           ;begin
 
-(define-record proc (label end-label cases free name source)) ;case-lambda
+;; XXX: tag is initially #f or an expression. After pass-closure it
+;; changes to #t/#f and the expression is moved to the closure form.
+(define-record proc (label end-label cases free name source tag)) ;case-lambda
 (define-record proccase (info body))
 (define-record caseinfo (label formals proper?))
 
@@ -103,7 +107,7 @@
 (define-record goto (label source))
 
 ;; Introduced by pass-closure:
-(define-record closure (code free*))
+(define-record closure (code free* tag))
 (define-record labels (top-level-name proc* body))
 
 ;; Introduced by pass-infer:
@@ -112,6 +116,9 @@
 ;; Introduced by pass-cp0 (abstract rtd & rcd)
 (define-record artd (name parent uid sealed? opaque? fields))
 (define-record arcd (rtd parent-rcd protocol))
+
+(define (closure-has-tag? x)
+  (proc-tag (closure-code x)))
 
 (define (formals-to-list x)
   (cond ((null? x) x)
@@ -236,7 +243,8 @@
                           (make-const (and name (variable-name name)) #f)
                           (make-const (and (annotation? source)
                                            (annotation-source source))
-                                      #f)))))
+                                      #f)
+                          #f))))
           ((case-lambda)
            (let ((cases (cdr x)))
              (let* ((formals* (map car cases))
@@ -251,7 +259,8 @@
                                formals* body*)
                           '()
                           (make-const (and name (variable-name name)) #f)
-                          (make-const #f #f)))))
+                          (make-const #f #f)
+                          #f))))
 
           ((annotated-call)
            (make-funcall (pass (caddr x) label name vars)
@@ -259,10 +268,49 @@
                                 (pass arg label name vars))
                               (cdddr x))
                          #f
-                         (and (annotation? (cadr x))
-                              (annotation-source (cadr x)))))
+                         (make-const (and (annotation? (cadr x))
+                                          (annotation-source (cadr x)))
+                                     #f)))
           ((qq)
            (pass (cadr x) label name vars))
+
+          ((case-lambda/tag)
+           ;; Wrap case-lambda/tag in (let ((tag tag-expr))
+           ;; (case-lambda/tag tag ...)) to give cp0 freedom in
+           ;; optimizing these procedures while preserving the tag.
+           (match x
+             [(_ source tag-expr (formals* body*) ...)
+              (assert label)
+              (let* ((label^ label)
+                     (label (gensym label^))
+                     (wrap-label (gensym label^))
+                     (src (make-const (and (annotation? source)
+                                           (annotation-source source))
+                                      #f)))
+                (let* ((wrap-ci (mk-caseinfo (gensym label^) (list (gensym 'tag))))
+                       (proc
+                        (make-proc label (vector 'end label)
+                                   (map (lambda (formals body)
+                                          (let ((ci (mk-caseinfo label formals)))
+                                            (assert label)
+                                            (make-proccase ci
+                                                           (pass body (inner-label label)
+                                                                 (inner-name name) vars))))
+                                        formals* body*)
+                                   '()
+                                   (make-const (and name (variable-name name)) #f)
+                                   src (make-ref (car (caseinfo-formals wrap-ci)))))
+                       (wrapper
+                        (make-proc wrap-label (vector 'end wrap-label)
+                                   (list
+                                    (make-proccase wrap-ci proc))
+                                   '() (make-const #f #f) src #f))
+                       (wrapper-call
+                        (make-funcall wrapper (list (pass tag-expr label^ name vars))
+                                      #f src)))
+                  (set-variable-referenced?! (car (caseinfo-formals wrap-ci)) #t)
+                  wrapper-call))]))
+
           (else
            (make-funcall (pass (car x) label name vars)
                          (map (lambda (arg)
@@ -347,16 +395,26 @@
                          (rest (car fr)))
                     `(,@(reverse (cdr fr)) ,@rest))))))
           ((proc? x)
-           (if (= (length (proc-cases x)) 1)
-               `(lambda ,(pass (proccase-info (car (proc-cases x))))
-                  ',(map pass (proc-free x))
-                  ,@(unbegin (pass (proccase-body (car (proc-cases x))))))
-               `(case-lambda
-                  ,@(map (lambda (y)
-                           (append (list (pass (proccase-info y))
-                                         `',(map pass (proc-free x)))
-                                   (unbegin (pass (proccase-body y)))))
-                         (proc-cases x)))))
+           (let ((proc
+                  (if (= (length (proc-cases x)) 1)
+                      `(lambda ,(pass (proccase-info (car (proc-cases x))))
+                         ',(map pass (proc-free x))
+                         ,@(unbegin (pass (proccase-body (car (proc-cases x))))))
+                      `(case-lambda
+                         ,@(map (lambda (y)
+                                  (append (list (pass (proccase-info y))
+                                                `',(map pass (proc-free x)))
+                                          (unbegin (pass (proccase-body y)))))
+                                (proc-cases x))))))
+             (cond ((proc-tag x) =>
+                    (lambda (tag)
+                      (let ((tag (if (boolean? tag)
+                                     tag
+                                     (pass tag))))
+                        (case (car proc)
+                          ((lambda) `(lambda/tag ,tag ,(cdr proc)))
+                          ((case-lambda) `(case-lambda/tag ,tag ,(cdr proc)))))))
+                   (else proc))))
           ((seq? x)
            `(begin ,(pass (seq-e0 x))
                    ,(pass (seq-e1 x))))
@@ -383,7 +441,8 @@
            (primref-name x))
           ((closure? x)
            `(closure ,(strip-gensyms (proc-label (closure-code x)))
-                     ,@(strip-gensyms (map pass (closure-free* x)))))
+                     ,@(strip-gensyms (map pass (closure-free* x)))
+                     ,(pass (closure-tag x))))
           ((labels? x)
            `(let-values ,(map (lambda (x)
                                 (list (strip-gensyms

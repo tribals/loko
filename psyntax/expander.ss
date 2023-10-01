@@ -1214,6 +1214,17 @@
                          (map cons b* b**) r mr)))
            (build-case-lambda (syntax-annotation e) fmls* body*))))))
 
+  (define case-lambda/tag-transformer
+    (lambda (e r mr)
+      (syntax-match e ()
+        ((_ expr (fmls* b* b** ...) ...)
+         (let-values (((fmls* body*)
+                       (chi-lambda-clause* e fmls*
+                         (map cons b* b**) r mr)))
+           (build-case-lambda/tag (syntax-annotation e)
+                                  (chi-expr expr r mr)
+                                  fmls* body*))))))
+
   #;
   (define typed-case-lambda-transformer
     (lambda (e r mr)
@@ -1232,6 +1243,17 @@
                        (chi-lambda-clause e fmls
                           (cons b b*) r mr)))
            (build-lambda (syntax-annotation e) fmls body))))))
+
+  (define lambda/tag-transformer
+    (lambda (e r mr)
+      (syntax-match e ()
+        ((_ expr fmls b b* ...)
+         (let-values (((fmls body)
+                       (chi-lambda-clause e fmls
+                          (cons b b*) r mr)))
+           (build-lambda/tag (syntax-annotation e)
+                             (chi-expr expr r mr)
+                             fmls body))))))
 
   #;
   (define typed-lambda-transformer
@@ -2734,8 +2756,10 @@
         ((quote)                  quote-transformer)
         ((qq)                     qq-transformer)
         ((lambda)                 lambda-transformer)
+        ((lambda/tag)             lambda/tag-transformer)
         ;; ((typed-lambda)           typed-lambda-transformer)
         ((case-lambda)            case-lambda-transformer)
+        ((case-lambda/tag)        case-lambda/tag-transformer)
         ;; ((typed-case-lambda)      typed-case-lambda-transformer)
         ((letrec)                 letrec-transformer)
         ((letrec*)                letrec*-transformer)
