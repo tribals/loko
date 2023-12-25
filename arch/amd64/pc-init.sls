@@ -60,6 +60,7 @@
 (define (log/debug . x*) (apply log/x DEBUG x*))
 (define (log/info . x*) (apply log/x INFO x*))
 (define (log/notice . x*) (apply log/x NOTICE x*))
+(define (log/error . x*) (apply log/x ERROR x*))
 (define (log/warning . x*) (apply log/x WARNING x*))
 (define (log/emergency . x*) (apply log/x EMERGENCY x*))
 (define (wrt x)
@@ -1662,12 +1663,16 @@
   ;; controllers. There is additional information in the DSDT for
   ;; interrupt routing, but it is up to pid 1 to handle all that
   ;; nonsense.
-  (let ((acpi-tables (pc-acpi-enumerate-tables (pc-acpi-find-rsdp-structure))))
-    (log/info "ACPI tables: " (map car acpi-tables))
-    (unless (assoc DSDT-signature acpi-tables)
-      (log/notice "No DSDT found in the ACPI tables"))
-    (let ((madt (parse-madt (pc-acpi-open-table acpi-tables MADT-signature))))
-      (pc-setup-interrupts madt)))
+  (guard (exn
+          ((assertion-violation? exn)
+           (log/error "Could not initialize ACPI: " exn)
+           '()))
+    (let ((acpi-tables (pc-acpi-enumerate-tables (pc-acpi-find-rsdp-structure))))
+      (log/info "ACPI tables: " (map car acpi-tables))
+      (unless (assoc DSDT-signature acpi-tables)
+        (log/notice "No DSDT found in the ACPI tables"))
+      (let ((madt (parse-madt (pc-acpi-open-table acpi-tables MADT-signature))))
+        (pc-setup-interrupts madt))))
 
   ;; Calibrate the timer against the i8253/i8254 PIT and set
   ;; the local APIC timer to fire periodically at 1000 Hz.
