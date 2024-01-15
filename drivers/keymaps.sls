@@ -17,12 +17,13 @@
   (export
     map-key
     make-keymap-state
-    default-keymap
+    current-keymap
     keymap-sv/fi
     keymap-us)
   (import
     (rnrs (6))
     (loko match)
+    (only (loko) make-parameter)
     (loko drivers usb hid-numbers))
 
 ;; Map a key by using a keymap state.
@@ -48,7 +49,9 @@
                      (fxior mods mod)
                      (fxand mods (fxnot mod)))))
       (values state leds mods #f)))
-  (define keymap (keymap-state-keymap state))
+  (define keymap (if (procedure? (keymap-state-keymap state))
+                     ((keymap-state-keymap state))
+                     (keymap-state-keymap state)))
   (define modifier-mapping (vector-ref keymap 0))
   (define page7 (vector-ref keymap 1))
   (match event
@@ -331,4 +334,6 @@
 
 ;; Loko starts in the true keymap, Swedish/Finnish (just like Linux
 ;; did originally).
-(define default-keymap keymap-sv/fi))
+(define default-keymap keymap-sv/fi)
+
+(define current-keymap (make-parameter default-keymap)))

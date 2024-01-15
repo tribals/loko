@@ -79,7 +79,7 @@
            ;; keyboards from the handler. Everything else is broadcast
            ;; to all real keyboards.
            [('new-keyboard . new-kbd)
-            (let ((kbd* (cons (cons new-kbd (make-keymap-state default-keymap))
+            (let ((kbd* (cons (cons new-kbd (make-keymap-state current-keymap))
                                (remp (lambda (x) (eq? (car x) new-kbd)) kbd*))))
               (keyboard-manager-number-keyboards-set! manager-kbd (length kbd*))
               (lp-kbd kbd*))]
