@@ -1,6 +1,6 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: MIT
-;; Copyright © 2020 G. Weinholt
+;; Copyright © 2020 Gwen Weinholt
 #!r6rs
 
 ;;; SRFI 19: Time Data Types and Procedures

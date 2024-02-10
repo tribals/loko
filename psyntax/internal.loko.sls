@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Copyright © 2019 G. Weinholt
+;; Copyright © 2019 Gwen Weinholt
 ;; SPDX-License-Identifier: MIT
 #!r6rs
 

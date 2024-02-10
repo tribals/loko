@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: EUPL-1.2+
 ;; This file is a part of Loko Scheme, an R6RS Scheme system
-;; Copyright © 2019-2021 G. Weinholt
+;; Copyright © 2019-2021 Gwen Weinholt
 #!r6rs
 
 ;;; Multiboot-specific initialization
@@ -1474,7 +1474,7 @@
   (check-cpu)
   (check-apic-base)
   (log/info "Loko Scheme " (loko-version) " <https://scheme.fail>")
-  (log/info "Copyright © 2023 G. Weinholt")
+  (log/info "Copyright © 2023 Gwen Weinholt")
   (log/info "Licensed under the EUPL-1.2-or-later.")
   (init-set! '$mmap longmode-mmap)
   (init-set! 'exit

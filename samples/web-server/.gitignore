@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2022 G. Weinholt
+# SPDX-FileCopyrightText: 2022 Gwen Weinholt
 #
 # SPDX-License-Identifier: EUPL-1.2+
 

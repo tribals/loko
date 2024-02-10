@@ -2,7 +2,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*- !#
 ;; SPDX-License-Identifier: MIT
 ;; Copyright (C) Marc Nieper-Wißkirchen (2021).  All Rights Reserved.
-;; Copyright (C) 2023 G. Weinholt
+;; Copyright (C) 2023 Gwen Weinholt
 
 ;; Permission is hereby granted, free of charge, to any person
 ;; obtaining a copy of this software and associated documentation

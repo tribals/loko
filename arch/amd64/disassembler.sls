@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: MIT
 ;; Disassembler for the Intel x86-16/32/64 instruction set.
-;; Copyright © 2008-2019 G. Weinholt
+;; Copyright © 2008-2019 Gwen Weinholt
 
 ;; Permission is hereby granted, free of charge, to any person obtaining a
 ;; copy of this software and associated documentation files (the "Software"),

@@ -1,6 +1,6 @@
 @c -*-texinfo-*-
 @c Loko Scheme Developer's Manual.
-@c Copyright © 2019, 2021 G. Weinholt
+@c Copyright © 2019, 2021 Gwen Weinholt
 @c SPDX-License-Identifier: EUPL-1.2+
 
 @node Unsafe procedures

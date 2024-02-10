@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; SPDX-FileCopyrightText: 2019-2021 G. Weinholt
+;; SPDX-FileCopyrightText: 2019-2021 Gwen Weinholt
 ;; SPDX-FileCopyrightText: 2006, 2007 Abdulaziz Ghuloum and Kent Dybvig
 ;;
 ;; SPDX-License-Identifier: MIT

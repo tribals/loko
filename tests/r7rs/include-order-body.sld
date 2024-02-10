@@ -1,5 +1,5 @@
 ;; -*-scheme-*-
-;; Copyright © 2020 G. Weinholt
+;; Copyright © 2020 Gwen Weinholt
 ;; SPDX-License-Identifier: EUPL-1.2+
 (define-library (include-order-body)
   (export foo-a foo-b FOO-A FOO-B)

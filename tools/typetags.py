@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- mode: python; coding: utf-8 -*-
-# Copyright © 2018-2022 G. Weinholt
+# Copyright © 2018-2022 Gwen Weinholt
 # SPDX-License-Identifier: MIT
 
 # Search for or prove Loko's type tagging and its properties.

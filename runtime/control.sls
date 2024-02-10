@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; SPDX-FileCopyrightText: 2019, 2020, 2021 G. Weinholt
+;; SPDX-FileCopyrightText: 2019, 2020, 2021 Gwen Weinholt
 ;; SPDX-License-Identifier: EUPL-1.2+
 ;;
 ;; Parts of call/cc are based on code from SLIB's dynwind.scm:

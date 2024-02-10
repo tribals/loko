@@ -1,6 +1,6 @@
 # -*- mode: python; coding: utf-8 -*-
 # SPDX-License-Identifier: EUPL-1.2+
-# Copyright © 2019, 2020, 2021 G. Weinholt
+# Copyright © 2019, 2020, 2021 Gwen Weinholt
 
 """GDB support for debugging Loko
 

@@ -2,7 +2,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*- !#
 ;; SPDX-License-Identifier: EUPL-1.2+
 ;; Test of Valand using the yxskaft package
-;; Copyright © 2022 G. Weinholt
+;; Copyright © 2022 Gwen Weinholt
 #!r6rs
 
 (import

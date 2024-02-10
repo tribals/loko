@@ -1,6 +1,6 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: MIT
-;; Copyright © 2019 G. Weinholt
+;; Copyright © 2019 Gwen Weinholt
 #!r6rs
 
 ;;; SRFI-38 (External Representation for Data With Shared Structure)

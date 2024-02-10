@@ -1,6 +1,6 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: EUPL-1.2+
-;; Copyright © 2019, 2020 G. Weinholt
+;; Copyright © 2019, 2020 Gwen Weinholt
 #!r6rs
 
 ;;; Initialize PS/2 devices and present a non-functional UI

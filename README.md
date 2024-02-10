@@ -1,5 +1,5 @@
 <!--
-SPDX-FileCopyrightText: 2022 G. Weinholt
+SPDX-FileCopyrightText: 2022 Gwen Weinholt
 
 SPDX-License-Identifier: EUPL-1.2+
 -->
@@ -78,6 +78,6 @@ the manual.
 
 ## License
 
-Copyright © 2019-2022 G. Weinholt
+Copyright © 2019-2022 Gwen Weinholt
 
 Licensed under the [EUPL-1.2-or-later](https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12).

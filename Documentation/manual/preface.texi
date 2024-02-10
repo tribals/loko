@@ -1,6 +1,6 @@
 @c -*-texinfo-*-
 @c Loko Scheme Developer's Manual.
-@c Copyright © 2019, 2020, 2021, 2022 G. Weinholt
+@c Copyright © 2019, 2020, 2021, 2022 Gwen Weinholt
 @c SPDX-License-Identifier: EUPL-1.2+
 
 @node Preface
@@ -10,7 +10,7 @@ I've been writing Scheme code for some time now. While doing so I was
 also working on Scheme implementations. This is the first one that
 seems to have come out okay.
 
-@i{G. Weinholt, 2019}
+@i{Gwen Weinholt, 2019}
 
 @menu
 * Purpose::

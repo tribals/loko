@@ -1,7 +1,7 @@
 ;; SRFI-19: Time Data Types and Procedures.
 ;;
 ;; Copyright (C) I/NET, Inc. (2000, 2002, 2003). All Rights Reserved.
-;; Copyright © 2020 G. Weinholt
+;; Copyright © 2020 Gwen Weinholt
 ;; SPDX-License-Identifier: MIT
 ;;
 ;; Permission is hereby granted, free of charge, to any person obtaining

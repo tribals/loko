@@ -1,7 +1,7 @@
 #!/usr/bin/env scheme-script
 ;; SPDX-License-Identifier: EUPL-1.2+
 ;; Loko Scheme PC bare-metal GUI
-;; Copyright © 2019-2022 G. Weinholt
+;; Copyright © 2019-2022 Gwen Weinholt
 #!r6rs
 
 ;;; REPL that runs on a framebuffer.

@@ -1,6 +1,6 @@
 @c -*-texinfo-*-
 @c Loko Scheme Developer's Manual.
-@c Copyright © 2019, 2020 G. Weinholt
+@c Copyright © 2019, 2020 Gwen Weinholt
 @c SPDX-License-Identifier: EUPL-1.2+
 
 @node Base library

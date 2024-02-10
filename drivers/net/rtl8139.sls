@@ -1,6 +1,6 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: EUPL-1.2+
-;; Copyright © 2007, 2020 G. Weinholt
+;; Copyright © 2007, 2020 Gwen Weinholt
 #!r6rs
 
 ;;; Realtek RTL8139 network card driver

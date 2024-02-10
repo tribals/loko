@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; SPDX-FileCopyrightText: © 2020 G. Weinholt
+;; SPDX-FileCopyrightText: © 2020 Gwen Weinholt
 ;; SPDX-License-Identifier: EUPL-1.2+
 #!r6rs
 

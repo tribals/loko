@@ -1,6 +1,6 @@
 #!/usr/bin/env scheme-script
 ;; -*- coding: utf-8; mode: scheme -*-
-;; Copyright © 2018, 2019, 2020, 2021, 2022 G. Weinholt
+;; Copyright © 2018, 2019, 2020, 2021, 2022 Gwen Weinholt
 ;; SPDX-License-Identifier: EUPL-1.2+
 
 ;;; C header snarfer for syscall ABIs

@@ -1,4 +1,4 @@
-# Copyright © 2022 G. Weinholt
+# Copyright © 2022 Gwen Weinholt
 # SPDX-License-Identifier: EUPL-1.2+
 
 ROOT = ../..

@@ -1,6 +1,6 @@
 #!/usr/bin/env scheme-script
 ;; -*- coding: utf-8; mode: scheme -*-
-;; Copyright © 2006-2007, 2020 G. Weinholt
+;; Copyright © 2006-2007, 2020 Gwen Weinholt
 ;; SPDX-License-Identifier: MIT
 
 ;;; Convert a .bdf font file into a two-level table

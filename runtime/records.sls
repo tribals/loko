@@ -1,5 +1,5 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; SPDX-FileCopyrightText: 2019, 2020, 2021 G. Weinholt
+;; SPDX-FileCopyrightText: 2019, 2020, 2021 Gwen Weinholt
 ;; SPDX-License-Identifier: EUPL-1.2+
 ;;
 ;; The make-make-seeder procedure is based on code from SRFI-76

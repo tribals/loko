@@ -1,6 +1,6 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: EUPL-1.2+
-;; Copyright © 2020, 2021 G. Weinholt
+;; Copyright © 2020, 2021 Gwen Weinholt
 #!r6rs
 
 ;;; Realtek RTL8169 network card driver

@@ -1,7 +1,7 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: EUPL-1.2+
 ;; This file is a part of Loko Scheme, an R6RS Scheme system
-;; Copyright © 2019 G. Weinholt
+;; Copyright © 2019 Gwen Weinholt
 #!r6rs
 
 ;;; Wrapper around the pluggable architecture-dependent assembler libraries
@@ -21,7 +21,7 @@
 (define (notice)
   ;; These attributions shall be kept intact. See the license.
   '((%utf8z "Built with Loko Scheme <https://scheme.fail/>")
-    (%utf8z "The Loko Scheme runtime is © G. Weinholt")
+    (%utf8z "The Loko Scheme runtime is © Gwen Weinholt")
     (%utf8z "The Loko Scheme runtime is licensed under the EUPL-1.2-or-later.")
     #;
     (%utf8z "Modifications made by N.N. on the date YYYY-MM-DD are available from https://example.com")
