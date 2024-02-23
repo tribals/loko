@@ -4,46 +4,58 @@
 (projects
   ((name "chez-srfi")
     (location
-      (url "https://archive.akkuscm.org/archive/pkg/c/chez-srfi_0.0.0-akku.113.5cfad65_repack.tar.xz"))
+      (url "https://archive.akkuscm.org/archive/pkg/c/chez-srfi_0.0.0-akku.244.b424440_repack.tar.xz"))
     (content
       (sha256
-        "15913a009d7da1c82ea2dec088a24ac181c4b76b2931a04e217c2e26e387fbc1")))
+        "f4968e3d74c30d98297aaff3753b11225de45f99795cc2e3f6233e93f46d7c41")))
   ((name "hashing")
     (location
       (url "https://archive.akkuscm.org/archive/pkg/h/hashing_1.3.0_repack.tar.xz"))
     (content
       (sha256
         "45dc285ed1dbfe24fc54c2417fe5baefc408c3cad502333894d3c111f8255be6")))
+  ((name "industria")
+    (location
+      (url "https://archive.akkuscm.org/archive/pkg/i/industria_2.2.0_repack.tar.xz"))
+    (content
+      (sha256
+        "04a3695cb5ce1e0516fb5414bab045b215e64ac302a07e4731cdc4de2c330243")))
   ((name "machine-code")
     (location
-      (url "https://archive.akkuscm.org/archive/pkg/m/machine-code_2.1.0_repack.tar.xz"))
+      (url "https://archive.akkuscm.org/archive/pkg/m/machine-code_2.2.0_repack.tar.xz"))
     (content
       (sha256
-        "8e67f8abb67501a1b7c434e8c60b153e6095c6e19b64955ed8d83c38234453a6")))
+        "4012c1ecac3b3f1166810ab398f94db4909f31c396c33ce645a0c3e5a2a73ee5")))
   ((name "r6rs-pffi")
     (location
-      (url "https://archive.akkuscm.org/archive/pkg/r/r6rs-pffi_1.3.0_repack.tar.xz"))
+      (url "https://archive.akkuscm.org/archive/pkg/r/r6rs-pffi_1.6.0_repack.tar.xz"))
     (content
       (sha256
-        "6fd54ecb1b2bc110f588797fc17f6030b9504139a6e3ba374f530c34090a1bb1")))
+        "ca3f5200598d92af90a4dbcbe7d2f5c5a429393d752b09156747d145bbd4e189")))
   ((name "struct-pack")
     (location
       (url "https://archive.akkuscm.org/archive/pkg/s/struct-pack_1.1.1_repack.tar.xz"))
     (content
       (sha256
         "42d34a4d7052bdda1bddec0dfddd8f1e576bd0a51b483215a4ca3a8ed7b56d09")))
+  ((name "uuid")
+    (location
+      (url "https://archive.akkuscm.org/archive/pkg/u/uuid_1.0.0-beta.0_repack.tar.xz"))
+    (content
+      (sha256
+        "03a058e7522933c1f7475cd20ab0515016bfbbd8c406d3c7302946b20664431d")))
   ((name "ip-address")
     (location
-      (url "https://archive.akkuscm.org/archive/pkg/i/ip-address_1.0.0_repack.tar.xz"))
+      (url "https://archive.akkuscm.org/archive/pkg/i/ip-address_1.1.0_repack.tar.xz"))
     (content
       (sha256
-        "29ae6a9ff8c2c784ec08e66f0c3195c10a86b2c23fb5a40819599aaaa13863e4")))
+        "2313fdd9bd3024d6776ad4c1abd22f8386838e46cdfa3163bec7871223483920")))
   ((name "fs-partitions")
     (location
-      (url "https://archive.akkuscm.org/archive/pkg/f/fs-partitions_1.0.0-beta.0_repack.tar.xz"))
+      (url "https://archive.akkuscm.org/archive/pkg/f/fs-partitions_1.0.1_repack.tar.xz"))
     (content
       (sha256
-        "ccf179be9ef0bfe43f216c30ece495fa501815fbe8a140f1ace4591dd5b44a4d")))
+        "1e12fd32c6c20b0d3147ae3bc9ae5e8e53333dba89fff8c84fcbf9e943827259")))
   ((name "zabavno")
     (location
       (url "https://archive.akkuscm.org/archive/pkg/z/zabavno_0.2.0_repack.tar.xz"))

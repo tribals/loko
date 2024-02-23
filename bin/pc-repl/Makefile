@@ -92,7 +92,7 @@ bootpart.img: pc-repl syslinux.cfg
 loko-hdd.img: bootpart.img
 	dd if=bootpart.img of=$@.tmp bs=512 seek=32
 	dd if=$(SYSLINUX_LIB)/mbr.bin of=$@.tmp conv=notrunc
-	printf "label: dos\nlabel-id: 0x12345678\n\nstart=32, size=1000000, type=6, bootable" | /sbin/sfdisk $@.tmp
+	echo '(mbr (disk-id #x12345678) (part (start 32) (size 1000000) (type 6) (boot? #t)))' | .akku/env .akku/bin/part-disk -c - -o $@.tmp
 	mv -f $@.tmp $@
 
 # On Debian you need the grub-efi-amd64-bin package for this
@@ -125,7 +125,7 @@ efipart.img: pc-repl startup.nsh grubx64.efi grub.cfg
 
 loko-hdd-efi.img: efipart.img
 	dd if=/dev/zero of=$@.tmp bs=512 count=104127
-	printf "label: gpt\nlabel-id: DB4B1068-1B85-4F62-AF65-F456D2710A14\n\nunit: sectors\nfirst-lba: 34\nlast-lba: 104093\nsector-size: 512\n\nstart=2048, size=100031, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, uuid=0FB1D292-38C6-4123-B910-3310D69C2A9A, name=\"EFI\"" | /sbin/sfdisk $@.tmp
+	echo '(gpt+mbr (disk-id "DB4B1068-1B85-4F62-AF65-F456D2710A14") (start 34) (end 104126) (part (type "C12A7328-F81F-11D2-BA4B-00A0C93EC93B") (id "0FB1D292-38C6-4123-B910-3310D69C2A9A") (name "EFI") (start 2048) (size 100031)))' | .akku/env .akku/bin/part-disk -c - -o $@.tmp
 	dd if=$< of=$@.tmp bs=512 count=100031 seek=2048 conv=notrunc
 	mv -f $@.tmp $@
 
