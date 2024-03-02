@@ -76,7 +76,7 @@ scheme-script: loko
 # Header snarfing (extraction of magic numbers)
 
 linux-snarfer.c: tools/header-snarfer.sps tools/linux.snarf
-	cat /lib/modules/$(shell uname -r)/source/include/uapi/asm-generic/errno* | \
+	cat /lib/modules/$(shell uname -r)/source/include/uapi/asm-generic/errno* /usr/include/asm-generic/errno.h /usr/include/asm-generic/errno-base.h | \
 	  $(SCHEMESCRIPT) tools/header-snarfer.sps tools/linux.snarf loko arch > $@
 
 netbsd-snarfer.c: tools/header-snarfer.sps tools/netbsd.snarf
