@@ -986,7 +986,6 @@ PRIO_USER
 (fmt "%d")
 KVM_API_VERSION
 (struct kvm_enable_cap cap flags args)
-(struct kvm_memory_region slot flags guest_phys_addr memory_size)
 (struct kvm_userspace_memory_region slot flags guest_phys_addr memory_size userspace_addr)
 (struct kvm_translation linear_address physical_address valid writeable usermode)
 (struct kvm_interrupt irq)

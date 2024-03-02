@@ -996,11 +996,6 @@
     offsetof-kvm_enable_cap-cap
     offsetof-kvm_enable_cap-flags
     offsetof-kvm_enable_cap-args
-    sizeof-kvm_memory_region
-    offsetof-kvm_memory_region-slot
-    offsetof-kvm_memory_region-flags
-    offsetof-kvm_memory_region-guest_phys_addr
-    offsetof-kvm_memory_region-memory_size
     sizeof-kvm_userspace_memory_region
     offsetof-kvm_userspace_memory_region-slot
     offsetof-kvm_userspace_memory_region-flags
@@ -2369,11 +2364,6 @@
 (define-inlined offsetof-kvm_enable_cap-cap 0)
 (define-inlined offsetof-kvm_enable_cap-flags 4)
 (define-inlined offsetof-kvm_enable_cap-args 8)
-(define-inlined sizeof-kvm_memory_region 24)
-(define-inlined offsetof-kvm_memory_region-slot 0)
-(define-inlined offsetof-kvm_memory_region-flags 4)
-(define-inlined offsetof-kvm_memory_region-guest_phys_addr 8)
-(define-inlined offsetof-kvm_memory_region-memory_size 16)
 (define-inlined sizeof-kvm_userspace_memory_region 32)
 (define-inlined offsetof-kvm_userspace_memory_region-slot 0)
 (define-inlined offsetof-kvm_userspace_memory_region-flags 4)
