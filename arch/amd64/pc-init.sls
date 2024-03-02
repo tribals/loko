@@ -1474,7 +1474,7 @@
   (check-cpu)
   (check-apic-base)
   (log/info "Loko Scheme " (loko-version) " <https://scheme.fail>")
-  (log/info "Copyright © 2023 Gwen Weinholt")
+  (log/info "Copyright © 2024 Gwen Weinholt")
   (log/info "Licensed under the EUPL-1.2-or-later.")
   (init-set! '$mmap longmode-mmap)
   (init-set! 'exit
