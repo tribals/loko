@@ -282,7 +282,7 @@ Known non-conformance and extensions:
              ((binary-input) (make-custom-binary-input-port id read! get-position set-position! close))
              ((binary-output) (make-custom-binary-output-port id write! get-position set-position! close))
              ((binary-input/output) (make-custom-binary-input/output-port
-                                     id write! get-position set-position! close))
+                                     id read! write! get-position set-position! close))
              ((textual-input) (transcoded-port
                                (make-custom-binary-input-port id read! get-position set-position! close)
                                (native-transcoder)))
