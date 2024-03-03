@@ -269,7 +269,7 @@
 ;;; Start a REPL and a log viewer
 
 (spawn-fiber (lambda ()
-               (let ((replwin (start-new-repl-window the-display 30 30 80 25 #f)))
+               (let ((replwin (start-new-repl-window the-display 30 30 80 50 #f)))
                  (vl_player-focus-set! player (replwin-window replwin)))))
 
 (spawn-fiber (lambda ()
