@@ -13,6 +13,15 @@
 
 (library (loko drivers keyboard)
   (export
+    keyboard-press-event?
+    keyboard-press-event-released?
+    keyboard-press-event-raw
+    keyboard-press-event-page
+    keyboard-press-event-usage
+    keyboard-press-event-key
+    keyboard-press-event-leds
+    keyboard-press-event-mods
+
     make-keyboard
     keyboard-event-channel
     keyboard-command-channel
@@ -26,6 +35,9 @@
     (loko match)
     (loko system fibers)
     (loko drivers keymaps))
+
+(define-record-type keyboard-press-event
+  (fields released? raw page usage leds mods key))
 
 (define-record-type keyboard
   (fields event-channel
@@ -104,9 +116,8 @@
                                    (map-key (cdr kbd+state) leds mods kbd-event)])
                        (match kbd-event
                          [#(make/break raw page usage _)
-                          ;; FIXME: create a record type for this
-                          (let ((event^ (vector make/break raw page usage
-                                                (list leds^ mods^ mapping))))
+                          (let ((event^ (make-keyboard-press-event
+                                          (eq? make/break 'break) raw page usage leds^ mods^ mapping)))
                             (put-message (keyboard-event-channel manager-kbd) event^))])
                        (set-cdr! kbd+state state^)
                        (unless (fx=? leds leds^)

@@ -42,6 +42,7 @@
     (loko valand drawing)
     (loko kernel osabi-linux)
 
+    (loko drivers keyboard)
     (loko drivers usb hid-numbers)
 
     (text-mode console)
@@ -660,34 +661,32 @@
                                      (lambda (ev)
                                        (put-message write-ev-ch (cons 'mouse ev)))
                                      (lambda (ev)
-                                       (put-message write-ev-ch (cons 'kbd ev)))))
+                                       (put-message write-ev-ch ev))))
   (let lp ()
-    (match (get-message ev-ch)
-      [('mouse . foo)
-       ;; (println (list 'mouse foo))
-       (lp)]
-      ;; TODO: Well, this got complicated and there should be record
-      ;; types for this stuff. The inner vector is the one from
-      ;; keyboard-manager, the outer vector comes from what was added
-      ;; to let Valand understand the key.
-      [('kbd . #(_make/break _page _usage _key _mods
-                             #(make/break _x page usage (leds mods key))))
-       ;; (log/info "kbd: " (vector make/break _x page usage (list leds mods key)))
-       (let ((modifiers (hid->modifier-set leds mods)))
-         (when (eq? make/break 'make)
-           (cond
-             ((hid->key-symbol page usage) =>
-              (lambda (keysym)
-                (send-text-mode-event (make-key-press-event modifiers key keysym 'standard))))
-             ((char? key)
-              (send-text-mode-event (make-key-press-event modifiers key key 'standard)))
-             (else
-              (send-text-mode-event (make-unknown-event 'keyboard (list page usage key)))))))
-       (lp)]
-      [('kbd . event)
-       (log/warning "Unhandled keyboard event: " event)
-       (send-text-mode-event (make-unknown-event 'keyboard event))
-       (lp)])))
+    (let ([ev (get-message ev-ch)])
+      (cond
+        ((keyboard-press-event? ev)
+         (let ([page (keyboard-press-event-page ev)]
+               [usage (keyboard-press-event-usage ev)]
+               [leds (keyboard-press-event-leds ev)]
+               [mods (keyboard-press-event-mods ev)]
+               [raw (keyboard-press-event-raw ev)]
+               [key (keyboard-press-event-key ev)]
+               [released? (keyboard-press-event-released? ev)])
+           ;; (log/info "kbd: " (vector (if released? 'break 'make) raw page usage (list leds mods key)))
+           (let ((modifiers (hid->modifier-set leds mods)))
+             (when (not released?)
+               (cond
+                 ((hid->key-symbol page usage) =>
+                  (lambda (keysym)
+                    (send-text-mode-event (make-key-press-event modifiers key keysym 'standard))))
+                 ((char? key)
+                  (send-text-mode-event (make-key-press-event modifiers key key 'standard)))
+                 (else
+                  (send-text-mode-event (make-unknown-event 'keyboard (list page usage key)))))))
+           (lp)))
+        (else
+         (lp))))))
 
 ;;; FIXME: don't switch between repl and logging with a flag
 (define (start-new-repl-window disp x y w h only-logging?)

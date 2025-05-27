@@ -255,14 +255,14 @@
 
 (define (keyboard-driver)
   (let lp ()
-    (match (get-message (keyboard-event-channel keyboard-manager))
-      [(and ev #(make/break x page usage (leds mods key)))
-       (let ((ev (vector make/break page usage key mods ev)))
+    (let ([ev (get-message (keyboard-event-channel keyboard-manager))])
+      (cond
+        ((keyboard-press-event? ev)
          (vl_player-handle-keyboard-input player ev)
-         (lp))]
-      [ev
-       (log/debug "Unhandled keyboard event: " ev)
-       (lp)])))
+         (lp))
+        (else
+         (log/debug "Unhandled keyboard event: " ev)
+         (lp))))))
 
 (spawn-fiber keyboard-driver)
 
