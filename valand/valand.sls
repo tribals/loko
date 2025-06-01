@@ -192,7 +192,8 @@
           (mutable decorations)
           properties
           (mutable mouse-cb)
-          (mutable keyboard-cb))
+          (mutable keyboard-cb)
+          (mutable node))
   (protocol
    (lambda (p)
      (lambda (id buffer x y decorations)
@@ -211,7 +212,7 @@
                (mouse-cb #f)
                (keyboard-cb #f))
            (p id buffer dmg geom decorations properties
-              mouse-cb keyboard-cb)))))))
+              mouse-cb keyboard-cb #f)))))))
 
 (define (vl_surface-property surf name)
   (assert (symbol? name))
@@ -352,6 +353,20 @@
     (else
      (vl_player-focus-set*! player surf))))
 
+(define (vl_player-focus-surface! player surf)
+  (let ((disp (vl_player-display player))
+        (surf (cond
+                ((vl_surface-property surf 'DECORATING) =>
+                 (lambda (id)
+                   (vl_display-find/id (vl_player-display player) id)))
+                (else surf))))
+    (when (and (vl_surface-can-focus? surf)
+               (not (eq? (vl_player-focus player) surf)))
+      (vl_display-remove-surface! disp surf)
+      (vl_display-insert-surface-before-menu! disp surf)
+      (vl_display-move-surface-relative! disp surf 0 0)
+      (vl_player-focus-set! player surf))))
+
 (define (vl_surface-width surf)
   (rect-w (vl_surface-geometry surf)))
 
@@ -405,8 +420,29 @@
                               format)))
     (make-vl_surface (vl_display-fresh-id disp) buf x y #f)))
 
+(define (vl_surface-insert-decorations! surface disp)
+  (let ((top (vector-ref (vl_surface-decorations surface) DECORATION-TOP))
+        (right (vector-ref (vl_surface-decorations surface) DECORATION-RIGHT))
+        (bottom (vector-ref (vl_surface-decorations surface) DECORATION-BOTTOM))
+        (left (vector-ref (vl_surface-decorations surface) DECORATION-LEFT))
+        (dnode (vl_surface-node surface))
+        (dlist (vl_display-surfaces disp)))
+    (vl_surface-node-set! top (dlist-insert-after! dlist dnode top))
+    (vl_surface-node-set! right (dlist-insert-after! dlist dnode right))
+    (vl_surface-node-set! bottom (dlist-insert-after! dlist dnode bottom))
+    (vl_surface-node-set! left (dlist-insert-after! dlist dnode left))))
+
+(define (vl_surface-remove-decorations! surface disp)
+  (vector-for-each
+   (lambda (surf)
+     (dlist-remove! (vl_display-surfaces disp) (vl_surface-node surf)))
+   (vl_surface-decorations surface)))
+
+(define (vl_surface-can-focus? surf)
+  (vl_surface-property surf 'CAN-FOCUS))
+
 ;; Creates window decorations for a window.
-(define (surface-create-decorations! surface disp dnode)
+(define (surface-create-decorations! surface disp)
   (let* ((geom (vl_surface-geometry surface))
          (x (rect-x geom))
          (y (rect-y geom))
@@ -431,13 +467,7 @@
       (vector-for-each
        (lambda (surf)
          (vl_surface-property-set! surf 'DECORATING (vl_surface-id surface)))
-       (vl_surface-decorations surface))
-      ;; Add the decorations to the display.
-      (let ((dlist (vl_display-surfaces disp)))
-        (dlist-insert-after! dlist dnode top)
-        (dlist-insert-after! dlist dnode right)
-        (dlist-insert-after! dlist dnode bottom)
-        (dlist-insert-after! dlist dnode left)))))
+       (vl_surface-decorations surface)))))
 
 ;; Size in pixels of one of the window decorations.
 (define (surface-border-size surf which)
@@ -789,24 +819,34 @@
         (copy-to-buf! tbuf zbuf (dnode-data dnode))))
     display-updated))
 
+(define (vl_display-insert-surface-before-menu! disp surface)
+  (let ((dnode (dlist-insert-before! (vl_display-surfaces disp)
+                                     (dlist-tail (vl_display-surfaces disp))
+                                     surface)))
+    (vl_surface-node-set! surface dnode)
+    (when (vl_surface-decorations surface)
+      (vl_surface-insert-decorations! surface disp))))
+
+(define (vl_display-remove-surface! disp surface)
+  (when (vl_surface-decorations surface)
+    (vl_surface-remove-decorations! surface disp))
+  (dlist-remove! (vl_display-surfaces disp) (vl_surface-node surface)))
+
 ;; Add a regular window that has decorations.
 (define (vl_display-add-window-surface! disp surface)
   ;; Adding a user surface is done by inserting it before the menu
   ;; surface. This puts it on top of all other surfaces. Decorations
   ;; surfaces are then added after the surface.
-  (let ((dnode (dlist-insert-before! (vl_display-surfaces disp)
-                                     (dlist-tail (vl_display-surfaces disp))
-                                     surface)))
-    (surface-create-decorations! surface disp dnode)
-    (vl_display-move-surface-relative! disp surface 0 0)))
+  (surface-create-decorations! surface disp)
+  (vl_surface-property-set! surface 'CAN-FOCUS #t)
+  (vl_display-insert-surface-before-menu! disp surface)
+  (vl_display-move-surface-relative! disp surface 0 0))
 
 ;; Add a dockapp surface. Somewhat inspired by WindowManager dockapps.
 (define (vl_display-add-dockapp-surface! disp surface)
   ;; Decoration-less surface for status displays. Should be inserted
   ;; before the menu surface.
-  (dlist-insert-before! (vl_display-surfaces disp)
-                        (dlist-tail (vl_display-surfaces disp))
-                        surface)
+  (vl_display-insert-surface-before-menu! disp surface)
   (vl_display-move-surface-relative! disp surface 0 0))
 
 (define (vl_buffer-size buf)
@@ -975,8 +1015,8 @@
             (cond
               ((vl_display-find/xy disp x y) =>
                (lambda (surf)
-                 ;; Focus follows mouse
-                 (when (fx<=? ID-USER-START (vl_surface-id surf) ID-USER-END)
+                 ;; Do allow the focus to follow the mouse ?
+                 #;(when (fx<=? ID-USER-START (vl_surface-id surf) ID-USER-END)
                    (vl_player-focus-set! player surf))
                  (when (eq? (vl_player-focus player) surf)
                    (let ((e^ (vector 'motion x y e)))
@@ -985,7 +1025,7 @@
         [#('press _abs/res _x _y button _parent-event)
          (let ((surf (vl_display-find/xy disp x y)))
            (when surf
-             (vl_player-focus-set! player surf)
+             (vl_player-focus-surface! player surf)
              (cond
                ((vl_surface-property surf 'DECORATING)
                 ;; Mouse events on decorations are never passed
@@ -1012,7 +1052,6 @@
            (else
             (let ((surf (vl_display-find/xy disp x y)))
               (when surf
-                (vl_player-focus-set! player surf)
                 (cond
                   ((vl_surface-property surf 'DECORATING)
                    ;; Mouse events on decorations are never passed
