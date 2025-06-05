@@ -33,12 +33,11 @@
     (loko match)
     (loko queues)
 
-    (loko font font-6x13)
-
     (loko system logging)
     (loko system fibers)
 
     (loko valand)
+    (loko valand font)
     (loko valand drawing)
     (loko kernel osabi-linux)
 
@@ -49,8 +48,8 @@
     (text-mode console events)
     (text-mode console model))
 
-(define font-h 13)
-(define font-w 6)
+(define font-h (current-font-height))
+(define font-w (current-font-width))
 
 (define-record-type replwin
   (sealed #t)
@@ -132,8 +131,7 @@
                    (let ((ch-x (fx+ x-offset (fx* font-w x)))
                          (ch (text-ref buf (fx+ idx x))))
                      (if (and (eqv? x cx) (eqv? y cy))
-                         (vl_buffer-draw-character winbuf font ch-x ch-y
-                                                   font-w font-h
+                         (vl_buffer-draw-character winbuf ch-x ch-y
                                                    (rgb-color 0 0 0)
                                                    (replwin-text-cursor-color replwin)
                                                    (if (textcell-unused? ch)
@@ -143,7 +141,7 @@
                          (unless (textcell-unused? ch)
                            (let ((fg (tm-color->fb-color (fg-ref fgbuf (fx+ idx x))))
                                  (bg (tm-color->fb-color (bg-ref bgbuf (fx+ idx x)))))
-                             (vl_buffer-draw-character winbuf font ch-x ch-y font-w font-h
+                             (vl_buffer-draw-character winbuf ch-x ch-y
                                                        (if (eqv? fg Default)
                                                            default-color
                                                            fg)

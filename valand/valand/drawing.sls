@@ -22,6 +22,7 @@
   (import
     (rnrs (6))
     (loko valand)
+    (loko valand font)
     (loko system unsafe))
 
 (define (fxclamp x min max)
@@ -89,8 +90,10 @@
    (vl_surface-decorations surface)))
 
 ;; This is just a placeholder for now.
-(define (vl_buffer-draw-system-menu buf font font-w font-h)
-  (let ((height (vl_buffer-height buf)))
+(define (vl_buffer-draw-system-menu buf)
+  (let ((font-w (current-font-width))
+        (font-h (current-font-height))
+        (height (vl_buffer-height buf)))
     (assert (fx>=? height 20))
     (assert (eqv? (vl_buffer-format buf) VL_FORMAT_XRGB8888))
     (vl_buffer-fill! buf (vl_buffer-color/rgb buf 0.5 0.5 0.5))
@@ -106,11 +109,11 @@
          (x 5 (fx+ x font-w))
          (i 0 (fx+ i 1)))
         ((= i (string-length str)))
-      (vl_buffer-draw-character buf font (+ x 1) 4 font-w font-h
+      (vl_buffer-draw-character buf (+ x 1) 4
                                 (vl_buffer-color/rgb buf 0.0 0.0 0.0)
                                 #f
                                 (string-ref str i))
-      (vl_buffer-draw-character buf font x 3 font-w font-h
+      (vl_buffer-draw-character buf x 3
                                 (vl_buffer-color/rgb buf 1.0 1.0 1.0)
                                 #f
                                 (string-ref str i)))))
@@ -148,31 +151,27 @@
                        (lp x y error2))
                      (lp x y error2)))))))))))
 
-;; Draw a character from a monospace font.
-(define (vl_buffer-draw-character buf font x y w h fg-color bg-color ch)
-  (let lp ((ch ch))
-    (let* ((i (char->integer ch))
-           (page-num (fxarithmetic-shift-right i 8)))
+;; Draw a character from a current font.
+(define (vl_buffer-draw-character buf x y fg-color bg-color ch)
+  (let ((w (current-font-width))
+        (h (current-font-height)))
+    (let lp ((ch ch))
       (cond
-        ((fx<? page-num (vector-length font))
-         (let* ((page (vector-ref font page-num))
-                (bitmap (and (vector? page)
-                             (vector-ref page (fxand i #xff)))))
-           (if (bytevector? bitmap)
-               (do ((i 0 (fx+ i 1)))
-                   ((fx=? i h))
-                 (do ((y (fx+ y i))
-                      (bitmask (bytevector-u8-ref bitmap i))
-                      (xm #x80 (fxarithmetic-shift-right xm 1))
-                      (xe (fx+ x w))
-                      (x x (fx+ x 1)))
-                     ((fx=? x xe))
-                   ;; TODO: Restructure this to avoid
-                   ;; vl_buffer-set-pixel!.
-                   (if (eqv? 0 (fxand xm bitmask))
-                       (when (fixnum? bg-color) (vl_buffer-set-pixel! buf x y bg-color))
-                       (vl_buffer-set-pixel! buf x y fg-color))))
-               (unless (eqv? ch #\nul) (lp #\nul)))))
+        ((vl_font-draw (current-font) ch) =>
+         (lambda (bitmap)
+           (do ((i 0 (fx+ i 1)))
+               ((fx=? i h))
+             (do ((y (fx+ y i))
+                  (bitmask (bytevector-u8-ref bitmap i))
+                  (xm #x80 (fxarithmetic-shift-right xm 1))
+                  (xe (fx+ x w))
+                  (x x (fx+ x 1)))
+                 ((fx=? x xe))
+               ;; TODO: Restructure this to avoid
+               ;; vl_buffer-set-pixel!.
+               (if (eqv? 0 (fxand xm bitmask))
+                   (when (fixnum? bg-color) (vl_buffer-set-pixel! buf x y bg-color))
+                   (vl_buffer-set-pixel! buf x y fg-color))))))
         (else (unless (eqv? ch #\nul) (lp #\nul)))))))
 
 ;; Copies pixel data from a bytevector to a surface.

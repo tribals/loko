@@ -286,6 +286,7 @@ install: all
 
 	$(INSTALL) -m 0644 valand/valand.sls             $(DESTDIR)$(PREFIX)/share/r6rs/loko
 	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/loko/valand
+	$(INSTALL) -m 0644 valand/valand/font.sls        $(DESTDIR)$(PREFIX)/share/r6rs/loko/valand
 	$(INSTALL) -m 0644 valand/valand/drawing.sls     $(DESTDIR)$(PREFIX)/share/r6rs/loko/valand
 	$(INSTALL) -m 0644 valand/valand/internal.sls    $(DESTDIR)$(PREFIX)/share/r6rs/loko/valand
 

@@ -28,7 +28,6 @@
   (loko drivers pci)
   (loko drivers video bga)
   (loko drivers video vbe)
-  (loko font font-6x13)
 
   (loko drivers mouse)
   (loko drivers keyboard)
@@ -79,6 +78,7 @@
   (loko drivers net virtio)
 
   (loko valand)
+  (loko valand font)
   (loko valand drawing)
 
   (loko pc-repl repl-window)
@@ -86,8 +86,8 @@
 
 (define devs (pci-scan-bus #f))
 
-(define font-h 13)
-(define font-w 6)
+(define font-h (current-font-height))
+(define font-w (current-font-width))
 
 (define (log/x severity . x*)
   (send-log severity
@@ -218,7 +218,7 @@
     (vl_surface-damage! mouse-surface)
     (vl_display-refill-z-buffer! the-display mouse-surface))
 
-  (vl_buffer-draw-system-menu (vl_surface-buffer menusurf) font font-w font-h)
+  (vl_buffer-draw-system-menu (vl_surface-buffer menusurf))
   (vl_surface-damage! menusurf))
 
 ;;; Integrate the mouse manager with Valand
@@ -383,8 +383,7 @@
                      ((#\linefeed)
                       (lp (fx+ i 1) 0 (fx+ y font-h)))
                      (else
-                      (vl_buffer-draw-character buf font x y font-w font-h
-                                                fg bg ch)
+                      (vl_buffer-draw-character buf x y fg bg ch)
                       (lp (fx+ i 1) (fx+ x font-w) y))))))
              (vl_surface-damage! clock-dockapp))
            (sleep 1)
