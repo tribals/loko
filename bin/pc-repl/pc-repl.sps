@@ -376,15 +376,7 @@
                          (date->string now "\n  ~H:~MZ\n\n~Y-~m-~d\n"))))
            (unless (equal? str prev)
              (vl_buffer-fill! buf bg)
-             (let lp ((i 0) (x 0) (y 0))
-               (unless (eqv? i (string-length str))
-                 (let ((ch (string-ref str i)))
-                   (case ch
-                     ((#\linefeed)
-                      (lp (fx+ i 1) 0 (fx+ y font-h)))
-                     (else
-                      (vl_buffer-draw-character buf x y fg bg ch)
-                      (lp (fx+ i 1) (fx+ x font-w) y))))))
+	     (vl_buffer-draw-string buf 0 0 fg bg str)
              (vl_surface-damage! clock-dockapp))
            (sleep 1)
            (lp str)))))))

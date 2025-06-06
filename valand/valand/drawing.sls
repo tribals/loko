@@ -18,6 +18,7 @@
 
     vl_buffer-draw-line
     vl_buffer-draw-character
+    vl_buffer-draw-string
     vl_buffer-copy-from-bytevector)
   (import
     (rnrs (6))
@@ -173,6 +174,19 @@
                    (when (fixnum? bg-color) (vl_buffer-set-pixel! buf x y bg-color))
                    (vl_buffer-set-pixel! buf x y fg-color))))))
         (else (unless (eqv? ch #\nul) (lp #\nul)))))))
+
+(define (vl_buffer-draw-string buf x y fg bg str)
+  (let ((font-h (current-font-height))
+        (font-w (current-font-width)))
+    (let lp ((i 0) (x x) (y y))
+      (when (not (eqv? i (string-length str)))
+        (let ((ch (string-ref str i)))
+          (case ch
+            ((#\linefeed)
+             (lp (fx+ i 1) 0 (fx+ y font-h)))
+            (else
+             (vl_buffer-draw-character buf x y fg bg ch)
+             (lp (fx+ i 1) (fx+ x font-w) y))))))))
 
 ;; Copies pixel data from a bytevector to a surface.
 (define (vl_buffer-copy-from-bytevector buf x y src src-w src-h src-stride src-format)
