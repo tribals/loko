@@ -88,7 +88,22 @@
                             (vl_buffer-color/rgb buf 0.08 0.2 0.33)
                             (vl_buffer-color/rgb buf .45 .46 .53))
        (vl_surface-damage! surf)))
-   (vl_surface-decorations surface)))
+   (vl_surface-decorations surface))
+  (cond
+    ((vl_surface-property surface 'NAME) =>
+     (lambda (name)
+       (let* ((top (vector-ref (vl_surface-decorations surface) DECORATION-TOP))
+              (height (vl_surface-height top))
+              (buf (vl_surface-buffer top))
+              (fg (vl_buffer-color/rgb buf 1.0 1.0 1.0))
+              (bg (vl_buffer-color/rgb buf 0.08 0.2 0.33))
+              (font-h (current-font-height))
+              (font-w (current-font-width))
+              (border 1)
+              (y-offs (fxdiv (- height font-h border border) 2)))
+         (when (fx<? (+ y-offs y-offs font-h border border) height)
+           (vl_buffer-draw-string buf font-w (fx+ y-offs border) fg bg name))))))
+)
 
 ;; This is just a placeholder for now.
 (define (vl_buffer-draw-system-menu buf)

@@ -702,6 +702,7 @@
   (vl_buffer-draw-horizontal-gradient (vl_surface-buffer window)
                                       0 0 0   0 0 .58)
 
+  (vl_surface-property-set! window 'NAME (if only-logging? "Logger" "REPL"))
   (vl_display-add-window-surface! disp window)
   (vl_surface-draw-simple-decorations window)
 
