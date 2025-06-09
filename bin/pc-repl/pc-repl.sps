@@ -226,26 +226,12 @@
 (define mouse-manager (make-mouse-manager))
 
 (define (mouse-driver)
-  (let lp ((prev-buttons 0))
-    (match (get-message (mouse-event-channel mouse-manager))
-      [(and ev #(xd yd zd buttons _x))
-       (let ((button-changes (bitwise-xor prev-buttons buttons)))
-         (cond
-           ((eqv? 0 button-changes)     ;only motion
-            (vl_player-handle-mouse-input player (vector 'motion 'rel xd yd #f)))
-           (else
-            (let lp ((button-changes button-changes))
-              (unless (eqv? button-changes 0)
-                (let* ((button (bitwise-first-bit-set button-changes))
-                       (action (if (bitwise-bit-set? buttons button) 'press 'release))
-                       (ev (vector action 'rel xd yd (fx+ button 1) ev)))
-                  (vl_player-handle-mouse-input player ev)
-                  (lp (bitwise-and button-changes
-                                   (bitwise-not
-                                    (bitwise-arithmetic-shift-left 1 button))))))))))
-
-       (vl_display-render the-display)  ;be zippy
-       (lp buttons)])))
+  (let lp ()
+    (let ((ev (get-message (mouse-event-channel mouse-manager))))
+      (vl_player-handle-mouse-input player ev)
+      ;; be zippy
+      (vl_display-render the-display)
+      (lp))))
 
 (spawn-fiber mouse-driver)
 

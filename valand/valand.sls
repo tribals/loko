@@ -40,6 +40,22 @@
     DECORATION-BOTTOM
     DECORATION-LEFT
 
+    vl_mouse-motion-event?
+    vl_mouse-motion-event-x
+    vl_mouse-motion-event-y
+    vl_mouse-motion-event-raw
+
+    vl_mouse-press-event?
+    ;; the value is from the USB HID Page Button (0x9)
+    vl_mouse-press-event-button-id
+    ;; symbolic name: ButtonLeft, ButtonRight, ButtonMiddle or Button{N}
+    vl_mouse-press-event-button-name
+    vl_mouse-press-event-released?
+    vl_mouse-press-event-pressed?
+    vl_mouse-press-event-x
+    vl_mouse-press-event-y
+    vl_mouse-press-event-raw
+
     ;; A buffer is a memory area that stores pixels. Most are
     ;; off-screen, but the framebuffer is also a buffer.
     make-vl_buffer
@@ -112,6 +128,7 @@
     (rnrs (6))
     (loko dlists)
     (loko match)
+    (loko drivers mouse) ;; for events only
     (loko valand internal)
     (loko system $host)
     (loko system unsafe))
@@ -167,6 +184,15 @@
         (else
          (assertion-violation 'format-bytes-per-pixel
                               "Unsupported surface format" format))))
+
+(define-record-type vl_mouse-motion-event
+  (fields x y raw))
+
+(define-record-type vl_mouse-press-event
+  (fields x y button-id button-name released? raw))
+
+(define (vl_mouse-press-event-pressed? ev)
+  (not (vl_mouse-press-event-released? ev)))
 
 (define-record-type rect
   (sealed #t)
@@ -987,25 +1013,25 @@
          (lambda (proc) (proc e)))))
 
 (define (vl_player-handle-mouse-input player e)
-  ;; TODO: Make it possible to remap the buttons
-  (define MOUSE-BUTTON-LEFT 1)
-
   (let* ((disp (vl_player-display player))
          ;; FIXME: use the offsets on the pointer
          (pointer (vl_player-pointer player))
          (msurf (vl_pointer-surface pointer)))
     ;; Move the pointer
-    (match e
-      [#(_ 'abs x y _ ...)
-       (vl_display-move-surface! disp msurf x y)]
-      [#(_ 'rel dx dy _ ...)
-       (vl_display-move-surface-relative! disp msurf dx dy)])
+    (when (mouse-motion-event? e)
+      (let ((x (mouse-motion-event-x e))
+            (y (mouse-motion-event-y e)))
+        (cond
+          ((mouse-motion-event-absolute? e)
+           (vl_display-move-surface! disp msurf x y))
+          ((mouse-motion-event-relative? e)
+           (vl_display-move-surface-relative! disp msurf x y)))))
 
     ;; Handle button presses, dragging the window, passing through
     ;; movement.
     (let-values ([(x y) (vl_surface-location msurf)])
-      (match e
-        [#('motion _abs/res _x _y _parent-event)
+      (cond
+        [(mouse-motion-event? e)
          (vl_display-move-surface! disp msurf x y)
          (match (vl_player-moving player)
            [#(dx dy surf)
@@ -1019,18 +1045,20 @@
                  #;(when (fx<=? ID-USER-START (vl_surface-id surf) ID-USER-END)
                    (vl_player-focus-set! player surf))
                  (when (eq? (vl_player-focus player) surf)
-                   (let ((e^ (vector 'motion x y e)))
+                   (let ((e^ (make-vl_mouse-motion-event x y e)))
                      (vl_surface-enqueue-mouse-input surf e^))))))])]
 
-        [#('press _abs/res _x _y button _parent-event)
-         (let ((surf (vl_display-find/xy disp x y)))
+        [(and (mouse-press-event? e) (mouse-press-event-pressed? e))
+         (let ((surf (vl_display-find/xy disp x y))
+               (button-id (mouse-press-event-button-id e))
+               (button-name (mouse-press-event-button-name e)))
            (when surf
              (vl_player-focus-surface! player surf)
              (cond
                ((vl_surface-property surf 'DECORATING)
                 ;; Mouse events on decorations are never passed
                 ;; through to the surface.
-                (when (eqv? button MOUSE-BUTTON-LEFT)
+                (when (eqv? button-name 'ButtonLeft)
                   (cond
                     ((vl_player-focus player) =>
                      (lambda (surf)
@@ -1040,26 +1068,28 @@
                          (let ((moving (vector (fx- sx x) (fx- sy y) surf)))
                            (vl_player-moving-set! player moving))))))))
                (else
-                (let ((e^ (vector 'press x y button e)))
+                (let ((e^ (make-vl_mouse-press-event x y button-id button-name #f e)))
                   (vl_surface-enqueue-mouse-input surf e^))))))]
 
-        [#('release _abs/res _x _y button _parent-event)
-         (cond
-           ((and (vl_player-moving player)
-                 (eqv? button MOUSE-BUTTON-LEFT))
-            ;; Stop surface movement
-            (vl_player-moving-set! player #f))
-           (else
-            (let ((surf (vl_display-find/xy disp x y)))
-              (when surf
-                (cond
-                  ((vl_surface-property surf 'DECORATING)
-                   ;; Mouse events on decorations are never passed
-                   ;; through to the surface.
-                   #f)
-                  (else
-                   (let ((e^ (vector 'release x y button e)))
-                     (vl_surface-enqueue-mouse-input surf e^))))))))]))))
+        [(and (mouse-press-event? e) (mouse-press-event-released? e))
+         (let ((button-id (mouse-press-event-button-id e))
+               (button-name (mouse-press-event-button-name e)))
+           (cond
+             ((and (vl_player-moving player)
+                   (eqv? button-name 'ButtonLeft))
+              ;; Stop surface movement
+              (vl_player-moving-set! player #f))
+             (else
+              (let ((surf (vl_display-find/xy disp x y)))
+                (when surf
+                  (cond
+                    ((vl_surface-property surf 'DECORATING)
+                     ;; Mouse events on decorations are never passed
+                     ;; through to the surface.
+                     #f)
+                    (else
+                     (let ((e^ (make-vl_mouse-press-event x y button-id button-name #t e)))
+                       (vl_surface-enqueue-mouse-input surf e^)))))))))]))))
 
 (define (vl_player-handle-keyboard-input player e)
   (cond
