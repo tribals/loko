@@ -15,12 +15,12 @@
   (export
     keyboard-press-event?
     keyboard-press-event-released?
+    keyboard-press-event-pressed?
     keyboard-press-event-raw
-    keyboard-press-event-page
-    keyboard-press-event-usage
-    keyboard-press-event-key
-    keyboard-press-event-leds
+    keyboard-press-event-key-id
+    keyboard-press-event-key-name
     keyboard-press-event-mods
+    keyboard-press-event-char
 
     make-keyboard
     keyboard-event-channel
@@ -34,10 +34,14 @@
     (rnrs mutable-pairs (6))
     (loko match)
     (loko system fibers)
-    (loko drivers keymaps))
+    (loko drivers keymaps)
+    (loko drivers usb hid-numbers))
 
 (define-record-type keyboard-press-event
-  (fields released? raw page usage leds mods key))
+  (fields released? raw key-id key-name mods char))
+
+(define (keyboard-press-event-pressed? ev)
+  (not (keyboard-press-event-released? ev)))
 
 (define-record-type keyboard
   (fields event-channel
@@ -67,6 +71,104 @@
 ;; Proxy keyboard driver that adds keymap lookup, tracks and updates
 ;; caps lock, etc., and can bind multiple keyboards together.
 (define (manager·keyboard manager-kbd)
+  (define (hid->key-symbol page usage)
+    ;; FIXME: recover the key location
+    (case page
+      ((#x07)
+       (cond ((assv usage
+                    '((#x28 . KeyEnter)
+                      (#x2a . KeyBackspace)
+                      (#x2b . KeyTab)
+                      (#x2c . KeySpace)
+                      (#x2d . KeyMinus)
+                      (#x2e . KeyEqual)
+                      (#x2f . KeyLeftBrace)
+                      (#x30 . KeyRightBrace)
+                      (#x31 . KeyBackSlash)
+                      (#x32 . KeyHashTilde)
+                      (#x33 . KeySemicolon)
+                      (#x34 . KeyApostrophe)
+                      (#x35 . KeyGrave)
+                      (#x36 . KeyComma)
+                      (#x37 . KeyDot)
+                      (#x38 . KeySlash)
+                      (#x39 . KeyCapsLock)
+                      (#x4a . KeyHome)
+                      (#x4b . KeyPageUp)
+                      (#x4c . KeyDelete)
+                      (#x4d . KeyEnd)
+                      (#x4e . KeyPageDown)
+                      (#x4f . KeyArrowRight)
+                      (#x50 . KeyArrowLeft)
+                      (#x51 . KeyArrowDown)
+                      (#x52 . KeyArrowUp)
+                      (#x04 . KeyA)
+                      (#x05 . KeyB)
+                      (#x06 . KeyC)
+                      (#x07 . KeyD)
+                      (#x08 . KeyE)
+                      (#x09 . KeyF)
+                      (#x0a . KeyG)
+                      (#x0b . KeyH)
+                      (#x0c . KeyI)
+                      (#x0d . KeyJ)
+                      (#x0e . KeyK)
+                      (#x0f . KeyL)
+                      (#x10 . KeyM)
+                      (#x11 . KeyN)
+                      (#x12 . KeyO)
+                      (#x13 . KeyP)
+                      (#x14 . KeyQ)
+                      (#x15 . KeyR)
+                      (#x16 . KeyS)
+                      (#x17 . KeyT)
+                      (#x18 . KeyU)
+                      (#x19 . KeyV)
+                      (#x1a . KeyW)
+                      (#x1b . KeyX)
+                      (#x1c . KeyY)
+                      (#x1d . KeyZ)
+                      (#x1e . Key1)
+                      (#x1f . Key2)
+                      (#x20 . Key3)
+                      (#x21 . Key4)
+                      (#x22 . Key5)
+                      (#x23 . Key6)
+                      (#x24 . Key7)
+                      (#x25 . Key8)
+                      (#x26 . Key9)
+                      (#x27 . Key0)
+                      (#x3a . KeyF1)
+                      (#x3b . KeyF2)
+                      (#x3c . KeyF3)
+                      (#x3d . KeyF4)
+                      (#x3e . KeyF5)
+                      (#x3f . KeyF6)
+                      (#x40 . KeyF7)
+                      (#x41 . KeyF8)
+                      (#x42 . KeyF9)
+                      (#x43 . KeyF10)
+                      (#x44 . KeyF11)
+                      (#x45 . KeyF12)
+))
+              => cdr)
+             (else #f)))
+      (else #F)))
+
+  (define (leds/mods->list leds mods)
+    (define (fxtest? mods mask)
+      (not (eqv? 0 (fxand mods mask))))
+    (filter values
+            (list
+              (and (fxtest? mods HID-modifiers-Control) 'KeyModCtrl)
+              (and (fxtest? mods HID-modifiers-Shift) 'KeyModShift)
+              (and (fxtest? mods HID-modifiers-Alt) 'KeyModAlt)
+              (and (fxtest? mods HID-modifiers-GUI) 'KeyModMeta)
+              #;(and (fxtest? mods HID-modifiers-AltGr) 'KeyModAltGraph)
+              #;(and (fxbit-set? leds HID-LED-Caps-Lock) 'KeyModCapsLock)
+              #;(and (fxbit-set? leds HID-LED-Num-Lock) 'KeyModNumLock)
+              #;(and (fxbit-set? leds HID-LED-Scroll-Lock) 'KeyModScrollLock))))
+
   (define (broadcast cmd keyboards)
     (for-each (lambda (kbd+state)
                 (put-message (keyboard-command-channel (car kbd+state)) cmd))
@@ -117,7 +219,7 @@
                        (match kbd-event
                          [#(make/break raw page usage _)
                           (let ((event^ (make-keyboard-press-event
-                                          (eq? make/break 'break) raw page usage leds^ mods^ mapping)))
+                                          (eq? make/break 'break) raw usage (hid->key-symbol page usage) (leds/mods->list leds^ mods^) mapping)))
                             (put-message (keyboard-event-channel manager-kbd) event^))])
                        (set-cdr! kbd+state state^)
                        (unless (fx=? leds leds^)

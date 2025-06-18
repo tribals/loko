@@ -41,9 +41,6 @@
     (loko valand drawing)
     (loko kernel osabi-linux)
 
-    (loko drivers keyboard)
-    (loko drivers usb hid-numbers)
-
     (text-mode console)
     (text-mode console events)
     (text-mode console model))
@@ -618,40 +615,34 @@
 (define (repl-keyboard/mouse-driver replwin)
   (define (send-text-mode-event event)
     (put-message (replwin-text-mode-event-ch replwin) event))
-  (define (hid->key-symbol page usage)
+  (define (key-symbol key)
     ;; FIXME: recover the key location
-    (case page
-      ((#x07)
-       (cond ((assv usage
-                    '((#x28 . Enter)
-                      (#x2a . Backspace)
-                      (#x2b . Tab)
-                      (#x4a . Home)
-                      (#x4b . PageUp)
-                      (#x4c . Delete)
-                      (#x4d . End)
-                      (#x4e . PageDown)
-                      (#x4f . ArrowRight)
-                      (#x50 . ArrowLeft)
-                      (#x51 . ArrowDown)
-                      (#x52 . ArrowUp)))
-              => cdr)
-             (else #f)))
-      (else #F)))
-  (define (hid->modifier-set leds mods)
-    (define (fxtest? mods mask)
-      (not (eqv? 0 (fxand mods mask))))
+    (cond ((assv key
+                 '((KeyEnter . Enter)
+                   (KeyBackspace . Backspace)
+                   (KeyTab . Tab)
+                   (KeyHome . Home)
+                   (KeyPageUp . PageUp)
+                   (KeyDelete . Delete)
+                   (KeyEnd . End)
+                   (KeyPageDown . PageDown)
+                   (KeyArrowRight . ArrowRight)
+                   (KeyArrowLeft . ArrowLeft)
+                   (KeyArrowDown . ArrowDown)
+                   (KeyArrowUp . ArrowUp)))
+           => cdr)
+          (else #f)))
+  (define (list->modifier-set mods)
     ((enum-set-constructor (modifier-set))
      (filter values
-             (list
-              (and (fxtest? mods HID-modifiers-Control) (modifier ctrl))
-              (and (fxtest? mods HID-modifiers-Shift) (modifier shift))
-              (and (fxtest? mods HID-modifiers-Alt) (modifier alt))
-              (and (fxtest? mods HID-modifiers-GUI) (modifier meta))
-              #;(and (fxtest? mods HID-modifiers-AltGr) (modifier alt-graph))
-              #;(and (fxbit-set? leds HID-LED-Caps-Lock) (modifier caps-lock))
-              #;(and (fxbit-set? leds HID-LED-Num-Lock) (modifier num-lock))
-              #;(and (fxbit-set? leds HID-LED-Scroll-Lock) (modifier scroll-lock))))))
+             (map (lambda (m)
+                    (case m
+                      ((KeyModCtrl) (modifier ctrl))
+                      ((KeyModShift) (modifier shift))
+                      ((KeyModAlt) (modifier alt))
+                      ((KeyModMeta) (modifier meta))
+                      (else #f)))
+                  mods))))
   (define ev-ch (make-channel))
   (let ((write-ev-ch (make-channel)))
     (buffer-channel write-ev-ch ev-ch 100)
@@ -663,25 +654,23 @@
   (let lp ()
     (let ([ev (get-message ev-ch)])
       (cond
-        ((keyboard-press-event? ev)
-         (let ([page (keyboard-press-event-page ev)]
-               [usage (keyboard-press-event-usage ev)]
-               [leds (keyboard-press-event-leds ev)]
-               [mods (keyboard-press-event-mods ev)]
-               [raw (keyboard-press-event-raw ev)]
-               [key (keyboard-press-event-key ev)]
-               [released? (keyboard-press-event-released? ev)])
-           ;; (log/info "kbd: " (vector (if released? 'break 'make) raw page usage (list leds mods key)))
-           (let ((modifiers (hid->modifier-set leds mods)))
-             (when (not released?)
+        ((vl_key-press-event? ev)
+         (let ([key (vl_key-press-event-key-name ev)]
+               [mods (vl_key-press-event-mods ev)]
+               [raw (vl_key-press-event-raw ev)]
+               [ch (vl_key-press-event-char ev)]
+               [pressed? (vl_key-press-event-pressed? ev)])
+           ;; (log/info "kbd: " (vector (if pressed? 'make 'break) raw key (list mods ch)))
+           (let ((modifiers (list->modifier-set mods)))
+             (when pressed?
                (cond
-                 ((hid->key-symbol page usage) =>
+                 ((key-symbol key) =>
                   (lambda (keysym)
-                    (send-text-mode-event (make-key-press-event modifiers key keysym 'standard))))
-                 ((char? key)
-                  (send-text-mode-event (make-key-press-event modifiers key key 'standard)))
+                    (send-text-mode-event (make-key-press-event modifiers ch keysym 'standard))))
+                 ((char? ch)
+                  (send-text-mode-event (make-key-press-event modifiers ch ch 'standart)))
                  (else
-                  (send-text-mode-event (make-unknown-event 'keyboard (list page usage key)))))))
+                  (send-text-mode-event (make-unknown-event 'keyboard (list key ch)))))))
            (lp)))
         (else
          (lp))))))

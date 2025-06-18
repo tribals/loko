@@ -56,6 +56,15 @@
     vl_mouse-press-event-y
     vl_mouse-press-event-raw
 
+    vl_key-press-event?
+    vl_key-press-event-released?
+    vl_key-press-event-pressed?
+    vl_key-press-event-raw
+    vl_key-press-event-key-id
+    vl_key-press-event-key-name
+    vl_key-press-event-mods
+    vl_key-press-event-char
+
     ;; A buffer is a memory area that stores pixels. Most are
     ;; off-screen, but the framebuffer is also a buffer.
     make-vl_buffer
@@ -129,6 +138,7 @@
     (loko dlists)
     (loko match)
     (loko drivers mouse) ;; for events only
+    (loko drivers keyboard) ;; for events only
     (loko valand internal)
     (loko system $host)
     (loko system unsafe))
@@ -193,6 +203,27 @@
 
 (define (vl_mouse-press-event-pressed? ev)
   (not (vl_mouse-press-event-released? ev)))
+
+(define-record-type vl_key-press-event
+  (fields raw))
+
+(define (vl_key-press-event-char ev)
+  (keyboard-press-event-char (vl_key-press-event-raw ev)))
+
+(define (vl_key-press-event-mods ev)
+  (keyboard-press-event-mods (vl_key-press-event-raw ev)))
+
+(define (vl_key-press-event-key-id ev)
+  (keyboard-press-event-key-id (vl_key-press-event-raw ev)))
+
+(define (vl_key-press-event-key-name ev)
+  (keyboard-press-event-key-name (vl_key-press-event-raw ev)))
+
+(define (vl_key-press-event-released? ev)
+  (keyboard-press-event-released? (vl_key-press-event-raw ev)))
+
+(define (vl_key-press-event-pressed? ev)
+  (keyboard-press-event-pressed? (vl_key-press-event-raw ev)))
 
 (define-record-type rect
   (sealed #t)
@@ -1095,4 +1126,5 @@
   (cond
     ((vl_player-focus player) =>
      (lambda (surf)
-       (vl_surface-enqueue-keyboard-input surf e))))))
+       (let ((e (make-vl_key-press-event e)))
+         (vl_surface-enqueue-keyboard-input surf e)))))))
