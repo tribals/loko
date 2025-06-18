@@ -21,7 +21,7 @@
     ;; the value is from the USB HID Page Button (0x9)
     mouse-press-event-button-id
     ;; symbolic name: ButtonLeft, ButtonRight, ButtonMiddle or Button{N}
-    mouse-press-event-button-name
+    mouse-press-event-button
     mouse-press-event-released?
     mouse-press-event-pressed?
 
@@ -47,7 +47,7 @@
   (not (mouse-motion-event-relative? ev)))
 
 (define-record-type mouse-press-event
-  (fields button-id button-name released?))
+  (fields button-id button released?))
 
 (define (mouse-press-event-pressed? ev)
   (not (mouse-press-event-released? ev)))

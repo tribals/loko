@@ -655,7 +655,7 @@
     (let ([ev (get-message ev-ch)])
       (cond
         ((vl_key-press-event? ev)
-         (let ([key (vl_key-press-event-key-name ev)]
+         (let ([key (vl_key-press-event-key ev)]
                [mods (vl_key-press-event-mods ev)]
                [raw (vl_key-press-event-raw ev)]
                [ch (vl_key-press-event-char ev)]

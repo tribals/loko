@@ -18,7 +18,7 @@
     keyboard-press-event-pressed?
     keyboard-press-event-raw
     keyboard-press-event-key-id
-    keyboard-press-event-key-name
+    keyboard-press-event-key
     keyboard-press-event-mods
     keyboard-press-event-char
 
@@ -38,7 +38,7 @@
     (loko drivers usb hid-numbers))
 
 (define-record-type keyboard-press-event
-  (fields released? raw key-id key-name mods char))
+  (fields released? raw key-id key mods char))
 
 (define (keyboard-press-event-pressed? ev)
   (not (keyboard-press-event-released? ev)))
