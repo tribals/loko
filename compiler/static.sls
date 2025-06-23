@@ -163,6 +163,8 @@
                        "loko/drivers/acpi/platform"
                        "loko/drivers/acpi/interrupts"
                        "loko/arch/amd64/pc-acpi"
+                       "loko/drivers/dmi"
+                       "loko/drivers/utils"
                        "loko/dlists"
                        "loko/drivers/early/debugcon"
                        "loko/drivers/early/ns8250"

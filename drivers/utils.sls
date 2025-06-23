@@ -10,7 +10,8 @@
   (export
     define-i/o
     define-mem
-    define-bytevector)
+    define-bytevector
+    open-memory-input-port)
   (import
     (rnrs)
     (loko system unsafe))
@@ -117,4 +118,22 @@
 (define get-mem-s61le get-mem-s61)
 (define put-mem-u16le put-mem-u16)
 (define put-mem-u32le put-mem-u32)
-(define put-mem-s61le put-mem-s61))
+(define put-mem-s61le put-mem-s61)
+
+;; Custom ports for reading from memory
+(define (open-memory-input-port fn &base size)
+  (define pos 0)
+  (define (read! bv start count)
+    (let ((count (fxmin count (fx- size pos))))
+      (do ((i 0 (fx+ i 1)))
+          ((fx=? i count)
+           (set! pos (fx+ pos i))
+           count)
+        (bytevector-u8-set! bv (fx+ start i) (get-mem-u8 (fx+ &base (fx+ pos i)))))))
+  (define (port-position)
+    pos)
+  (define (set-port-position! new-pos)
+    (set! pos (fxmin new-pos size)))
+  (make-custom-binary-input-port fn read! port-position set-port-position! #f))
+
+)

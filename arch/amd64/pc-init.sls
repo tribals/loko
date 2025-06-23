@@ -24,6 +24,8 @@
     (srfi :98 os-environment-variables)
     (loko dlists)
     (loko queues)
+    (loko drivers dmi)
+    (loko drivers utils)
     (loko drivers acpi interrupts)
     (loko drivers early debugcon)
     (loko drivers early ns8250)
@@ -113,22 +115,6 @@
             (len (fx- len 1) (fx- len 1)))
            ((fx<=? len -1) ret)
          (bytevector-u8-set! ret len (get-mem-u8 i))))))
-
-;; Custom ports for reading from memory
-(define (open-memory-input-port fn base size)
-  (define (read! bv start count)
-    (do ((n (fxmin count size))
-         (addr base (fx+ addr 1))
-         (i start (fx+ i 1)))
-        ((fx=? i n)
-         (set! base (fx+ base n))
-         (set! size (fx- size n))
-         n)
-      (bytevector-u8-set! bv i (get-mem-u8 addr))))
-  (define (close)
-    #f)
-  (transcoded-port (make-custom-binary-input-port fn read! #f #f close)
-                   (native-transcoder)))
 
 ;; Parse the multiboot command line. Environment variables are
 ;; key=value before "--" and anything after is parsed as command line
@@ -1599,6 +1585,16 @@
           (set! *boot-modules* (cons (list (car cmdline) (cdr cmdline)
                                            start (fx- end start))
                                      *boot-modules*))))))
+
+  ;; Scan for the SMBIOS/DMI tables to mark this area as reserved memory
+  (guard (exn
+          ((assertion-violation? exn)
+           (log/error "Could not scan SMBIOS/DMI: " exn)
+           '()))
+    (let ((memp (open-memory-input-port "SMBIOS/DMI-Entry-Point" #x000F0000 (fx- #x00100000 #x000F0000))))
+      (let-values (((addr size dec-dmi) (dmi-scan memp)))
+        (when addr
+          (mark-reserved addr size 'smbios/dmi)))))
 
   ;; BIOS data area + some extra for good measure, VGA, EBDA, ROMs.
   (mark-reserved 0 #x3000 'bios)

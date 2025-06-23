@@ -25,6 +25,8 @@
   (only (loko system r7rs) current-output-port* current-input-port* current-error-port*)
   (only (loko runtime utils) string-split)
 
+  (loko drivers dmi)
+  (loko drivers utils)
   (loko drivers pci)
   (loko drivers video bga)
   (loko drivers video vbe)
@@ -98,6 +100,22 @@
 (define (log/debug . x*) (apply log/x DEBUG x*))
 (define (log/info . x*) (apply log/x INFO x*))
 (define (log/error . x*) (apply log/x ERROR x*))
+
+;; Scan for the SMBIOS/DMI tables
+;; It was already scanned by arch/armd64/pc-init.sls to mark
+;; SMBIOS/DMI memory as reserved
+(guard (exn
+        ((assertion-violation? exn)
+         (log/error "Could not decode SMBIOS/DMI: " exn)
+         '()))
+  (let ((memp (open-memory-input-port "SMBIOS/DMI-Entry-Point" #x000F0000 (fx- #x00100000 #x000F0000))))
+    (let-values (((addr size dec-dmi) (dmi-scan memp)))
+      (when addr
+        (dec-dmi (open-memory-input-port "SMBIOS/DMI-Tables" addr size))
+        (log/info (dmi-name)
+                  " v" (number->string (dmi-version-major)) "." (number->string (dmi-version-minor))
+                  " at " (number->string addr 16))
+        (log/info "Machine type: " (dmi-get DMI-Chassis-Type-Name))))))
 
 ;;; VBE graphics or Bochs Graphics Array
 
@@ -838,7 +856,6 @@
                                     (manage-usb-hci controller))))
                    (driver·pci·uhci dev controller))))))
           devs)
-
 
 (let lp ()
   (vl_display-render the-display)
