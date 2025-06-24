@@ -71,7 +71,7 @@ run-efi: loko-hdd-efi.img OVMF_VARS.fd
 	  -hda loko-hdd-efi.img \
 	  -debugcon vc -serial vc -m 1024 -boot menu=off
 
-bootpart.img: pc-repl syslinux.cfg
+bootpart.img bootpart-tiny.img: pc-repl syslinux.cfg
 	mkdir -p tmp/boot/syslinux tmp/lib
 	cp pc-repl tmp/boot/loko
 	cp $(SYSLINUX_MODS_BIOS)/* tmp/boot/syslinux/
@@ -79,7 +79,7 @@ bootpart.img: pc-repl syslinux.cfg
 	cp -rL .akku/lib tmp
 	make -C $(ROOT) install DESTDIR=$(CURDIR)/tmp PREFIX=/usr/local
 	find tmp/lib tmp/usr -ipath '*:*' -delete
-	dd if=/dev/zero of=$@.tmp bs=512 count=1000031
+	dd if=/dev/zero of=$@.tmp bs=512 count=$(if $(findstring bootpart.img,$@),1000031,100031)
 	mformat -N 00000000 -i $@.tmp
 	mcopy -i $@.tmp -s tmp/lib tmp/usr "::"
 	mcopy -i $@.tmp -s tmp/boot "::boot"
@@ -93,6 +93,12 @@ loko-hdd.img: bootpart.img
 	dd if=bootpart.img of=$@.tmp bs=512 seek=32
 	dd if=$(SYSLINUX_LIB)/mbr.bin of=$@.tmp conv=notrunc
 	echo '(mbr (disk-id #x12345678) (part (start 32) (size 1000000) (type 6) (boot? #t)))' | .akku/env .akku/bin/part-disk -c - -o $@.tmp
+	mv -f $@.tmp $@
+
+loko-hdd-tiny.img: bootpart-tiny.img
+	dd if=bootpart-tiny.img of=$@.tmp bs=512 seek=32
+	dd if=$(SYSLINUX_LIB)/mbr.bin of=$@.tmp conv=notrunc
+	echo '(mbr (disk-id #x12345678) (part (start 32) (size 100000) (type 6) (boot? #t)))' | .akku/env .akku/bin/part-disk -c - -o $@.tmp
 	mv -f $@.tmp $@
 
 # On Debian you need the grub-efi-amd64-bin package for this
@@ -131,6 +137,7 @@ loko-hdd-efi.img: efipart.img
 
 clean:
 	rm -f bootpart.img loko-hdd.img
+	rm -f bootpart-tiny.img loko-hdd-tiny.img
 	rm -f efipart.img loko-hdd-efi.img
 	rm -rf tmp
 	rm -f pc-repl
