@@ -22,6 +22,7 @@
     (loko match)
     (loko system fibers)
     (loko system logging)
+    (loko drivers dmi)
     (loko drivers keyboard)
     (loko drivers ps2 core)
     (loko drivers usb hid-numbers))
@@ -56,8 +57,15 @@
 (define RESP-PS/2-SELF-TEST-FAIL-2 #xFD)
 (define RESP-PS/2-ECHO             #xEE)
 
+(define (skip-identify?)
+  (memq (dmi-get DMI-Chassis-Type-Name)
+        '(Portable Laptop Notebook Sub-Notebook Convertible Detachable)))
+
 (define (probe·PS/2·keyboard port)
-  (identify port))
+  (cond ((skip-identify?)
+         (PS/2-command port PS/2-KBD-RESET/DISABLE-SCANNING)
+         'AT-keyboard)
+        (else (identify port))))
 
 (define (identify port)
   (PS/2-flush port)
@@ -357,6 +365,14 @@
   (state-init))
 
 (define (driver·PS/2·keyboard port hotplug-ch id keyboard)
+
+  (define (get-scancode-set)
+    (cond ((skip-identify?)
+           2)
+          (else
+           (PS/2-kbd-set-scancode-set port 2)
+           (PS/2-kbd-get-scancode-set port))))
+
   ;; There are three types of scan codes: 1 (XT), 2 (AT) and 3 (PS/2).
   ;; Let's try with scancode set 2, the most common one. Sometimes
   ;; keyboards happily accept the command to use set 1 or 3, but
@@ -365,8 +381,7 @@
   (define command-ch (keyboard-command-channel keyboard))
   (define (callback event)
     (put-message (keyboard-event-channel keyboard) (cons keyboard event)))
-  (PS/2-kbd-set-scancode-set port 2)
-  (let ((set (PS/2-kbd-get-scancode-set port)))
+  (let ((set (get-scancode-set)))
     (PS/2-command port PS/2-ENABLE-SCANNING)
     (case set
       ((1 2 3) (driver-PS/2-kbd-scancodes port set command-ch callback))
