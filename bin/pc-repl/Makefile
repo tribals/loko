@@ -13,12 +13,15 @@ SYSLINUX_LIB := /usr/lib/SYSLINUX
 SYSLINUX_MODS_BIOS := /usr/lib/syslinux/modules/bios
 endif
 
-ifeq ("$(wildcard /usr/share/OVMF/OVMF_CODE_4M.fd)", "")
-OVMF_CODE = /usr/share/ovmf/OVMF.fd
-OVMF_VARS = /usr/share/OVMF/OVMF_VARS.fd
-else
+ifneq ("$(wildcard /usr/share/OVMF/OVMF_CODE_4M.fd)", "")
 OVMF_CODE = /usr/share/OVMF/OVMF_CODE_4M.fd
 OVMF_VARS = /usr/share/OVMF/OVMF_VARS_4M.fd
+else ifneq ("$(wildcard /usr/share/OVMF/x64/OVMF_CODE.4m.fd)", "")
+OVMF_CODE = /usr/share/OVMF/x64/OVMF_CODE.4m.fd
+OVMF_VARS = /usr/share/OVMF/x64/OVMF_VARS.4m.fd
+else
+OVMF_CODE = /usr/share/ovmf/OVMF.fd
+OVMF_VARS = /usr/share/OVMF/OVMF_VARS.fd
 endif
 
 # Source files to be embedded in the image
