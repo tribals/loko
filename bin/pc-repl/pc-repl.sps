@@ -257,17 +257,15 @@
 
 (spawn-fiber keyboard-driver)
 
-;;; Start a REPL and a log viewer
-
-(spawn-fiber (lambda ()
-               (let ((replwin (start-new-repl-window the-display 30 30 80 50 #f)))
-                 (vl_player-focus-set! player (replwin-window replwin)))))
-
+;;; Start a log viewer and a REPL
 (spawn-fiber (lambda ()
                (start-new-repl-window the-display
                                       (- (vl_display-width the-display) 1)
                                       (- (vl_display-height the-display) (* 40 13) 70)
-                                      160 40 #t)))
+                                      160 40 'logger)
+               (spawn-fiber (lambda ()
+                              (let ((replwin (start-new-repl-window the-display 30 30 80 50 #f)))
+                                (vl_player-focus-set! player (replwin-window replwin)))))))
 
 ;;; Raw fun
 
