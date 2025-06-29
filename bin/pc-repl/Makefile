@@ -126,6 +126,7 @@ efipart.img: pc-repl startup.nsh grubx64.efi grub.cfg
 	mformat -N 00000000 -i $@.tmp
 	mcopy -i $@.tmp -s tmp/lib tmp/usr "::"
 	cp grub.cfg startup.nsh grubx64.efi tmp/efi/boot
+	cp grubx64.efi tmp/efi/boot/bootx64.efi
 	mcopy -i $@.tmp -s tmp/efi "::EFI"
 	mmd -i $@.tmp "::src"
 	for x in $(EMBED_SRC); do mcopy -i $@.tmp "$$x" "::src"; done
