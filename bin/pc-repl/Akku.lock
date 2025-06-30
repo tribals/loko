@@ -52,10 +52,10 @@
         "2313fdd9bd3024d6776ad4c1abd22f8386838e46cdfa3163bec7871223483920")))
   ((name "fs-partitions")
     (location
-      (url "https://archive.akkuscm.org/archive/pkg/f/fs-partitions_1.0.1_repack.tar.xz"))
+      (url "https://archive.akkuscm.org/archive/pkg/f/fs-partitions_1.0.2_repack.tar.xz"))
     (content
       (sha256
-        "1e12fd32c6c20b0d3147ae3bc9ae5e8e53333dba89fff8c84fcbf9e943827259")))
+        "e336a2635600a5a5a7cb8f3e52346db796c4710733206df65481866582256808")))
   ((name "zabavno")
     (location
       (url "https://archive.akkuscm.org/archive/pkg/z/zabavno_0.2.0_repack.tar.xz"))
@@ -64,10 +64,10 @@
         "8b663e50b7afe3e59960fcbe5dda69e1e56e940084789dcb2da6eefc934d394e")))
   ((name "text-mode")
     (location
-      (url "https://archive.akkuscm.org/archive/pkg/t/text-mode_1.0.0_repack.tar.xz"))
+      (url "https://archive.akkuscm.org/archive/pkg/t/text-mode_1.1.0_repack.tar.xz"))
     (content
       (sha256
-        "a391a2eb08622dd97d9d24920bde7267a0cc2ad8529230be461323bad02cbff5"))
+        "bb1967590d0b33ba27f2b0e4be5eed841f97cc5119b504a91577b77211129813"))
     (scripts
       (cond-expand
         ((and linux pre-install)
