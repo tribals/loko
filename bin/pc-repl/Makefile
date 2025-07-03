@@ -106,7 +106,7 @@ loko-hdd-tiny.img: bootpart-tiny.img
 
 # On Debian you need the grub-efi-amd64-bin package for this
 grubx64.efi:
-	grub-mkimage -O x86_64-efi -p /efi/boot -o $@ all_video videoinfo boot cat configfile echo efi_gop efi_uga efifwsetup ext2 fat gfxterm gfxterm_background gfxterm_menu loadenv loopback ls lsefi normal part_gpt search search_fs_file search_fs_uuid search_label test multiboot net efinet tftp serial
+	grub-mkimage -O x86_64-efi -p /efi/boot -o $@ all_video videoinfo boot cat configfile echo efi_gop efi_uga efifwsetup ext2 fat gfxterm gfxterm_background gfxterm_menu loadenv loopback ls lsefi normal part_gpt search search_fs_file search_fs_uuid search_label test multiboot multiboot2 net efinet tftp serial
 .INTERMEDIATE: grubx64.efi
 
 OVMF_VARS.fd:
