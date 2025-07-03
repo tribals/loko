@@ -32,6 +32,7 @@
     (loko drivers early vga)
     (only (loko runtime init) init-set!)
     (loko system unsafe)
+    (loko boot info)
     (loko arch amd64 pc-acpi)
     (loko arch amd64 pc-ap-boot)
     (loko arch amd64 processes)
@@ -105,56 +106,6 @@
 
 (define (sys_urun ustate)
   (syscall -4 ustate))
-
-(define (copy-utf8z addr)
-  (do ((end addr (fx+ end 1))
-       (len 0 (fx+ len 1)))
-      ((fxzero? (get-mem-u8 end))
-       (do ((ret (make-bytevector len))
-            (i (fx- end 1) (fx- i 1))
-            (len (fx- len 1) (fx- len 1)))
-           ((fx<=? len -1) ret)
-         (bytevector-u8-set! ret len (get-mem-u8 i))))))
-
-;; Parse the multiboot command line. Environment variables are
-;; key=value before "--" and anything after is parsed as command line
-;; arguments. Assumes that the very first item on the command line is
-;; the name of the Multiboot binary.
-;; Example:
-;; (pc-init-parse-command-line "./loko repl=no x -- arg1 arg2")
-;; => (("repl" . "no") ("x" . ""))
-;;    ("./loko" "arg1" "arg2")
-(define (pc-init-parse-command-line cmdline)
-  (define (get-word p)
-    (call-with-string-output-port
-      (lambda (outp)
-        (let lp ()
-          (when (memv (lookahead-char p) '(#\space #\tab))
-            (get-char p)
-            (lp)))
-        (let lp ()
-          (let ((c (get-char p)))
-            (unless (or (eof-object? c) (memv c '(#\space #\tab)))
-              (put-char outp c)
-              (lp)))))))
-  (let ((p (open-string-input-port cmdline)))
-    (let* ((cmdline0 (get-word p))
-           (env (let lp ((var* '()))
-                  (let ((str (get-word p)))
-                    (if (or (string=? str "") (string=? str "--"))
-                        (reverse var*)
-                        (lp (cons (let ((idx (string-index str #\=)))
-                                    (if (not idx)
-                                        (cons str "")
-                                        (cons (substring str 0 idx)
-                                              (substring str (fx+ idx 1) (string-length str)))))
-                                  var*))))))
-           (cmdline (let lp ((var* '()))
-                      (let ((str (get-word p)))
-                        (if (string=? str "")
-                            (reverse var*)
-                            (lp (cons str var*)))))))
-      (values env (cons cmdline0 cmdline)))))
 
 ;; Check that the CPU is supported.
 (define (check-cpu)
@@ -1051,68 +1002,19 @@
 ;;; Multiboot initialization
 
 (define (pc-init)
+  (define bi (parse-boot-info ($boot-loader-id) ($boot-loader-data)))
+
+  (define (qemu-nonsense? entry-base entry-len)
+    ;; Check for a pointless e820 entry introduced by
+    ;; qemu-project/qemu@8504f129.
+    (and (eqv? entry-base #xfd00000000)
+         (eqv? entry-len #x300000000)))
+
   (define (print . x) (for-each display x) (newline))
   (define (mem64 a)
     ;; Read a u64 from memory
     (bitwise-ior (get-mem-u32 a)
                  (bitwise-arithmetic-shift-left (get-mem-u32 (fx+ a 4)) 32)))
-  ;; Multiboot information structure
-  (define flag-mem              #b000000000001)
-  (define flag-boot-device      #b000000000010)
-  (define flag-cmdline          #b000000000100)
-  (define flag-mods             #b000000001000)
-  (define flag-syms-a.out       #b000000010000)
-  (define flag-syms-elf         #b000000100000)
-  (define flag-mmap             #b000001000000)
-  (define flag-drives           #b000010000000)
-  (define flag-config-table     #b000100000000)
-  (define flag-boot-loader-name #b001000000000)
-  (define flag-apm-table        #b010000000000)
-  (define flag-vbe              #b100000000000)
-  (define flag-framebuffer     #b1000000000000)
-  (define field-flags            (* 4 0))
-  (define field-memory-lower     (* 4 1))
-  (define field-memory-upper     (* 4 2))
-  (define field-boot-device      (* 4 3))
-  (define field-cmdline          (* 4 4))
-  (define field-mods-count       (* 4 5))
-  (define field-mods-addr        (* 4 6))
-  (define field-elf-sec-num      (* 4 7))
-  (define field-elf-sec-size     (* 4 8))
-  (define field-elf-sec-addr     (* 4 9))
-  (define field-elf-sec-shndx    (* 4 10))
-  (define field-mmap-length      (* 4 11))
-  (define field-mmap-addr        (* 4 12))
-  (define field-drives-length    (* 4 13))
-  (define field-drives-addr      (* 4 14))
-  (define field-config-table     (* 4 15))
-  (define field-boot-loader-name (* 4 16))
-  (define field-apm-table        (* 4 17))
-  (define field-framebuffer_addr   88)  ;u64
-  (define field-framebuffer_pitch  96)
-  (define field-framebuffer_width  100)
-  (define field-framebuffer_height 104)
-  (define field-framebuffer_bpp    108) ;u8
-  (define field-framebuffer_type   109) ;u8
-  (define field-framebuffer_red_field_position    110) ;u8
-  (define field-framebuffer_red_mask_size         111) ;u8
-  (define field-framebuffer_green_field_position  112) ;u8
-  (define field-framebuffer_green_mask_size       113) ;u8
-  (define field-framebuffer_blue_field_position   114) ;u8
-  (define field-framebuffer_blue_mask_size        115) ;u8
-
-  (define MULTIBOOT_FRAMEBUFFER_TYPE_INDEXED  0)
-  (define MULTIBOOT_FRAMEBUFFER_TYPE_RGB      1)
-  (define MULTIBOOT_FRAMEBUFFER_TYPE_EGA_TEXT 2)
-
-  (define (mbi-ref-u32 offset)
-    (assert (fx<? offset (fx- 116 3)))
-    (get-mem-u32 (fx+ ($boot-loader-data) offset)))
-  (define (mbi-ref-u8 offset)
-    (assert (fx<? offset 116))
-    (get-mem-u8 (fx+ ($boot-loader-data) offset)))
-  (define (multiboot-flag-set? flag)
-    (not (fxzero? (fxand flag (mbi-ref-u32 field-flags)))))
 
   ;; Physical memory map
   (define *physmap* (make-mmap (- (expt 2 43) 1)))
@@ -1422,11 +1324,8 @@
 ;;; The fun starts here
 
   (init-early-vga-driver)
-  (when (multiboot-flag-set? flag-cmdline)
-    (let-values ([(env cmdline) (pc-init-parse-command-line
-                                 (utf8->string (copy-utf8z (mbi-ref-u32 field-cmdline))))])
-      (init-set! 'environment-variables env)
-      (init-set! 'command-line cmdline)))
+  (init-set! 'environment-variables (boot-info-environment-variables bi))
+  (init-set! 'command-line (boot-info-command-line bi))
   (let ((console (get-environment-variable "CONSOLE")))
     (cond ((equal? console "debug")
            (init-early-debugcon-driver))
@@ -1479,86 +1378,51 @@
     (exit 70))
 
   ;; We need a memory map. Can't guess this sort of stuff.
-  (unless (multiboot-flag-set? flag-mmap)
+  (when (null? (boot-info-memory-map bi))
     (error 'system "The boot-loader did not pass a memory map"))
 
-  (when (multiboot-flag-set? flag-boot-loader-name)
-    (init-set! 'environment-variables
-               (cons (cons "BOOT_LOADER_NAME"
-                           (utf8->string (copy-utf8z (mbi-ref-u32 field-boot-loader-name))))
-                     (get-environment-variables))))
+  (init-set! 'environment-variables
+             (cons (cons "BOOT_LOADER_NAME" (boot-info-boot-loader-name bi))
+                   (get-environment-variables)))
 
-  ;; Parse the memory map.
-  (let* ((len (mbi-ref-u32 field-mmap-length))
-         (start (mbi-ref-u32 field-mmap-addr))
-         (end (fx+ start len)))
-    (define (size addr) (get-mem-u32 addr))
-    (define (base addr)
-      (bitwise-ior (get-mem-u32 addr)
-                   (bitwise-arithmetic-shift-left (get-mem-u32 (fx+ addr 4)) 32)))
-    (define (len addr)
-      (bitwise-ior (get-mem-u32 (fx+ addr 8))
-                   (bitwise-arithmetic-shift-left (get-mem-u32 (fx+ addr 12)) 32)))
-    (define (type addr) (get-mem-u32 (fx+ addr 16)))
-    (define (qemu-nonsense? entry-base entry-len)
-      ;; Check for a pointless e820 entry introduced by
-      ;; qemu-project/qemu@8504f129.
-      (and (eqv? entry-base #xfd00000000)
-           (eqv? entry-len #x300000000)))
-    ;; Mark all usable memory.
-    (do ((addr start (fx+ addr (fx+ (size addr) 4))))
-        ((fx>=? addr end))
-      (let* ((saddr (fx+ addr 4))
-             (type (type saddr)))
-        (when (eq? type 1)
-          (mark-usable (base saddr) (len saddr) 'usable))))
-    ;; And now mark all non-usable memory.
-    (do ((addr start (fx+ addr (fx+ (size addr) 4))))
-        ((fx>=? addr end))
-      (let* ((saddr (fx+ addr 4))
-             (type (type saddr)))
-        (unless (or (eqv? type 1)
-                    (qemu-nonsense? (base saddr) (len saddr)))
-          (mark-reserved (base saddr) (len saddr)
-                         (case type
-                           ((2) 'reserved)
-                           ((3) 'acpi-data)
-                           ((4) 'acpi-nvs)
-                           ((5) 'rom)
-                           ((6) 'ioapic)
-                           ((7) 'lapic)
-                           (else (cons 'e820 type))))))))
+  ;; Mark all usable memory.
+  (for-each (lambda (m)
+              (let ((addr (boot-meminfo-address m))
+                    (size (boot-meminfo-size m))
+                    (type (boot-meminfo-type m)))
+                (when (eqv? type 'usable)
+                  (mark-usable addr size type))))
+    (boot-info-memory-map bi))
+  ;; And now mark all non-usable memory.
+  (for-each (lambda (m)
+              (let ((addr (boot-meminfo-address m))
+                    (size (boot-meminfo-size m))
+                    (type (boot-meminfo-type m)))
+                (unless (or (eqv? type 'usable) (qemu-nonsense? addr size))
+                  (mark-reserved addr size type))))
+    (boot-info-memory-map bi))
 
-  ;; Parse the framebuffer information
   (cond
-    ((multiboot-flag-set? flag-framebuffer)
-     (let ((addr (fxior (mbi-ref-u32 field-framebuffer_addr)
-                        (fxarithmetic-shift-left
-                         (mbi-ref-u32 (+ field-framebuffer_addr 4))
-                         32)))
-           (pitch (mbi-ref-u32 field-framebuffer_pitch))
-           (width (mbi-ref-u32 field-framebuffer_width))
-           (height (mbi-ref-u32 field-framebuffer_height))
-           (bpp (mbi-ref-u8 field-framebuffer_bpp))
-           (type (mbi-ref-u8 field-framebuffer_type)))
+    ((boot-info-framebuffer bi)
+     (let ((addr (boot-framebuffer-address (boot-info-framebuffer bi)))
+           (pitch (boot-framebuffer-pitch (boot-info-framebuffer bi)))
+           (width (boot-framebuffer-width (boot-info-framebuffer bi)))
+           (height (boot-framebuffer-height (boot-info-framebuffer bi)))
+           (bpp (boot-framebuffer-bpp (boot-info-framebuffer bi)))
+           (color-info (boot-framebuffer-color-info (boot-info-framebuffer bi)))
+           (type (boot-framebuffer-type (boot-info-framebuffer bi))))
        ;; Mark the memory so it will be identity-mapped
        (mark-reserved addr (fx* height pitch) 'framebuffer)
-       (cond ((eqv? type MULTIBOOT_FRAMEBUFFER_TYPE_RGB)
-              (let ((color-info (list (mbi-ref-u8 field-framebuffer_red_field_position)
-                                      (mbi-ref-u8 field-framebuffer_red_mask_size)
-                                      (mbi-ref-u8 field-framebuffer_green_field_position)
-                                      (mbi-ref-u8 field-framebuffer_green_mask_size)
-                                      (mbi-ref-u8 field-framebuffer_blue_field_position)
-                                      (mbi-ref-u8 field-framebuffer_blue_mask_size))))
-                (log/info "Framebuffer at #x" (number->string addr 16) ", "
-                          width "x" height "x" bpp ", with pitch " pitch)
-                (let ((fb-info
-                       (call-with-string-output-port
-                         (lambda (p)
-                           (write (list addr width height bpp pitch color-info) p)))))
-                  (init-set! 'environment-variables
-                             (cons (cons "BOOT_FRAMEBUFFER" fb-info)
-                                   (get-environment-variables))))))
+       (cond ((eqv? type 'rgb)
+              (log/info "Framebuffer at #x" (number->string addr 16) ", "
+                        width "x" height "x" bpp ", with pitch " pitch)
+              (let ((fb-info
+                     (call-with-string-output-port
+                       (lambda (p)
+                         (write (list addr width height bpp pitch color-info) p)))))
+                (init-set! 'environment-variables
+                           (cons (cons "BOOT_FRAMEBUFFER" fb-info)
+                                 (get-environment-variables)))))
              (else
               (log/warning "Unsupported framebuffer type: " type)))))
     (else
@@ -1570,21 +1434,16 @@
     (mark-reserved load-addr (fx- bss-end-addr load-addr) 'kernel))
 
   ;; Modules contain Scheme code to run in pid 1.
-  (when (multiboot-flag-set? flag-mods)
-    (do ((mods (mbi-ref-u32 field-mods-count))
-         (addr (mbi-ref-u32 field-mods-addr) (fx+ addr 16))
-         (i 0 (fx+ i 1)))
-        ((fx=? i mods))
-      (let ((start (get-mem-u32 addr))
-            (end (get-mem-u32 (fx+ addr 4)))
-            (str (utf8->string (copy-utf8z (get-mem-u32 (fx+ addr 8))))))
-        ;; Mark the code so we don't accidentally overwrite it.
-        (mark-reserved start (fx- end start) (cons 'module str))
-        ;; TODO: free the pages used by the modules after using them
-        (let-values ([(_env cmdline) (pc-init-parse-command-line str)])
-          (set! *boot-modules* (cons (list (car cmdline) (cdr cmdline)
-                                           start (fx- end start))
-                                     *boot-modules*))))))
+  ;; TODO: free the pages used by the modules after using them
+  (set! *boot-modules* (map (lambda (m)
+                              (let ((name (boot-module-name m))
+                                    (args (boot-module-arguments m))
+                                    (addr (boot-module-address m))
+                                    (size (boot-module-size m))
+                                    (cmdl (boot-module-command-line m)))
+                                (mark-reserved addr size (cons 'module cmdl))
+                                (list name args addr size)))
+                         (boot-info-modules bi)))
 
   ;; Scan for the SMBIOS/DMI tables to mark this area as reserved memory
   (guard (exn

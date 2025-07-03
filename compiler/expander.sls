@@ -1304,6 +1304,7 @@
     ($debug-put-u8            $p)
     ($boot-loader-data        $p)
     ($boot-loader-type        $p)
+    ($boot-loader-id          $p)
     ($linker-address          $p)     ;link-time access to linker symbols
     ($heap-remaining          $p)     ;for the time-it procedure
     ($object->fixnum          $p)

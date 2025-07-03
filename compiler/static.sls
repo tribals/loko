@@ -153,6 +153,7 @@
                                "loko/arch/amd64/pc-syscalls"
                                "loko/arch/amd64/pc-start")
                              '())
+                       "loko/boot/info"
                        "loko/arch/amd64/pc-usermode"
                        "loko/arch/amd64/pc-ap-boot"
                        "loko/drivers/pci"

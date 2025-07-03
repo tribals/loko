@@ -74,6 +74,7 @@
     (%comm *panic 16 16)               ;routine
     (%comm boot-loader-type 16 16)     ;immsym
     (%comm boot-loader-data 16 16)     ;fixnum
+    (%comm boot-loader-id 16 16)       ;fixnum
     (%comm cpu-counter 8 8)
 
     ;; Per-CPU data. This is aligned to cache line size (assumed to

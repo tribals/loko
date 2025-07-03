@@ -2115,6 +2115,10 @@
        ;; TODO: remove
        (emit `(mov rax (mem64+ boot-loader-data)))
        'rax)
+      (($boot-loader-id)
+       ;; TODO: remove
+       (emit `(mov rax (mem64+ boot-loader-id)))
+       'rax)
 
       (($procedure-info)
        (emit `(mov rax ,(cg (car operand*) 'value env #f))
