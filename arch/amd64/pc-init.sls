@@ -53,6 +53,7 @@
 ;; Boot modules.
 ;; (("filename" (args ...) base-address length) ...)
 (define *boot-modules* '())
+(define *acpi-address* #f)
 
 (define (log/x severity . x*)
   (send-log severity
@@ -911,6 +912,8 @@
          (pcb-msg-set! pcb (get-environment-variables)))
         ((boot-modules)
          (pcb-msg-set! pcb *boot-modules*))
+        ((acpi-address)
+         (pcb-msg-set! pcb *acpi-address*))
         ((clocks/tick)
          (pcb-msg-set! pcb (fxdiv cpu-freq 1000)))
         ((out-of-memory)
@@ -1455,6 +1458,10 @@
         (when addr
           (mark-reserved addr size 'smbios/dmi)))))
 
+  ;; Reserve boot info memory if it contains copies of ACPI, SMBIOS tables
+  (when (boot-info-keep-in-memory? bi)
+    (mark-reserved (boot-info-address bi) (boot-info-size bi) 'boot-info))
+
   ;; BIOS data area + some extra for good measure, VGA, EBDA, ROMs.
   (mark-reserved 0 #x3000 'bios)
   (mark-reserved #x3000 #x1000 'scratch)    ;scratch area for AP boot
@@ -1522,7 +1529,10 @@
           ((assertion-violation? exn)
            (log/error "Could not initialize ACPI: " exn)
            '()))
-    (let ((acpi-tables (pc-acpi-enumerate-tables (pc-acpi-find-rsdp-structure))))
+    (let* ((rsdp (or (boot-info-acpi-old-address bi) (boot-info-acpi-address bi)
+                     (pc-acpi-find-rsdp-structure)))
+           (acpi-tables (pc-acpi-enumerate-tables rsdp)))
+      (set! *acpi-address* rsdp)
       (log/info "ACPI tables: " (map car acpi-tables))
       (unless (assoc DSDT-signature acpi-tables)
         (log/notice "No DSDT found in the ACPI tables"))

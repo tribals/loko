@@ -107,6 +107,8 @@
     (%u32 ,MULTIBOOT2-INFO-CMDLINE)
     (%u32 ,MULTIBOOT2-INFO-MODULE)
     (%u32 ,MULTIBOOT2-INFO-FRAMEBUFFER)
+    (%u32 ,MULTIBOOT2-INFO-ACPI-OLD)
+    (%u32 ,MULTIBOOT2-INFO-ACPI-NEW)
     (%label multiboot2-info-tag-end)
 
     ;; Address tag

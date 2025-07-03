@@ -31,7 +31,7 @@
     (loko drivers uart ns8250))
 
 (define (pc-acpi-setup)
-  (let ((tables (pc-acpi-enumerate-tables (pc-acpi-find-rsdp-structure))))
+  (let ((tables (pc-acpi-enumerate-tables (get-acpi-address))))
     ;; Switch to I/O APIC, get the PCI routing table, do other
     ;; initialization.
     '

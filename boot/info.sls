@@ -28,12 +28,19 @@
     boot-framebuffer-color-info
 
     boot-info?
+    boot-info-address
+    boot-info-size
+    boot-info-keep-in-memory?
     boot-info-command-line
     boot-info-environment-variables
     boot-info-boot-loader-name
     boot-info-modules
     boot-info-memory-map
     boot-info-framebuffer
+    boot-info-acpi-address
+    boot-info-acpi-size
+    boot-info-acpi-old-address
+    boot-info-acpi-old-size
 
     parse-boot-info)
   (import
@@ -51,12 +58,14 @@
   (fields address pitch width height bpp type color-info))
 
 (define-record-type boot-info
-  (fields command-line
+  (fields address size keep-in-memory?
+          command-line
           environment-variables
           boot-loader-name
           modules
           memory-map
-          framebuffer))
+          framebuffer
+          acpi-address acpi-size acpi-old-address acpi-old-size))
 
 (define-syntax define-const
   (syntax-rules ()
@@ -228,7 +237,9 @@
          (when (eqv? type MULTIBOOT-FRAMEBUFFER-TYPE-RGB)
            (let ((color-info (parse-rgb-color-info (fx+ data MULTIBOOT-V1-FIELD-FRAMEBUFFER-RED-FIELD-POSITION))))
              (set! fb (make-boot-framebuffer addr pitch width height bpp 'rgb color-info))))))
-    (make-boot-info cmdl env-vars ldr-name mod-ls mmap fb)))
+    (make-boot-info data 116 #f
+                    cmdl env-vars ldr-name mod-ls mmap fb
+                    #f #f #f #f)))
 
 (define (parse-boot-info-v2 data)
   (define (mbi-ref-u32 offset)
@@ -242,7 +253,9 @@
         (ldr-name #f)
         (mod-ls '())
         (mmap '())
-        (fb #f))
+        (fb #f)
+        (acpi-old #f) (acpi-old-size #f)
+        (acpi-new #f) (acpi-new-size #f))
     ;; skip reserved field
     (let loop ((offset 8))
       (when (fx<? offset tot-size)
@@ -306,10 +319,19 @@
                                         (car cmdline) (cdr cmdline)
                                         start (fx- end start)
                                         str)
-                                      mod-ls))))) ))
+                                      mod-ls)))))
+              ((eqv? tag-type MULTIBOOT2-INFO-ACPI-OLD)
+               (set! acpi-old (+ data offset 8))
+               (set! acpi-old-size (fx- tag-size 8)))
+
+              ((eqv? tag-type MULTIBOOT2-INFO-ACPI-NEW)
+               (set! acpi-new (+ data offset 8))
+               (set! acpi-new-size (fx- tag-size 8))) ))
           ;; next tag with 8-byte alignment
           (loop (fx+ offset (fxand (fx+ tag-size 7) (fxnot 7)))) )))
-    (make-boot-info cmdl env-vars ldr-name mod-ls mmap fb)))
+    (make-boot-info data tot-size 'keep
+                    cmdl env-vars ldr-name mod-ls mmap fb
+                    acpi-new acpi-new-size acpi-old acpi-old-size)))
 
 (define MULTIBOOT-V1-ID #x2BADB002)
 (define MULTIBOOT-V2-ID #x36D76289)
