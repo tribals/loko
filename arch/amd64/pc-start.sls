@@ -35,28 +35,144 @@
 
 ;;; .text
 
-;; This header does not need to be at the exact beginning of the file.
-(define (image-header load-addr)
-  (define multiboot-magic #x1BADB002)
-  (define flags (bitwise-ior (bitwise-arithmetic-shift-left 1 16) ;non-ELF binary
+(define PREFERRED-FRAMEBUFFER-WIDTH  1024)
+(define PREFERRED-FRAMEBUFFER-HEIGHT 768)
+(define PREFERRED-FRAMEBUFFER-DEPTH  32)
+
+(define (multiboot-v1-header load-addr)
+  (define MULTIBOOT-MAGIC #x1BADB002)
+  (define MULTIBOOT-FLAGS (bitwise-ior
+                             (bitwise-arithmetic-shift-left 1 16) ;non-ELF binary
                              (bitwise-arithmetic-shift-left 1 2) ;graphics
                              (bitwise-arithmetic-shift-left 1 1) ;memory map
                              (bitwise-arithmetic-shift-left 1 0))) ;page-align modules
-  (define checksum (bitwise-and (- (+ multiboot-magic flags)) #xffffffff))
+  (define MULTIBOOT-CHECKSUM (bitwise-and (- (+ MULTIBOOT-MAGIC MULTIBOOT-FLAGS)) #xffffffff))
+  `((%align 4)
+    (%label multiboot-header)
+    (%u32 ,MULTIBOOT-MAGIC ,MULTIBOOT-FLAGS ,MULTIBOOT-CHECKSUM)
+    (%u32 multiboot-header ,load-addr bss bss-end multiboot:start)
+    (%u32 0)
+    (%u32 ,PREFERRED-FRAMEBUFFER-WIDTH)
+    (%u32 ,PREFERRED-FRAMEBUFFER-HEIGHT)
+    (%u32 ,PREFERRED-FRAMEBUFFER-DEPTH)))
+
+(define (multiboot-v2-header load-addr)
+  (define MULTIBOOT2-MAGIC #xE85250D6)
+  (define MULTIBOOT2-I386-ARCH 0) ;; 32bit protected mode of i386
+
+  (define MULTIBOOT2-FLAG-OPTIONAL 1)
+  (define MULTIBOOT2-FLAG-REQUIRED 0)
+
+  (define MULTIBOOT2-TAG-INFO 1)
+  (define MULTIBOOT2-TAG-ADDRESS 2)
+  (define MULTIBOOT2-TAG-ENTRY 3)
+  (define MULTIBOOT2-TAG-FRAMEBUFFER 5)
+  (define MULTIBOOT2-TAG-CONSOLE-FLAGS 4)
+  (define MULTIBOOT2-TAG-MODULE-PAGE-ALIGN 6)
+
+  (define MULTIBOOT2-INFO-CMDLINE 1)
+  (define MULTIBOOT2-INFO-BOOT-LOADER-NAME 2)
+  (define MULTIBOOT2-INFO-MODULE 3)
+  (define MULTIBOOT2-INFO-BASIC-MEMINFO 4)
+  (define MULTIBOOT2-INFO-BOOTDEV 5)
+  (define MULTIBOOT2-INFO-MMAP 6)
+  (define MULTIBOOT2-INFO-VBE 7)
+  (define MULTIBOOT2-INFO-FRAMEBUFFER 8)
+  (define MULTIBOOT2-INFO-EFI32 11)
+  (define MULTIBOOT2-INFO-EFI64 12)
+  (define MULTIBOOT2-INFO-SMBIOS 13)
+  (define MULTIBOOT2-INFO-ACPI-OLD 14)
+  (define MULTIBOOT2-INFO-ACPI-NEW 15)
+  (define MULTIBOOT2-INFO-EFI-MMAP 17)
+  (define MULTIBOOT2-INFO-EFI-BS 18)
+  (define MULTIBOOT2-INFO-EFI32-IH 19)
+  (define MULTIBOOT2-INFO-EFI64-IH 20)
+  (define MULTIBOOT2-INFO-LOAD-BASE-ADDR 21)
+
+  `((%align 8)
+    (%label multiboot2-header-begin)
+    (%u32 ,MULTIBOOT2-MAGIC)
+    (%u32 ,MULTIBOOT2-I386-ARCH)
+    ;; size
+    (%u32 (- multiboot2-header-end multiboot2-header-begin))
+    ;; checksum
+    (%u32 (- #x100000000 (+ ,MULTIBOOT2-MAGIC (- multiboot2-header-end multiboot2-header-begin))))
+
+    ;; Info
+    (%label multiboot2-info-tag-begin)
+    (%u16 ,MULTIBOOT2-TAG-INFO)
+    (%u16 ,MULTIBOOT2-FLAG-REQUIRED)
+    (%u32 (- multiboot2-info-tag-end multiboot2-info-tag-begin))
+    (%u32 ,MULTIBOOT2-INFO-MMAP)
+    (%u32 ,MULTIBOOT2-INFO-CMDLINE)
+    (%u32 ,MULTIBOOT2-INFO-MODULE)
+    (%u32 ,MULTIBOOT2-INFO-FRAMEBUFFER)
+    (%label multiboot2-info-tag-end)
+
+    ;; Address tag
+    (%label multiboot2-addr-tag-begin)
+    (%u16 ,MULTIBOOT2-TAG-ADDRESS)
+    (%u16 ,MULTIBOOT2-FLAG-REQUIRED)
+    (%u32 (- multiboot2-addr-tag-end multiboot2-addr-tag-begin))
+    (%u32 multiboot2-header-begin ,load-addr)
+    (%u32 bss bss-end)
+    (%label multiboot2-addr-tag-end)
+
+    ;; Entry tag
+    (%label multiboot2-entry-tag-begin)
+    (%u16 ,MULTIBOOT2-TAG-ENTRY)
+    (%u16 ,MULTIBOOT2-FLAG-REQUIRED)
+    (%u32 (- multiboot2-entry-tag-end multiboot2-entry-tag-begin))
+    (%u32 multiboot:start)
+    (%label multiboot2-entry-tag-end)
+    (%u32 0) ;; pad
+
+    ;; Framebuffer
+    (%label multiboot2-framebuf-tag-begin)
+    (%u16 ,MULTIBOOT2-TAG-FRAMEBUFFER)
+    (%u16 ,MULTIBOOT2-FLAG-REQUIRED)
+    (%u32 (- multiboot2-framebuf-tag-end multiboot2-framebuf-tag-begin))
+    (%u32 ,PREFERRED-FRAMEBUFFER-WIDTH)
+    (%u32 ,PREFERRED-FRAMEBUFFER-HEIGHT)
+    (%u32 ,PREFERRED-FRAMEBUFFER-DEPTH)
+    (%label multiboot2-framebuf-tag-end)
+    (%u32 0) ;; pad
+
+    ;; Modules page align
+    (%u16 ,MULTIBOOT2-TAG-MODULE-PAGE-ALIGN)
+    (%u16 ,MULTIBOOT2-FLAG-REQUIRED)
+    (%u32 8)
+
+    ;; Flags
+    (%u16 ,MULTIBOOT2-TAG-CONSOLE-FLAGS)
+    (%u16 ,MULTIBOOT2-FLAG-OPTIONAL)
+    (%u32 12)
+    (%u32 1)
+    (%u32 0) ;; pad
+
+    ;; End tag
+    (%u16 0)
+    (%u16 0)
+    (%u32 8)
+    (%label multiboot2-header-end)))
+
+;; This header does not need to be at the exact beginning of the file.
+(define (image-header load-addr)
   `((%mode 32)
     (jmp multiboot:start)
+
     ;; Multiboot version 1 header.
-    (%align 4)
-    (%label multiboot-header)
-    (%u32 ,multiboot-magic ,flags ,checksum)
-    (%u32 multiboot-header ,load-addr bss bss-end multiboot:start)
-    (%u32 0 1024 768 32)           ;1024x768 preferred
+    ,@(multiboot-v1-header load-addr)
+
+    ;; Multiboot version 2 header.
+    ,@(multiboot-v2-header load-addr)
     (%mode 64)))
 
 ;; This is at the very start of the binary image. Its job is to make
 ;; a multiboot image, and before entering scheme-start, set up the
 ;; basic environment. Runs without a stack.
 (define (text-start)
+  (define ok-bootloader '#(pc good-bootloader))
   (define error-bootloader '#(pc bad-bootloader))
   (define error-cpu '#(pc bad-cpu))
   (define stop '#(pc stop))
@@ -65,8 +181,14 @@
   `((%mode 32)
     (%label multiboot:start multiboot:start64)
     ;; eax: multiboot magic, ebx: multiboot information structure
-    (cmp eax #x2BADB002)
-    (jne ,error-bootloader)
+    (cmp eax #x2BADB002) ;; multiboot?
+    (je ,ok-bootloader)
+    (cmp eax #x36D76289) ;; multiboot2?
+    (je ,ok-bootloader)
+    (jmp ,error-bootloader)
+    (%label ,ok-bootloader)
+    ;; esi was choosen because edx is used by pc-paging:text
+    (mov esi eax)
     (mov al #x00) (out #x80 al)         ;PORT80h
 
     ;; Set a temporary GDT with a 32/64-bit code segment
@@ -121,6 +243,9 @@
     ;; type. RBX is live until here.
     (sal rbx ,(shift 'fixnum))
     (mov (mem64+ boot-loader-data) rbx)
+    ;; Save boot loader magic
+    (sal rsi ,(shift 'fixnum))
+    (mov (mem64+ boot-loader-id) rsi)
     (mov rax ,(immediate 'multiboot))
     (mov (mem64+ boot-loader-type) rax)
 
