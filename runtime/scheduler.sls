@@ -26,6 +26,7 @@
     get-environment
     get-pid
     get-acpi-address
+    get-dmi-info
     get-boot-loader
     get-boot-modules
     get-command-line
@@ -173,6 +174,11 @@
 
 (define (get-acpi-address)
   ($process-yield '(acpi-address)))
+
+(define (get-dmi-info)
+  (let ((ls ($process-yield '(dmi-info))))
+    ;;      (addr           size            major           minor)
+    (values (list-ref ls 0) (list-ref ls 1) (list-ref ls 2) (list-ref ls 3))))
 
 (define (get-boot-loader)
   ($process-yield '(boot-loader)))

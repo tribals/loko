@@ -83,6 +83,7 @@
   (loko valand font)
   (loko valand drawing)
 
+  (loko runtime scheduler)
   (loko pc-repl repl-window)
   (text-mode console events))
 
@@ -101,21 +102,7 @@
 (define (log/info . x*) (apply log/x INFO x*))
 (define (log/error . x*) (apply log/x ERROR x*))
 
-;; Scan for the SMBIOS/DMI tables
-;; It was already scanned by arch/armd64/pc-init.sls to mark
-;; SMBIOS/DMI memory as reserved
-(guard (exn
-        ((assertion-violation? exn)
-         (log/error "Could not decode SMBIOS/DMI: " exn)
-         '()))
-  (let ((memp (open-memory-input-port "SMBIOS/DMI-Entry-Point" #x000F0000 (fx- #x00100000 #x000F0000))))
-    (let-values (((addr size dec-dmi) (dmi-scan memp)))
-      (when addr
-        (dec-dmi (open-memory-input-port "SMBIOS/DMI-Tables" addr size))
-        (log/info (dmi-name)
-                  " v" (number->string (dmi-version-major)) "." (number->string (dmi-version-minor))
-                  " at " (number->string addr 16))
-        (log/info "Machine type: " (dmi-get DMI-Chassis-Type-Name))))))
+(log/info "Machine type: " (dmi-get DMI-Chassis-Type-Name))
 
 ;;; VBE graphics or Bochs Graphics Array
 

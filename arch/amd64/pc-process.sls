@@ -27,8 +27,19 @@
     (loko system $primitives)
     (loko system $x86)
     (loko arch amd64 pc-acpi)
+    (loko drivers dmi)
+    (loko drivers utils)
     (loko drivers acpi platform)
     (loko drivers uart ns8250))
+
+(define (pc-dmi-setup)
+  (let-values ([(addr size maj min) (get-dmi-info)])
+    (when addr
+      (guard (exn
+              ((assertion-violation? exn)
+               (send-log CRITICAL "Failed to initialize DMI"
+                         'EXCEPTION exn)))
+        (dmi-parse-tables (open-memory-input-port "SMBIOS/Tables" addr size) maj min)))))
 
 (define (pc-acpi-setup)
   (let ((tables (pc-acpi-enumerate-tables (get-acpi-address))))
@@ -222,6 +233,7 @@
      (let ((pid (get-pid)))
        (case (pid-id pid)
          ((1)
+          (pc-dmi-setup)
           (pc-com1-setup)
           (pc-setup-boot-filesystem))
          (else

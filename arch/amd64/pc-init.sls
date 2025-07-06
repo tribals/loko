@@ -54,6 +54,7 @@
 ;; (("filename" (args ...) base-address length) ...)
 (define *boot-modules* '())
 (define *acpi-address* #f)
+(define *dmi-info* (list #f #f #f #f))
 
 (define (log/x severity . x*)
   (send-log severity
@@ -914,6 +915,8 @@
          (pcb-msg-set! pcb *boot-modules*))
         ((acpi-address)
          (pcb-msg-set! pcb *acpi-address*))
+        ((dmi-info)
+         (pcb-msg-set! pcb *dmi-info*))
         ((clocks/tick)
          (pcb-msg-set! pcb (fxdiv cpu-freq 1000)))
         ((out-of-memory)
@@ -1448,15 +1451,21 @@
                                 (list name args addr size)))
                          (boot-info-modules bi)))
 
-  ;; Scan for the SMBIOS/DMI tables to mark this area as reserved memory
+  ;; Check for the SMBIOS address to pass it to the pid 1
   (guard (exn
           ((assertion-violation? exn)
-           (log/error "Could not scan SMBIOS/DMI: " exn)
+           (log/error "Error while checking for SMBIOS: " exn)
            '()))
-    (let ((memp (open-memory-input-port "SMBIOS/DMI-Entry-Point" #x000F0000 (fx- #x00100000 #x000F0000))))
-      (let-values (((addr size dec-dmi) (dmi-scan memp)))
-        (when addr
-          (mark-reserved addr size 'smbios/dmi)))))
+    (let-values ([(addr size maj min)
+                  ;; TODO: fetch SMBIOS address from the EFI system table
+                  (cond (else
+                         (let ((memp (open-memory-input-port "SMBIOS/Entry-Point"
+                                                             #x000F0000 (fx- #x00100000 #x000F0000))))
+                           (let-values ([(addr size maj min) (dmi-scan memp)])
+                             (when addr (mark-reserved addr size 'smbios))
+                             (values addr size maj min)))))])
+      (when addr (log/info "SMBIOS v" maj "." min " at " (number->string addr 16)))
+      (set! *dmi-info* (list addr size maj min))))
 
   ;; Reserve boot info memory if it contains copies of ACPI, SMBIOS tables
   (when (boot-info-keep-in-memory? bi)

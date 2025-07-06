@@ -6,6 +6,7 @@
 (library (loko drivers dmi)
   (export
     dmi-scan
+    dmi-parse-tables
     dmi-get
 
     dmi-version-major
@@ -146,39 +147,17 @@
     (else
      (skip-data&strings inp len))))
 
-(define (make-smbios3-decoder eps)
-  (when (not (checksum-valid? eps))
-    (assertion-violation 'smbios3-decoder "Invalid checksum"))
+(define (dmi-parse-tables inp maj min)
+  (let loop ((ht (make-eq-hashtable)))
+    (let-values (((type len) (read-header inp)))
+      ;; also check if we did not meet End-of-Table
+      (if (and type (not (eqv? type 127)))
+          (begin
+            (decode-table inp ht type len)
+            (loop ht))
+        (set! info (make-dmi-info "SMBIOS" maj min ht))))))
 
-  (let ((maj (bytevector-u8-ref eps #x07))
-        (min (bytevector-u8-ref eps #x08)))
-    (lambda (inp)
-      (let loop ((ht (make-eq-hashtable)))
-        (let-values (((type len) (read-header inp)))
-          ;; also check if we did not meet End-of-Table
-          (if (and type (not (eqv? type 127)))
-              (begin
-                (decode-table inp ht type len)
-                (loop ht))
-            (set! info (make-dmi-info "SMBIOS3" maj min ht))))))))
-
-(define (make-smbios-decoder eps)
-  (when (not (checksum-valid? eps))
-    (assertion-violation 'smbios-decoder "Invalid checksum"))
-
-  (let ((maj (bytevector-u8-ref eps #x06))
-        (min (bytevector-u8-ref eps #x07))
-        (num (bytevector-u16-ref eps #x1C (endianness little))))
-    (lambda (inp)
-      (let loop ((i 0) (ht (make-eq-hashtable)))
-        (let-values (((type len) (read-header inp)))
-          (if (and (fx<? i num) type)
-              (begin
-                (decode-table inp ht type len)
-                (loop (fx+ i 1) ht))
-            (set! info (make-dmi-info "SMBIOS" maj min ht))))))))
-
-;; returns 'Structure Table Adress' (addr size decoder) or (#f #f #f)
+;; returns 'Structure Table Adress' (addr size maj-ver min-ver) or (#f #f #f #f)
 (define (dmi-scan inp)
   (let loop ((bv (get-bytevector-n inp 5)))
     (if (not (eof-object? bv))
@@ -189,22 +168,30 @@
            (let ((eps-size (get-u8 inp)))
              (set-port-position! inp (fx- (port-position inp) 7))
              (let* ((eps (get-bytevector-n inp eps-size))
+                    (maj (bytevector-u8-ref eps #x7))
+                    (min (bytevector-u8-ref eps #x8))
                     (size (bytevector-u16-ref eps #x0C (endianness little)))
                     (addr (bytevector-u64-ref eps #x10 (endianness little))))
-               (values addr size (make-smbios3-decoder eps)))))
+               (when (not (checksum-valid? eps))
+                 (assertion-violation 'dmi-scan "Invalid checksum"))
+               (values addr size maj min))))
 
           ((name-match? "_SM_" bv)
            ;; checksum field already skipped by reading 5 bytes in the (loop)
            (let ((eps-size (get-u8 inp)))
              (set-port-position! inp (fx- (port-position inp) 6))
              (let* ((eps (get-bytevector-n inp eps-size))
+                    (maj (bytevector-u8-ref eps #x6))
+                    (min (bytevector-u8-ref eps #x7))
                     (size (bytevector-u16-ref eps #x16 (endianness little)))
                     (addr (bytevector-u32-ref eps #x18 (endianness little))))
-               (values addr size (make-smbios-decoder eps)))))
+               (when (not (checksum-valid? eps))
+                 (assertion-violation 'dmi-scan "Invalid checksum"))
+               (values addr size maj min))))
           (else
             ;; SMBIOS/DMI entry point is 16-byte aligned
             (set-port-position! inp (fx+ (port-position inp) (fx- 16 5)))
             (loop (get-bytevector-n inp 5))))
-      (values #f #f #f))))
+      (values #f #f #f #f))))
 
 )
