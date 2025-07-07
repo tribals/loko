@@ -164,6 +164,7 @@
                        "loko/drivers/acpi/platform"
                        "loko/drivers/acpi/interrupts"
                        "loko/arch/amd64/pc-acpi"
+                       "loko/drivers/efi"
                        "loko/drivers/dmi"
                        "loko/drivers/utils"
                        "loko/dlists"

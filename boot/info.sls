@@ -41,6 +41,8 @@
     boot-info-acpi-size
     boot-info-acpi-old-address
     boot-info-acpi-old-size
+    boot-info-efi-address
+    boot-info-efi-size
 
     parse-boot-info)
   (import
@@ -65,7 +67,8 @@
           modules
           memory-map
           framebuffer
-          acpi-address acpi-size acpi-old-address acpi-old-size))
+          acpi-address acpi-size acpi-old-address acpi-old-size
+          efi-address efi-size))
 
 (define-syntax define-const
   (syntax-rules ()
@@ -239,7 +242,10 @@
              (set! fb (make-boot-framebuffer addr pitch width height bpp 'rgb color-info))))))
     (make-boot-info data 116 #f
                     cmdl env-vars ldr-name mod-ls mmap fb
-                    #f #f #f #f)))
+                    ;; acpi
+                    #f #f #f #f
+                    ;; efi
+                    #f #f)))
 
 (define (parse-boot-info-v2 data)
   (define (mbi-ref-u32 offset)
@@ -255,7 +261,8 @@
         (mmap '())
         (fb #f)
         (acpi-old #f) (acpi-old-size #f)
-        (acpi-new #f) (acpi-new-size #f))
+        (acpi-new #f) (acpi-new-size #f)
+        (efi-addr #f) (efi-size #f))
     ;; skip reserved field
     (let loop ((offset 8))
       (when (fx<? offset tot-size)
@@ -326,12 +333,20 @@
 
               ((eqv? tag-type MULTIBOOT2-INFO-ACPI-NEW)
                (set! acpi-new (+ data offset 8))
-               (set! acpi-new-size (fx- tag-size 8))) ))
+               (set! acpi-new-size (fx- tag-size 8)))
+
+              ((eqv? tag-type MULTIBOOT2-INFO-EFI64)
+               (set! efi-addr (fxior (mbi-ref-u32 (fx+ offset 8))
+                                     (fxarithmetic-shift-left
+                                       (mbi-ref-u32 (fx+ offset 12))
+                                       32)))
+               (set! efi-size (fx- tag-size 16))) ))
           ;; next tag with 8-byte alignment
           (loop (fx+ offset (fxand (fx+ tag-size 7) (fxnot 7)))) )))
     (make-boot-info data tot-size 'keep
                     cmdl env-vars ldr-name mod-ls mmap fb
-                    acpi-new acpi-new-size acpi-old acpi-old-size)))
+                    acpi-new acpi-new-size acpi-old acpi-old-size
+                    efi-addr efi-size)))
 
 (define MULTIBOOT-V1-ID #x2BADB002)
 (define MULTIBOOT-V2-ID #x36D76289)

@@ -109,7 +109,9 @@
     (%u32 ,MULTIBOOT2-INFO-FRAMEBUFFER)
     (%u32 ,MULTIBOOT2-INFO-ACPI-OLD)
     (%u32 ,MULTIBOOT2-INFO-ACPI-NEW)
+    (%u32 ,MULTIBOOT2-INFO-EFI64)
     (%label multiboot2-info-tag-end)
+    (%u32 0) ;; pad
 
     ;; Address tag
     (%label multiboot2-addr-tag-begin)

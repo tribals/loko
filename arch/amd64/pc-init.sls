@@ -24,6 +24,7 @@
     (srfi :98 os-environment-variables)
     (loko dlists)
     (loko queues)
+    (loko drivers efi)
     (loko drivers dmi)
     (loko drivers utils)
     (loko drivers acpi interrupts)
@@ -1451,21 +1452,35 @@
                                 (list name args addr size)))
                          (boot-info-modules bi)))
 
+  ;; Check for the EFI system tables
+  (guard (exn
+          ((assertion-violation? exn)
+           (log/error "Error while parsing EFI System Tables: " exn)
+           '()))
+    (cond ((boot-info-efi-address bi) =>
+           (lambda (addr)
+             (efi-parse-tables addr (boot-info-efi-size bi))
+             (log/info "EFI tables at " (number->string (boot-info-efi-address bi) 16))))))
+
   ;; Check for the SMBIOS address to pass it to the pid 1
   (guard (exn
           ((assertion-violation? exn)
            (log/error "Error while checking for SMBIOS: " exn)
            '()))
     (let-values ([(addr size maj min)
-                  ;; TODO: fetch SMBIOS address from the EFI system table
-                  (cond (else
-                         (let ((memp (open-memory-input-port "SMBIOS/Entry-Point"
-                                                             #x000F0000 (fx- #x00100000 #x000F0000))))
-                           (let-values ([(addr size maj min) (dmi-scan memp)])
-                             (when addr (mark-reserved addr size 'smbios))
-                             (values addr size maj min)))))])
-      (when addr (log/info "SMBIOS v" maj "." min " at " (number->string addr 16)))
-      (set! *dmi-info* (list addr size maj min))))
+                  (cond ((efi-config-table EFI-CONFIG-TABLE-SMBIOS3) =>
+                         (lambda (addr)
+                           (dmi-scan (open-memory-input-port "SMBIOS/Entry-Point" addr 64))))
+                        ((efi-config-table EFI-CONFIG-TABLE-SMBIOS) =>
+                         (lambda (addr)
+                           (dmi-scan (open-memory-input-port "SMBIOS/Entry-Point" addr 64))))
+                        (else
+                         (dmi-scan (open-memory-input-port "SMBIOS/Entry-Point"
+                                                             #x000F0000 (fx- #x00100000 #x000F0000)))) )])
+      (when addr
+        (set! *dmi-info* (list addr size maj min))
+        (mark-reserved addr size 'smbios)
+        (log/info "SMBIOS v" maj "." min " at " (number->string addr 16)))))
 
   ;; Reserve boot info memory if it contains copies of ACPI, SMBIOS tables
   (when (boot-info-keep-in-memory? bi)
