@@ -47,6 +47,10 @@ pc-repl: pc-repl.sps repl-window.sls pointer.scm .akku/env $(ROOT)/loko
 run: pc-repl loko-hdd.img
 	qemu-system-x86_64 $(QEMU_OPTIONS) -nic user,model=virtio-net-pci
 
+run-net-e1000e: pc-repl loko-hdd.img
+	qemu-system-x86_64 $(QEMU_OPTIONS) -device e1000e,netdev=u1,mac=DE:AD:1E:00:00:01 \
+		-netdev tap,id=u1,ifname=tap0,script=no,downscript=no
+
 # Run with the network attached to tap0
 run-tap: pc-repl loko-hdd.img
 	qemu-system-x86_64 $(QEMU_OPTIONS) \

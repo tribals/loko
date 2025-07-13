@@ -75,6 +75,7 @@
   (loko net tcp)
   (loko drivers net)
   (loko drivers net eepro100)
+  (loko drivers net e1000e)
   (loko drivers net rtl8139)
   (loko drivers net rtl8169)
   (loko drivers net virtio)
@@ -814,7 +815,12 @@
                    (log/info "Found an eepro100 network card: " dev)
                    (let ((iface (make-iface 'ethernet)))
                      (spawn-fiber (lambda () (driver·pci·eepro100 dev iface)))
-                     (start-networking iface)))))
+                     (start-networking iface)))
+                  ((probe·pci·e1000e? dev)
+                   (log/info "Found an e1000e network card: " dev)
+                   (let ((iface (make-iface 'ethernet)))
+                     (spawn-fiber (lambda () (driver·pci·e1000e dev iface)))
+                     (start-networking iface))) ))
           devs)
 
 #;

@@ -230,6 +230,7 @@ install: all
 
 	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers/net
 	$(INSTALL) -m 0644 drivers/net/eepro100.sls      $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers/net
+	$(INSTALL) -m 0644 drivers/net/e1000e.sls        $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers/net
 	$(INSTALL) -m 0644 drivers/net/rtl8139.sls       $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers/net
 	$(INSTALL) -m 0644 drivers/net/rtl8169.sls       $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers/net
 	$(INSTALL) -m 0644 drivers/net/tun.sls           $(DESTDIR)$(PREFIX)/share/r6rs/loko/drivers/net
