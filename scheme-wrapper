@@ -4,7 +4,7 @@
 
 set -e
 
-SCHEME_LIST="scheme chez chez-scheme"
+SCHEME_LIST="scheme chez chez-scheme chezscheme"
 SCHEME=""
 
 for scm in $SCHEME_LIST; do
