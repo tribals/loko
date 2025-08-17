@@ -83,7 +83,7 @@ build_netbsd:
 # Self-compilation for Linux/amd64
 test_linux:
   stage: test
-  image: "debian:buster"
+  image: "debian:trixie"
   interruptible: true
   variables:
     GIT_STRATEGY: none
@@ -104,7 +104,7 @@ test_linux:
 # test_netbsd:
 #   stage: test
 #   interruptible: true
-#   image: "debian:buster-slim"
+#   image: "debian:trixie-slim"
 #   variables:
 #     GIT_STRATEGY: none
 #   needs: ["dist"]
