@@ -35,9 +35,12 @@ do_subst = sed -e 's,[@]PREFIX[@],$(PREFIX),g' \
 
 all: loko scheme-script
 
-config.sls: .akku/env config.sls.in Akku.manifest
+config.sls: .akku/env config.sls.in Akku.manifest init.sls
 	$(do_subst) < config.sls.in > config.sls
 	ln -sf ../../../config.sls .akku/lib/loko/config.sls
+
+init.sls: ./runtime/init.sls.in
+	cd runtime && sed -e "s/loko-on-unknow-os/loko-on-${shell uname | tr [:upper:] [:lower:]}/" < init.sls.in > init.sls
 
 .akku/env:
 	akku install
