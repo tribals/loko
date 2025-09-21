@@ -29,7 +29,7 @@ Known non-conformance and extensions:
 
 |#
 
-(library (srfi :170 compat)
+(library (srfi :170 linux)
   (export
     binary-input textual-input
     binary-output textual-output
