@@ -124,9 +124,20 @@ script.
 Such scripts can also be compiled to static binaries that can be run
 directly. @xref{Compilation}.
 
-@subsection Running under KVM (QEMU)
+@subsection Running inside a virtual machine
 
-To get a repl on the serial port:
+Loko can be run inside a virtual machine (e.g. KVM, QEMU, ...), provided
+that the "hardware" supports alignment checks. If you should see a message
+like '... the system does not support #AC' then that is not the case.
+
+Your emulator may still provide this in a non-obvious way via command line
+options. For instance QEMU (on a Windows host) requires the option:
+
+@example
+qemu-system-x86_64.exe -accel whpx ...
+@end example
+
+For advanced use-cases it is also possible to get a repl on the serial port:
 
 @example
 qemu-system-x86_64 -enable-kvm -kernel loko -m 1024 -serial stdio
