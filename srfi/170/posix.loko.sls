@@ -82,7 +82,11 @@
     (srfi :198 private)
   )
   (cond-expand 
-    (loko-on-linux (import (rename (srfi :170 linux)
+    (loko-on-linux  (import (rename (srfi :170 linux)
+                           (read-directory loko:read-directory)
+                           (open-directory loko:open-directory)
+                           (directory-files loko:directory-files) )))
+    (loko-on-netbsd (import (rename (srfi :170 netbsd)
                            (read-directory loko:read-directory)
                            (open-directory loko:open-directory)
                            (directory-files loko:directory-files) )))
