@@ -127,6 +127,7 @@ complex?, so no flag is needed.
                   (fxarithmetic-shift-left fxasl)
                   (fxarithmetic-shift-right fxasr))
           fxasl fxasr)                  ;for convenience
+    (only (loko runtime fixnums) exact-fixnum-sqrt)
     (loko system $primitives))
 
 (define number:exact?   #b00000001)
@@ -2302,26 +2303,27 @@ complex?, so no flag is needed.
          (expt z 1/2))))
 
 (define (exact-integer-sqrt k)
-  (define who 'exact-integer-sqrt)
   (unless (and (or (fixnum? k) (int? k))
                (not (sys:negative? k)))
-    (assertion-violation who "Expected a positive exact integer" k))
-  (let lp ((k k)
-           (bit (let lp ((p 0))
-                  (if (> (expt 4 (+ p 1)) k)
-                      (expt 4 p)
-                      (lp (+ p 1)))))
-           (ret 0))
-    (cond ((zero? bit)
-           (values ret k))
-          ((>= k (+ ret bit))
-           (lp (- k (+ ret bit))
-               (bitwise-arithmetic-shift-right bit 2)
-               (+ (bitwise-arithmetic-shift-right ret 1) bit)))
-          (else
-           (lp k
-               (bitwise-arithmetic-shift-right bit 2)
-               (bitwise-arithmetic-shift-right ret 1))))))
+    (assertion-violation 'exact-integer-sqrt "Expected a positive exact integer" k))
+  (if (fixnum? k)
+    (exact-fixnum-sqrt k)
+    (let lp ((k k)
+             (bit (let lp ((p 0))
+                    (if (> (expt 4 (+ p 1)) k)
+                        (expt 4 p)
+                        (lp (+ p 1)))))
+             (ret 0))
+      (cond ((zero? bit)
+             (values ret k))
+            ((>= k (+ ret bit))
+             (lp (- k (+ ret bit))
+                 (bitwise-arithmetic-shift-right bit 2)
+                 (+ (bitwise-arithmetic-shift-right ret 1) bit)))
+            (else
+             (lp k
+                 (bitwise-arithmetic-shift-right bit 2)
+                 (bitwise-arithmetic-shift-right ret 1)))))))
 
 ;; Exponentiation. This shy operation does not even need a symbol in
 ;; the mathematical notation.
