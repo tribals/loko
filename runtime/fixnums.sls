@@ -16,7 +16,7 @@
     fxif fxbit-count fxlength fxfirst-bit-set fxbit-set?
     fxcopy-bit fxbit-field fxcopy-bit-field fxarithmetic-shift
     fxarithmetic-shift-left fxarithmetic-shift-right
-    fxrotate-bit-field fxreverse-bit-field)
+    fxrotate-bit-field fxreverse-bit-field exact-fixnum-sqrt)
   (import
     (only (rnrs base (6))
           define define-syntax syntax-rules _ ... and or let let* let-values
@@ -314,6 +314,32 @@
 
 (define (fxarithmetic-shift-right x y)
   (sys:fxarithmetic-shift-right x y))
+
+(define (exact-fixnum-sqrt k)
+  (let ( (who           'exact-fixnum-sqrt) )
+    (cond
+      ( (not (fixnum? k))
+        (assertion-violation who "Expected a fixnum" k) )
+      ( (fx<? k 0)
+        (assertion-violation who "Expected a positive fixnum (imaginary results not supported)" k) )
+      ( (fx=? k 0)
+        (values 0 0) )
+      ( (fx=? k 1)
+        (values 1 0) )
+      ( else
+        ; perform Newton-Iteration: x_next = x_cur - f(x_cur) / f'(x_cur)
+        ; in this case: f(x_cur) = 0 = x_cur*x_cur - k  =>  f'(x_cur) = 2*x_cur
+        ; => x_cur - f(x_cur) / f'(x_cur)  = 2*x_cur/2 - (x_cur - k/x_cur) / 2 = ( x_cur + k/x_cur ) / 2
+        (let loop ( (x-cur  (let* ( (wBits        (fxlength k))
+                                    (wDoubleBits  (fxarithmetic-shift-right wBits 1)) )
+                              (fxarithmetic-shift-left 1 (if (fxeven? wBits) wDoubleBits (fx+ 1 wDoubleBits))) ))
+                    (x-last (fx+ 1 k))  )
+          (if (fx>=? x-cur x-last)
+            (values x-last (fx- k (fx* x-last x-last)))  ; we are done or stepping back again => return what we've got
+            (let ( (x-next (fxarithmetic-shift-right  (fx+ x-cur (fxdiv k x-cur))  1))  )
+              (loop x-next x-cur) )))
+      ))) )
+
 
 (define (fxrotate-bit-field n start end count)
   (let ((width (sys:fx- end start)))

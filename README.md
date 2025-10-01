@@ -59,10 +59,6 @@ in [PDF format](https://scheme.fail/manual/loko.pdf).
 
 It contains a lot of relevant and interesting information, so please take a look.
 
-If you should run Loko in a virtualized environment and  get an error like
-'... the system does not support #AC', then see section 2.2.2 
-[Running inside a virtual machine](https://scheme.fail/manual/loko.html#Running-inside-a-virtual-machine").
-
 The manual can also be build from the Texinfo sources with `make
 manual`.
 
@@ -81,6 +77,13 @@ the manual.
   provider,
   e.g. [Eternal September](https://www.eternal-september.org/).
 * [Loko Scheme on GitLab](https://gitlab.com/weinholt/loko).
+
+## Troubleshooting
+
+* If you should run Loko in a virtualized environment and  get an error like
+  '... the system does not support #AC', then see section 2.2.2 
+  [Running inside a virtual machine](https://scheme.fail/manual/loko.html#Running-inside-a-virtual-machine").
+
 
 ## License
 
