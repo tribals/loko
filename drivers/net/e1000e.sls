@@ -61,6 +61,8 @@
 (define (IMC-set! regs val)
   (put-mem-u32 (fx+ regs #xD8) val))
 
+(define STATUS-LU #x00000002)  ;; Link up
+
 (define (STATUS-ref regs)
   (get-mem-u32 (fx+ regs #x8)))
 
@@ -142,6 +144,16 @@
 
 ;; Receive Descriptor register block
 (define RD #x02800)
+
+;; Future Extended NVM register 11
+(define FEXTNVM11       #x05bbc)
+(define FEXTNVM11-DISABLE-MULR-FIX   #x00002000)
+
+(define (FEXTNVM11-ref regs)
+  (get-mem-u32 (fx+ regs FEXTNVM11)))
+
+(define (FEXTNVM11-set! regs val)
+  (put-mem-u32 (fx+ regs FEXTNVM11) val))
 
 ;; Number of receive descriptors
 ;;
@@ -305,24 +317,38 @@
         (DESC-status-set! addr 0)))
     (make-ring (fx+ regs RD) descs len 0 0 (make-vector num))))
 
-(define (reset-hw regs)
+(define (reset-hw regs flags)
   (disable-interrupts regs)
 
   (let* ((ctrl (CTRL-ref regs))
          (status (STATUS-ref regs)))
+    ;; reset MAC
     (CTRL-set! regs (fxior ctrl CTRL-RST))
     (msleep RESET-DELAY-MS)
+
     (set! ctrl (fxior ctrl CTRL-ASDE))
     (set! ctrl (fxior ctrl CTRL-SLU))
     (set! ctrl (fxand ctrl (fxnot (fxior CTRL-LRST CTRL-FRCSPD CTRL-FRCDPLX))))
     (CTRL-set! regs ctrl)
     (msleep RESET-DELAY-MS)
-    (CTRL-set! regs (fxior ctrl CTRL-RST CTRL-PHY-RST))
-    (msleep RESET-DELAY-MS)
-    (CTRL-set! regs ctrl)
-    (STATUS-ref regs)))
 
-(define (open-hw regs tx-ring rx-ring)
+    (let ([status (STATUS-ref regs)])
+      ;; do not reset PHY if:
+      ;;   1) Link is UP
+      ;;   2) Phy reset is not broken
+      (when (and (not (fxtest status STATUS-LU))
+                 (not (memv 'no-phy-reset flags)))
+        (CTRL-set! regs (fxior ctrl CTRL-RST CTRL-PHY-RST))
+        (msleep RESET-DELAY-MS)
+        (CTRL-set! regs ctrl)
+        (STATUS-ref regs)))))
+
+(define (open-hw regs tx-ring rx-ring flags)
+  (when (memv 'reset-may-hang flags)
+    (let* ([fextnvm11 (FEXTNVM11-ref regs)]
+           [fextnvm11 (fxior fextnvm11 FEXTNVM11-DISABLE-MULR-FIX)])
+      (FEXTNVM11-set! regs fextnvm11)))
+
   (ring-init tx-ring)
   (ring-init rx-ring)
   ;; enable transmitter
@@ -427,9 +453,9 @@
                  [else #f])) ]
         [else #f]))
 
-(define (driver·e1000e regs size irq iface)
+(define (driver·e1000e regs size irq iface flags)
   (disable-interrupts regs)
-  (reset-hw regs)
+  (reset-hw regs flags)
   (let ((mac (get-mac-address regs)))
     (spawn-fiber
       (lambda ()
@@ -441,7 +467,7 @@
   (let ([tx-ring (make-tx-ring regs NUM-TX-DESC)]
         [rx-ring (make-rx-ring regs NUM-RX-DESC)])
     (define irq-token (enable-irq irq))
-    (open-hw regs tx-ring rx-ring)
+    (open-hw regs tx-ring rx-ring flags)
     ;;(log/info "XXX e1000e: status=#b" (number->string (STATUS-ref regs) 2))
     (let loop ([rx-pkt #f])
       (let ((has-free-tx? (ring-has-free-tx-desc? tx-ring)))
@@ -480,10 +506,17 @@
 
 (define (probe·pci·e1000e? dev)
   (and (eqv? (pcidev-vendor-id dev) #x8086)
-       (memv (pcidev-device-id dev) '(#x10D3))))
+       (memv (pcidev-device-id dev) '(#x10D3 ;; 82574L
+                                      #x1502 ;; 82579LM
+                                     ))))
+
+(define (e1000e-dev-flags dev)
+  (case (pcidev-device-id dev)
+    ((#x1502) '(no-phy-reset))
+    (else '())))
 
 (define (driver·pci·e1000e dev iface)
-  (let ((bar (vector-ref (pcidev-BARs dev) 0)))
+  (let ([bar (vector-ref (pcidev-BARs dev) 0)])
     (assert (pcibar-mem? bar))
     (pci-put-u8 dev PCI-CFG-COMMAND
                 (fxand (fxior (fxior PCI-CMD-MEM-SPACE
@@ -494,6 +527,7 @@
     (driver·e1000e (pcibar-base bar)
                    (pcibar-size bar)
                    (pcidev-irq dev)
-                   iface)))
+                   iface
+                   (e1000e-dev-flags dev) )))
 
 )
