@@ -1553,7 +1553,7 @@
           ((assertion-violation? exn)
            (log/error "Could not initialize ACPI: " exn)
            '()))
-    (let* ((rsdp (or (boot-info-acpi-old-address bi) (boot-info-acpi-address bi)
+    (let* ((rsdp (or (boot-info-acpi-address bi) (boot-info-acpi-old-address bi)
                      (pc-acpi-find-rsdp-structure)))
            (acpi-tables (pc-acpi-enumerate-tables rsdp)))
       (set! *acpi-address* rsdp)
