@@ -36,8 +36,7 @@
 (define fxasl fxarithmetic-shift-left)
 
 ;; Search parts of the first 1MB of memory for the Root System
-;; Description Pointer (RSDP) structure. TODO: get this from
-;; multiboot2.
+;; Description Pointer (RSDP) structure.
 (define (pc-acpi-find-rsdp-structure)
   (define RSD_ (fxior (fxasl (char->integer #\R) 0)
                       (fxasl (char->integer #\S) 8)
