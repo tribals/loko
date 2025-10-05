@@ -799,6 +799,30 @@
              (lp))))))))
 
 (for-each (lambda (dev)
+            (when (probe·pci·ehci? dev)
+              (log/info "Found an EHCI controller: " dev)
+              (spawn-fiber
+               (lambda ()
+                 (let ((controller (make-usb-controller)))
+                   (spawn-fiber (lambda () (manage-usb-hci controller)))
+                   (driver·pci·ehci dev controller))))))
+          devs)
+
+(for-each (lambda (dev)
+            (when (probe·pci·uhci? dev)
+              (log/info "Found a UHCI controller: " dev)
+              (spawn-fiber
+               (lambda ()
+                 (let ((controller (make-usb-controller)))
+                   (spawn-fiber (lambda ()
+                                  (parameterize ([current-log-fields
+                                                  (append '(SUBSYSTEM "usb")
+                                                          (current-log-fields))])
+                                    (manage-usb-hci controller))))
+                   (driver·pci·uhci dev controller))))))
+          devs)
+
+(for-each (lambda (dev)
             (cond ((probe·pci·virtio-net? dev)
                    (log/info "Found a virtio network card: " dev)
                    (let ((iface (make-iface 'ethernet)))
@@ -824,31 +848,6 @@
                    (let ((iface (make-iface 'ethernet)))
                      (spawn-fiber (lambda () (driver·pci·e1000e dev iface)))
                      (start-networking iface))) ))
-          devs)
-
-#;
-(for-each (lambda (dev)
-            (when (probe·pci·ehci? dev)
-              (log/info "Found an EHCI controller: " dev)
-              (spawn-fiber
-               (lambda ()
-                 (let ((controller (make-usb-controller)))
-                   ;; (spawn-fiber (lambda () (manage-usb-hci controller)))
-                   (driver·pci·ehci dev controller))))))
-          devs)
-
-(for-each (lambda (dev)
-            (when (probe·pci·uhci? dev)
-              (log/info "Found a UHCI controller: " dev)
-              (spawn-fiber
-               (lambda ()
-                 (let ((controller (make-usb-controller)))
-                   (spawn-fiber (lambda ()
-                                  (parameterize ([current-log-fields
-                                                  (append '(SUBSYSTEM "usb")
-                                                          (current-log-fields))])
-                                    (manage-usb-hci controller))))
-                   (driver·pci·uhci dev controller))))))
           devs)
 
 (let lp ()

@@ -63,6 +63,10 @@ run-ohci: pc-repl loko-hdd.img
 	  -nic tap,model=rtl8139,ifname=tap0,script=no,downscript=no \
 	  -usb -device pci-ohci -device usb-kbd -device usb-mouse
 
+run-ehci: pc-repl loko-hdd.img
+	qemu-system-x86_64 $(QEMU_OPTIONS) \
+	  -usb -device usb-ehci,id=ehci -device usb-kbd -device usb-mouse
+
 # Use QEMU as the boot loader
 run-qemuboot: pc-repl loko-hdd.img
 	qemu-system-x86_64 $(QEMU_OPTIONS) \

@@ -19,9 +19,11 @@
     usb-hub-notify-channel
     usb-hub-descriptor
     usb-hub-descriptor-set!
+    usb-hub-device
 
     ;; USB devices
     make-usb-device
+    usb-device-hub
     usb-device-controller
     usb-device-port
     usb-device-address
@@ -146,6 +148,8 @@
     usb-pipe-in?
     usb-pipe-out?
 
+    usb-transaction-translator
+
     ;; Fetch and cache the device's string and configuration descriptors
     usb-fetch-descriptors
     usb-fetch-device-descriptor)
@@ -173,6 +177,9 @@
 
 (define (log/debug . x*)
   (log/x DEBUG x*))
+
+(define (log/info . x*)
+  (log/x INFO x*))
 
 (define-syntax define-vu8-ref
   (lambda (x)
@@ -419,6 +426,30 @@
       (assertion-violation 'usb-device-interfaces
                            "Must call usb-fetch-descriptors first" dev)))
 
+(define (usb-transaction-translator dev)
+  (define (speed->number sp)
+    (case sp
+      ((low) 0)
+      ((full) 1)
+      ((high) 2)
+      ((super) 3)
+      ((super+) 4)
+      (else (error 'usb-transaction-translator "Invalid speed" sp))))
+
+  (let loop ((parent (usb-hub-device (usb-device-hub dev)))
+             (dev dev))
+    (cond (parent
+           (let ((parent-speed (speed->number (usb-device-speed parent)))
+                 (dev-speed (speed->number (usb-device-speed dev)))
+                 (full-speed (speed->number 'full)))
+             (cond ((and (fx<=? dev-speed full-speed)
+                         (fx>? parent-speed full-speed))
+                    parent)
+                   (else
+                    (loop (usb-hub-device (usb-device-hub parent))
+                          parent)))))
+          (else #f))))
+
 ;; Each USB hub gets one of these and the controller also gets one
 (define-record-type usb-hub
   (sealed #t)
@@ -428,11 +459,16 @@
    ;; Status change notifications from the hub
    notify-channel
    ;; Hub descriptor
-   (mutable descriptor))
+   (mutable descriptor)
+   device)
   (protocol
    (lambda (p)
-     (lambda ()
-       (p (make-channel) (make-channel) #f)))))
+     (case-lambda
+       [()
+        (p (make-channel) (make-channel) #f #f)]
+
+       [(dev)
+        (p (make-channel) (make-channel) #f dev)]))))
 
 ;; An interface is a collection of pipes
 (define-record-type usb-interface

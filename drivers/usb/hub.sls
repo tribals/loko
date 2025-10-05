@@ -37,6 +37,11 @@
 (define (probe·usb·hub? _dev interface)
   (eqv? #x09 (intdesc-bInterfaceClass (usb-interface-descriptor interface))))
 
+(define (PortStatus->speed status)
+  (cond ((fxbit-set? status 10) 'high)
+        ((fxbit-set? status 9) 'low)
+        (else 'full)))
+
 (define (driver·usb·hub dev interface hub)
   (define C_HUB_LOCAL_POWER     0)  ;Hub
   (define C_HUB_OVER_CURRENT    1)  ;Hub
@@ -47,6 +52,7 @@
   (define PORT_RESET            4)  ;Port
   (define PORT_POWER            8)  ;Port
   (define PORT_LOW_SPEED        9)  ;Port
+  (define PORT_HIGH_SPEED      10)  ;Port
   (define C_PORT_CONNECTION    16)  ;Port
   (define C_PORT_ENABLE        17)  ;Port
   (define C_PORT_SUSPEND       18)  ;Port
@@ -73,7 +79,7 @@
       ;; [('GetBusState port) #f]
       [#('GetHubDescriptor)
        (let ((data (make-bytevector (format-size "<uCCCSCC CC"))))
-         (usb-control-transfer dev #b10100000 devreq-GET_DESCRIPTOR 0 0 data DEFAULT-TIMEOUT)
+         (usb-control-transfer dev #b10100000 devreq-GET_DESCRIPTOR #x2900 0 data DEFAULT-TIMEOUT)
          (put-message ch (cons 'ok data)))]
       ;; [('GetHubStatus port) #f]
       [#('GetPortStatus port)
@@ -164,6 +170,7 @@
     (define PORT_RESET        4)
     (define PORT_POWER        8)
     (define PORT_LOW_SPEED    9)
+    (define PORT_HIGH_SPEED  10)
     (define C_PORT_CONNECTION   0)
     (define C_PORT_ENABLE       1)
     (define C_PORT_SUSPEND      2)
@@ -184,7 +191,7 @@
                (error 'reset-port "Reset timed out" hub port))
               (else (lp (fx+ i 1)))))))
 
-  (define (reset-and-create-device hub port low-speed?)
+  (define (reset-and-create-device hub port speed)
     (guard (exn
             ((serious-condition? exn)
              ;; Disable the port if anything goes wrong
@@ -195,9 +202,13 @@
         (unless address
           (error 'reset-and-create-device "No more free addresses" hub port))
         (reset-port hub port)
-        (let ((dev0 (make-usb-device controller hub port 0 8 (if low-speed? 'low 'full) #f)))
+        ;; Some devices need a time from full-speed to high-speed transition
+        (sleep 0.40)
+        (let* ((speed (PortStatus->speed (hub-get-port-status hub port)))
+               (max-pkt-size0 8)
+               (dev0 (make-usb-device controller hub port 0 max-pkt-size0 speed #f)))
           (usb-setup-default-control-pipe dev0)
-          (usb-fetch-device-descriptor dev0 8)
+          (usb-fetch-device-descriptor dev0 max-pkt-size0)
           (let ((desc (usb-get-device-descriptor dev0)))
             (usb-set-address dev0 address)
             (sleep 0.002)
@@ -234,9 +245,9 @@
                             " change=#b" (number->string wPortChange 2))
                  (cond
                    ((fxbit-set? wPortStatus 0)
-                    (let ((low-speed? (fxbit-set? wPortStatus 9)))
+                    (let ((speed (PortStatus->speed wPortStatus)))
                       (cond
-                        ((reset-and-create-device hub port low-speed?) =>
+                        ((reset-and-create-device hub port speed) =>
                          (lambda (dev)
                            (usb-fetch-descriptors dev)
                            (log/debug "New USB device on port " port)
@@ -250,7 +261,7 @@
                             (lambda (interface)
                               (when (probe·usb·hub? dev interface)
                                 (log/debug "Found a USB hub")
-                                (let ((new-hub (make-usb-hub)))
+                                (let ((new-hub (make-usb-hub dev)))
                                   (spawn-fiber (lambda ()
                                                  (driver·usb·hub dev interface new-hub)))
                                   (fetch-hub-descriptor new-hub)
