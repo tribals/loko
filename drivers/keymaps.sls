@@ -19,7 +19,7 @@
     make-keymap-state
     current-keymap
     keymap-sv/fi
-    keymap-us)
+    keymap-en/us)
   (import
     (rnrs (6))
     (loko match)
@@ -244,7 +244,7 @@
   (#x07 #xE6  Modifier       6 #b10   #;RightAlt                                   )
   (#x07 #xE7  Modifier       7 #b00   #;RightGUI                                   ))
 
-(define-keymap keymap-us
+(define-keymap keymap-en/us
   ;; Page Code Type          Plain               Shift              AltGr          Shift+AltGr
   (#x07 #x04  Alphabetic     #\a                 #\A                               )
   (#x07 #x05  Alphabetic     #\b                 #\B                               )

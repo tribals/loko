@@ -33,6 +33,7 @@
 
   (loko drivers mouse)
   (loko drivers keyboard)
+  (loko drivers keymaps)
   (loko drivers ps2 core)
   (loko drivers ps2 i8042)
   (loko drivers ps2 mouse)
@@ -104,6 +105,8 @@
 (define (log/error . x*) (apply log/x ERROR x*))
 
 (log/info "Machine type: " (dmi-get DMI-Chassis-Type-Name))
+
+(current-keymap keymap-en/us)
 
 ;;; VBE graphics or Bochs Graphics Array
 
