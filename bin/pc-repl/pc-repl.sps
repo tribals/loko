@@ -449,26 +449,35 @@
        (lp)))))
 
 (define (manage-usb-hci controller)
+
+  (define (print-device-event evt dev)
+    (when (usb-get-device-descriptor dev)
+      (let* ((desc (usb-get-device-descriptor dev))
+             (ver (devdesc-bcdUSB desc))
+             (bcddev (devdesc-bcdDevice desc)))
+        (log/info evt " an USB " (number->string (fxbit-field ver 8 16) 16) "."
+                  (number->string (fxbit-field ver 0 8) 16)
+                  " device with class "
+                  (number->string (devdesc-bDeviceClass desc) 16) "h/"
+                  (number->string (devdesc-bDeviceSubClass desc) 16) "h/"
+                  (number->string (devdesc-bDeviceProtocol desc) 16) "h"
+                  ", vendor #x" (number->string (devdesc-idVendor desc) 16)
+                  ", product #x" (number->string (devdesc-idProduct desc) 16)
+                  ", device " (number->string (fxbit-field bcddev 8 16))
+                  "." (number->string (fxbit-field bcddev 0 8) 16)
+                  ", strings: " (usb-device-$strings dev)))))
+
+
   (let lp ()
     (match (get-message (usb-controller-notify-channel controller))
+      [('del-device . dev)
+       (print-device-event "Detached" dev) ]
+
       [('new-device . dev)
        ;; The device configuration is already set. At this point we
        ;; should find a driver for the device and spawn a fiber to
        ;; handle it.
-       (let* ((desc (usb-get-device-descriptor dev))
-              (ver (devdesc-bcdUSB desc))
-              (bcddev (devdesc-bcdDevice desc)))
-         (log/info "Found a USB " (number->string (fxbit-field ver 8 16) 16) "."
-                   (number->string (fxbit-field ver 0 8) 16)
-                   " device with class "
-                   (number->string (devdesc-bDeviceClass desc) 16) "h/"
-                   (number->string (devdesc-bDeviceSubClass desc) 16) "h/"
-                   (number->string (devdesc-bDeviceProtocol desc) 16) "h"
-                   ", vendor #x" (number->string (devdesc-idVendor desc) 16)
-                   ", product #x" (number->string (devdesc-idProduct desc) 16)
-                   ", device " (number->string (fxbit-field bcddev 8 16))
-                   "." (number->string (fxbit-field bcddev 0 8) 16)
-                   ", strings: " (usb-device-$strings dev)))
+       (print-device-event "Found" dev)
 
        (log/debug (call-with-string-output-port
                     (lambda (p)

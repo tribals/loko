@@ -20,6 +20,11 @@
     usb-hub-descriptor
     usb-hub-descriptor-set!
     usb-hub-device
+    usb-hub-ports-num
+    usb-hub-ports-num-set!
+    usb-hub-port-device
+    usb-hub-port-bind!
+    usb-hub-port-clear!
 
     ;; USB devices
     make-usb-device
@@ -35,6 +40,8 @@
     usb-device-$descriptor
     usb-device-$configurations
     usb-device-$strings
+
+    usb-remove-device
 
     ;; bmRequestType constants
     devreq-GET_STATUS
@@ -132,6 +139,7 @@
 
     ;; Pipes give asynchronous access to USB endpoints.
     usb-setup-default-control-pipe
+    usb-controller-setup-default-control-pipe
     usb-configure-device
     usb-setup-pipes
     usb-device-default-control-pipe
@@ -145,8 +153,10 @@
     usb-pipe-descriptor
     usb-pipe-out-operation         ;OUT interrupt/isochronous endpoints
     usb-pipe-in-operation          ;IN interrupt/isochronous endpoints
+    usb-pipe-close-operation
     usb-pipe-in?
     usb-pipe-out?
+    usb-pipe-channel
 
     usb-transaction-translator
 
@@ -381,12 +391,13 @@
    notify-channel
    ;; The "root hub", which is a fake hub that handles the ports
    ;; directly on the controller.
-   root-hub)
+   root-hub
+   default-control-pipe)
   (protocol
    (lambda (p)
      (lambda ()
        (p (make-channel) (make-channel)
-          (make-usb-hub))))))
+          (make-usb-hub) (make-usb-pipe #f))))))
 
 ;; Each device on the USB gets one of these
 (define-record-type usb-device
@@ -450,6 +461,11 @@
                           parent)))))
           (else #f))))
 
+(define (usb-remove-device dev)
+  (for-each-usb-pipe dev
+    (lambda (pipe)
+      (usb-close-pipe dev pipe))))
+
 ;; Each USB hub gets one of these and the controller also gets one
 (define-record-type usb-hub
   (sealed #t)
@@ -460,15 +476,32 @@
    notify-channel
    ;; Hub descriptor
    (mutable descriptor)
-   device)
+   device
+   (mutable ports))
   (protocol
    (lambda (p)
      (case-lambda
        [()
-        (p (make-channel) (make-channel) #f #f)]
+        (p (make-channel) (make-channel) #f #f #f)]
 
        [(dev)
-        (p (make-channel) (make-channel) #f dev)]))))
+        (p (make-channel) (make-channel) #f dev #f)]))))
+
+(define (usb-hub-ports-num hub)
+  (cond ((usb-hub-ports hub) => (lambda (ports) (vector-length ports)))
+        (else 0)))
+
+(define (usb-hub-ports-num-set! hub num)
+  (usb-hub-ports-set! hub (make-vector num #f)))
+
+(define (usb-hub-port-device hub n)
+  (vector-ref (usb-hub-ports hub) (fx- n 1)))
+
+(define (usb-hub-port-bind! hub n dev)
+  (vector-set! (usb-hub-ports hub) (fx- n 1) dev))
+
+(define (usb-hub-port-clear! hub n)
+  (vector-set! (usb-hub-ports hub) (fx- n 1) #f))
 
 ;; An interface is a collection of pipes
 (define-record-type usb-interface
@@ -481,15 +514,16 @@
 ;; communicate with the endpoints on an interface.
 (define-record-type usb-pipe
   (sealed #t)
-  (fields descriptor                    ;endpoint descriptor
-          (mutable $ch))
+  (fields (mutable descriptor)  ;endpoint descriptor
+          channel
+          close-cvar)
   (protocol
    (lambda (p)
      (case-lambda
        ((ep-desc)
-        (p ep-desc #f))
+        (p ep-desc (make-channel) (make-cvar)))
        ((ep-desc ch)
-        (p ep-desc ch))))))
+        (p ep-desc ch (make-cvar)))))))
 
 (define (usb-pipe-in? pipe)
   (let ((epdesc (usb-pipe-descriptor pipe)))
@@ -500,11 +534,6 @@
   (let ((epdesc (usb-pipe-descriptor pipe)))
     (and (endpoint:host->device? (epdesc-bEndpointAddress epdesc))
          (not (eqv? 0 (fxbit-field (epdesc-bmAttributes epdesc) 0 2))))))
-
-(define (usb-pipe-ch pipe)
-  (or (usb-pipe-$ch pipe)
-      (assertion-violation 'usb-pipe-ch
-                           "Must call usb-setup-pipes first" pipe)))
 
 ;;; Requests
 
@@ -537,9 +566,10 @@
     (let ((resp-ch (make-channel))
           (pipe (usb-device-default-control-pipe dev)))
       ;; This will update the data bytevector if it's a write request
-      (put-message (usb-pipe-ch pipe) (list resp-ch (usb-device-speed dev) req data timeout))
+      (put-message (usb-pipe-channel pipe) (list resp-ch (usb-device-speed dev) req data timeout))
       (match (get-message resp-ch)
         ['error
+         (usb-reset-pipe dev (usb-device-default-control-pipe dev))
          (error 'usb-control-transfer "Transfer error"
                 dev bmRequestType bRequest wValue wIndex data timeout)]
         [actual-length/stall
@@ -555,7 +585,7 @@
                (eq? (epdesc-transfer-type (usb-pipe-descriptor pipe)) 'bulk))
     (assertion-violation 'usb-bulk-write "Not an bulk OUT endpoint" pipe))
   (let ((resp-ch (make-channel)))
-    (put-message (usb-pipe-ch pipe) (list resp-ch bv timeout))
+    (put-message (usb-pipe-channel pipe) (list resp-ch bv timeout))
     (match (get-message resp-ch)
       ['error (error 'usb-bulk-write "Transfer error" pipe)]
       ['stalled (error 'usb-bulk-write "Pipe stalled" pipe)]
@@ -569,7 +599,7 @@
                (eq? (epdesc-transfer-type (usb-pipe-descriptor pipe)) 'bulk))
     (assertion-violation 'usb-bulk-read "Not a bulk IN endpoint" pipe))
   (let ((resp-ch (make-channel)))
-    (put-message (usb-pipe-ch pipe) (list resp-ch bv timeout))
+    (put-message (usb-pipe-channel pipe) (list resp-ch bv timeout))
     (match (get-message resp-ch)
       ['error (error 'usb-bulk-read "Transfer error" pipe)]
       ['stalled (error 'usb-bulk-read "Pipe stalled" pipe)]
@@ -686,14 +716,14 @@
 
 ;;; Pipes
 
-(define (perform-setup-pipe dev epdesc)
+(define (perform-setup-pipe dev pipe)
   (let ((ch (make-channel)))
     (put-message (usb-controller-request-channel (usb-device-controller dev))
-                 (list 'setup-pipe ch dev epdesc (usb-device-speed dev)))
+                 (list 'setup-pipe ch dev pipe (usb-device-speed dev)))
     (match (get-message ch)
-      [('ok . pipe-ch) pipe-ch]
+      ['ok #t]
       [('error . reason)
-       (error 'perform-setup-pipe "Failed to setup pipe" dev epdesc reason)])))
+       (error 'perform-setup-pipe "Failed to setup pipe" dev pipe reason)])))
 
 (define (usb-setup-default-control-pipe dev)
   (unless (not (usb-device-$default-control-pipe dev))
@@ -701,7 +731,16 @@
                          "Control pipe already setup" dev))
   (let* ((epdesc (pack "<CC CCSC" (format-size "<CC CCSC") desctype-ENDPOINT
                        0 0 (usb-device-max-packet-size-0 dev) 1))
-         (pipe (make-usb-pipe epdesc (perform-setup-pipe dev epdesc))))
+         (pipe (make-usb-pipe epdesc)))
+    (perform-setup-pipe dev pipe)
+    (usb-device-$default-control-pipe-set! dev pipe)))
+
+(define (usb-controller-setup-default-control-pipe controller dev)
+  (let* ((epdesc (pack "<CC CCSC" (format-size "<CC CCSC") desctype-ENDPOINT
+                       0 0 (usb-device-max-packet-size-0 dev) 1))
+         (pipe (usb-controller-default-control-pipe controller)))
+    (usb-pipe-descriptor-set! pipe epdesc)
+    (perform-setup-pipe dev pipe)
     (usb-device-$default-control-pipe-set! dev pipe)))
 
 ;; Once the bus manager has successfully used usb-set-configuration
@@ -709,9 +748,38 @@
 ;; procedure to allocate resources for its endpoints.
 (define (usb-setup-pipes dev int)
   (for-each (lambda (pipe)
-              (unless (usb-pipe-$ch pipe)
-                (usb-pipe-$ch-set! pipe (perform-setup-pipe dev (usb-pipe-descriptor pipe)))))
+                (perform-setup-pipe dev pipe))
             (usb-interface-pipes int)))
+
+(define (usb-reset-pipe dev pipe)
+  (usb-clear-transaction-translator-buffer dev pipe))
+
+(define (usb-close-pipe dev pipe)
+  (usb-clear-transaction-translator-buffer dev pipe)
+  (signal-cvar! (usb-pipe-close-cvar pipe)))
+
+(define (usb-clear-transaction-translator-buffer dev pipe)
+  (let ((hub-dev (usb-hub-device (usb-device-hub dev)))
+        (epdesc (usb-pipe-descriptor pipe))
+        (tt (usb-transaction-translator dev)))
+    (guard (exn ((assertion-violation? exn) #f))
+      (when (and tt (not (eqv? (epdesc-transfer-type epdesc) 'interrupt)))
+        (let* ((tt-port 1)
+               (wValue (fxand (epdesc-bEndpointAddress epdesc) #xF))
+               (wValue (fxior wValue (fxarithmetic-shift-left (usb-device-address dev) 4)))
+               (wValue (fxior wValue (fxarithmetic-shift-left (fxbit-field (epdesc-bmAttributes epdesc) 0 2) 11)))
+               (wValue (fxior wValue (fxarithmetic-shift-left (if (usb-pipe-in? pipe) 1 0) 15))))
+          (usb-control-transfer hub-dev #b00100011 8 wValue tt-port #vu8() DEFAULT-TIMEOUT))))))
+
+(define (for-each-usb-pipe dev fn)
+  (when (usb-device-$default-control-pipe dev)
+    (fn (usb-device-$default-control-pipe dev)))
+  (when (usb-device-$interfaces dev)
+    (for-each (lambda (intf)
+                (for-each (lambda (pipe)
+                            (fn pipe))
+                          (usb-interface-pipes intf)))
+              (usb-device-interfaces dev))))
 
 ;; This operation finishes when there is data on the pipe. The
 ;; operation return the data as a bytevector. It works with interrupt
@@ -720,7 +788,7 @@
   (unless (and (usb-pipe-in? pipe)
                (memq (epdesc-transfer-type (usb-pipe-descriptor pipe)) '(interrupt isochronous)))
     (assertion-violation 'usb-pipe-in-operation "Not an IN endpoint" pipe))
-  (get-operation (usb-pipe-ch pipe)))
+  (get-operation (usb-pipe-channel pipe)))
 
 ;; This operation finishes when the bytes are in the queue.
 (define (usb-pipe-out-operation pipe bv)
@@ -728,4 +796,10 @@
                (eq? (epdesc-transfer-type (usb-pipe-descriptor pipe)) 'interrupt))
     (assertion-violation 'usb-pipe-interrupt-out-operation "Not an interrupt OUT endpoint" pipe))
   (assert (bytevector? bv))
-  (put-operation (usb-pipe-ch pipe) bv)))
+  (put-operation (usb-pipe-channel pipe) bv))
+
+;; This operation finishes when the device disconnects from the hub
+(define (usb-pipe-close-operation pipe)
+  (wait-operation (usb-pipe-close-cvar pipe)))
+
+)

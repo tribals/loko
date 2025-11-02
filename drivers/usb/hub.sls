@@ -129,7 +129,10 @@
       (put-message (usb-hub-request-channel hub)
                    (cons ch '#(GetHubDescriptor)))
       (match (get-message ch)
-        [('ok . resp) (usb-hub-descriptor-set! hub resp)]
+        [('ok . resp)
+         (usb-hub-descriptor-set! hub resp)
+         (usb-hub-ports-num-set! hub (hubdesc-bNbrPorts resp))]
+
         [('fail . x) (error 'fetch-hub-descriptor "USB request failed" hub)])))
   (define (hub-get-port-status hub port)
     (let ((ch (make-channel)))
@@ -207,7 +210,7 @@
         (let* ((speed (PortStatus->speed (hub-get-port-status hub port)))
                (max-pkt-size0 8)
                (dev0 (make-usb-device controller hub port 0 max-pkt-size0 speed #f)))
-          (usb-setup-default-control-pipe dev0)
+          (usb-controller-setup-default-control-pipe controller dev0)
           (usb-fetch-device-descriptor dev0 max-pkt-size0)
           (let ((desc (usb-get-device-descriptor dev0)))
             (usb-set-address dev0 address)
@@ -217,6 +220,7 @@
                                         (devdesc-bMaxPacketSize0 desc)
                                         (usb-device-speed dev0)
                                         desc)))
+              (usb-hub-port-bind! hub port dev)
               (usb-setup-default-control-pipe dev)
               (usb-fetch-device-descriptor dev (desc-bLength desc))
               (hub-clear-port-feature hub port 'C_PORT_CONNECTION)
@@ -251,7 +255,6 @@
                          (lambda (dev)
                            (usb-fetch-descriptors dev)
                            (log/debug "New USB device on port " port)
-
                            ;; To keep things simple, always use the
                            ;; first configuration. Most devices have a
                            ;; single configuration.
@@ -281,9 +284,18 @@
                               (put-message (usb-controller-notify-channel controller)
                                            (cons 'new-device dev)))))))))
                    (else
-                    ;; TODO: Should kill the driver and so on
-                    (log/debug "Disconnected device on " port)
-                    (hub-clear-port-feature hub port 'C_PORT_CONNECTION))))))))
+                    (let ((dev (usb-hub-port-device hub port)))
+                      (when dev
+                        ;; TODO: Should kill the driver and so on
+                        (log/debug "Disconnected device on port " port)
+                        ;; Send a notification about device removal
+                        (spawn-fiber
+                          (lambda ()
+                            (put-message (usb-controller-notify-channel controller)
+                                         (cons 'del-device dev))))
+                        (usb-hub-port-clear! hub port)
+                        (usb-remove-device dev))
+                      (hub-clear-port-feature hub port 'C_PORT_CONNECTION)))))))))
        (loop)]
       [(stop)
        #f]))))

@@ -5,11 +5,9 @@
 #!r6rs
 
 ;;; Enhanced Host Controller Interface (EHCI)
+;;;
 ;;; TODO: Bulk pipes
 ;;; TODO: Companion HCs support
-;;; TODO: Handle device removal
-;;;       1) cleanup QH/TDs
-;;;       2) clear TT bufer on remote HUB for the low/full speed device
 
 (library (loko drivers usb ehci)
   (export
@@ -555,7 +553,9 @@
   ;; the element pointer of the queue head and insert transfer
   ;; descriptors there.
 
-  (define (interrupt-in-pipe-task dev epdesc speed pipe-ch &qh)
+  (define (interrupt-in-pipe-task dev speed pipe &qh)
+    (define epdesc (usb-pipe-descriptor pipe))
+    (define pipe-ch (usb-pipe-channel pipe))
     (define endpoint (epdesc-bEndpointAddress epdesc))
     (define interval (let* ((interval (epdesc-bInterval epdesc))
                             (interval (min (max 1 interval) 16)))
@@ -594,47 +594,53 @@
         (let lp ((i 0) (toggle? toggle?))
           (define &td (vector-ref &tdv i))
           (define &data (vector-ref &datav i))
+          (define close? #f)
           (when (and (not (QH-ELEMENT-td &qh)) (TD-active? &td))
             (QH-ELEMENT-link-td! &qh &td))
           (let poll ()
-            (when (TD-active? &td)
-              (wait *interrupt-cvar*)
-              (poll)))
-          ;; Parse the TD status and forward it to whoever is
-          ;; interested.
-          (let ((msg (let ((len (fx- max-packet-size (TD-transfer-left &td))))
-                       (if (or (TD-status-error? &td)
-                               (fx>? len max-packet-size))
-                           (begin
-                             ;; FIXME: Do something better than just shutting down
-                             (error 'interrupt-in-pipe-task "Transfer error" dev epdesc)
-                             'error)     ;FIXME: better report
-                           (let ((bv (make-bytevector len)))
-                             (copy-memory-to-bytevector &data bv)
-                             ;; XXX: Should include metadata about the transfer!
-                             bv)))))
-            ;; FIXME: also wait for the device shutdown, and
-            ;; deallocate the resources.
-            (put-message pipe-ch msg))
-          ;; The HCI will have popped the TD from the QH. Reactivate
-          ;; the TD and link it onto the end of the ring buffer.
-          (when (eqv? &td (QH-ELEMENT-td &qh))
-            (sleep 0.002))
-          (when (eqv? &td (QH-ELEMENT-td &qh))
-            (error 'interrupt-in-pipe-task "Controller stuck"))
-          (TD-link-terminate! &td)
-          (store-fence)
-          (let ((&prev-td (vector-ref &tdv (fxmod (fx- i 1) num-tds))))
-            (TD-setup! &td &prev-td toggle? PID-IN max-packet-size (vector-ref &datav i)))
-          (when (not (QH-ELEMENT-td &qh))
-            ;; The pipe was not drained fast enough to keep up with
-            ;; the device. If you run into this you should fix your
-            ;; driver's or program's latency.
-            (log/debug "Overflow on EP " (number->string endpoint 16)))
-          (lp (fxmod (fx+ i 1) num-tds) (not toggle?)) )))
+            (match (perform-operation
+                     (choice-operation
+                       (wrap-operation (wait-operation *interrupt-cvar*) (lambda _ 'irq))
+                       (wrap-operation (usb-pipe-close-operation pipe) (lambda _ 'close))))
+              ['irq (when (TD-active? &td) (poll))]
+              ['close (set! close? #t)]))
+          (cond (close? (cleanup))
+                (else
+                 ;; Parse the TD status and forward it to whoever is
+                 ;; interested.
+                 (let ((msg (let ((len (fx- max-packet-size (TD-transfer-left &td))))
+                              (if (or (TD-status-error? &td)
+                                      (fx>? len max-packet-size))
+                                  (begin
+                                    ;; FIXME: Do something better than just shutting down
+                                    ;; (error 'interrupt-in-pipe-task "Transfer error" dev epdesc)
+                                    'error)     ;FIXME: better report
+                                  (let ((bv (make-bytevector len)))
+                                    (copy-memory-to-bytevector &data bv)
+                                    ;; XXX: Should include metadata about the transfer!
+                                    bv)))))
+                   (put-message pipe-ch msg))
+                 ;; The HCI will have popped the TD from the QH. Reactivate
+                 ;; the TD and link it onto the end of the ring buffer.
+                 (when (eqv? &td (QH-ELEMENT-td &qh))
+                   (sleep 0.002))
+                 ;;(when (eqv? &td (QH-ELEMENT-td &qh))
+                 ;;  (error 'interrupt-in-pipe-task "Controller stuck"))
+                 (TD-link-terminate! &td)
+                 (store-fence)
+                 (let ((&prev-td (vector-ref &tdv (fxmod (fx- i 1) num-tds))))
+                   (TD-setup! &td &prev-td toggle? PID-IN max-packet-size (vector-ref &datav i)))
+                 (when (not (QH-ELEMENT-td &qh))
+                   ;; The pipe was not drained fast enough to keep up with
+                   ;; the device. If you run into this you should fix your
+                   ;; driver's or program's latency.
+                   (log/debug "Overflow on EP " (number->string endpoint 16)))
+                 (lp (fxmod (fx+ i 1) num-tds) (not toggle?)))) )))
   )
 
-  (define (control-pipe-task dev epdesc _speed pipe-ch &qh)
+  (define (control-pipe-task dev _speed pipe &qh)
+    (define epdesc (usb-pipe-descriptor pipe))
+    (define pipe-ch (usb-pipe-channel pipe))
 
     (define (make-TD-list devreq &devreq bv &data)
       (let* ((max-packet-size (epdesc-wMaxPacketSize epdesc))
@@ -680,10 +686,14 @@
       (QH-free &qh))
 
     (guard (exn ((serious-condition? exn) (cleanup) (raise exn)))
-      ;; TODO: should also wait for device shutdown
       (schedule-async-qh &qh)
       (let loop ()
-        (match (get-message pipe-ch)
+        (match (perform-operation
+                 (choice-operation
+                   (wrap-operation (usb-pipe-close-operation pipe) (lambda _ 'close))
+                   (get-operation pipe-ch)))
+          ['close (cleanup)]
+
           [(resp-ch speed devreq bv timeout)
            (log/debug "Control transfer: " (list devreq bv))
            (let* ((endpoint (epdesc-bEndpointAddress epdesc))
@@ -715,6 +725,8 @@
              (store-fence)
              (cond
                ((TD-active? &td-status)
+                (QH-ELEMENT-status-set! &qh 0)
+                (store-fence)
                 (put-message resp-ch 'error)
                 (sleep 0.001))
                ((TD-status-error? &td-status)
@@ -724,6 +736,8 @@
                        (put-message resp-ch 'stalled))
                       (else
                        (log/error "Transfer error")
+                       (QH-ELEMENT-status-set! &qh 0)
+                       (store-fence)
                        (put-message resp-ch 'error))))
                (else
                 (when (eqv? PID PID-IN)
@@ -733,22 +747,23 @@
              (for-each TD-free td*)
              (dma-free &devreq)
            )
-          ])
-      (loop) )))
+          (loop)])
+      )))
 
-  (define (bulk-pipe-task dev epdesc speed pipe-ch &qh)
+  (define (bulk-pipe-task dev speed pipe &qh)
     (log/debug "XXX Started bulk-pipe-task"))
 
-  (define (pipe-task dev epdesc speed pipe-ch &qh)
+  (define (pipe-task dev speed pipe &qh)
+    (define epdesc (usb-pipe-descriptor pipe))
     (case (epdesc-transfer-type epdesc)
       ((control)
-       (control-pipe-task dev epdesc speed pipe-ch &qh))
+       (control-pipe-task dev speed pipe &qh))
       ((interrupt)
        (if (endpoint:device->host? (epdesc-bEndpointAddress epdesc))
-           (interrupt-in-pipe-task dev epdesc speed pipe-ch &qh)
-           (error 'ehci "TODO: interrupt-out-pipe-task" dev epdesc speed pipe-ch &qh)))
+           (interrupt-in-pipe-task dev speed pipe &qh)
+           (error 'ehci "TODO: interrupt-out-pipe-task" dev epdesc speed pipe &qh)))
       ((bulk)
-       (bulk-pipe-task dev epdesc speed pipe-ch &qh))
+       (bulk-pipe-task dev speed pipe &qh))
       #;
       ((isochronous)
        )
@@ -758,13 +773,15 @@
 
   ;; HCI loop
 
-  (define ep0-dev0-pipe-ch #f)
+  (define ep0-dev0-pipe #f)
   (define ep0-dev0-&qh #f)
 
   (define (handle-hci-request req)
     (match req
 
-      [('setup-pipe ch dev epdesc speed)
+      [('setup-pipe ch dev pipe speed)
+       (define epdesc (usb-pipe-descriptor pipe))
+
        ;; Called from usb-setup-pipes. Should create a queue for the
        ;; endpoint, spawn a fiber to handle it and return the pipe.
        (let ((ep0-dev0 (and (eqv? 0 (usb-device-address dev))
@@ -777,29 +794,28 @@
              (address (usb-device-address dev))
              (max-len (epdesc-wMaxPacketSize epdesc)))
          (cond
-           ((and ep0-dev0 ep0-dev0-pipe-ch)
+           ((and ep0-dev0 ep0-dev0-pipe)
             ;; Endpoint 0 on device address 0 is used when setting up
             ;; devices. It makes sense to only have a single instance
             ;; of this task and never take it down.
             (QH-chars-set! ep0-dev0-&qh address endpoint max-len speed type)
             (QH-caps-set! ep0-dev0-&qh max-len type interval tt port)
-            (put-message ch (cons 'ok ep0-dev0-pipe-ch)))
+            (put-message ch 'ok))
            (else
             (log/debug "Configuring pipe for endpoint #x"
                        (number->string (epdesc-bEndpointAddress epdesc) 16)
                        " on dev " dev)
-            (let ((pipe-ch (make-channel))
-                  (&qh (QH-allocate)))
+            (let ((&qh (QH-allocate)))
               (QH-chars-set! &qh address endpoint max-len speed type)
               (QH-caps-set! &qh max-len type interval tt port)
               ;; Each endpoint gets its own queue head in the schedule. The
               ;; fiber manages the queue head and removes it when finished.
               (let ()
-                (spawn-fiber (lambda () (pipe-task dev epdesc speed pipe-ch &qh))))
+                (spawn-fiber (lambda () (pipe-task dev speed pipe &qh))))
               (when ep0-dev0
-                (set! ep0-dev0-pipe-ch pipe-ch)
+                (set! ep0-dev0-pipe pipe)
                 (set! ep0-dev0-&qh &qh))
-              (put-message ch (cons 'ok pipe-ch))))))]
+              (put-message ch 'ok)))))]
 
       [(req-type ch . _)
        (log/error "Unknown HCI request: " req-type)
@@ -817,6 +833,7 @@
          (let ((status (USBSTS-ref regs)))
            ;; (log/debug "IRQ: #b" (number->string status 2) "  " (FRNUM-ref regs))
            ;; Check for serious errors
+           ;; FIXME: For some reason the process error appears each time after plugging a full-speed device
            #;(when (fxtest status USBSTS-IntrErr)
              (signal-cvar! shutdown-cvar)
              (error 'driver·ehci "Host controller process error" controller status))
