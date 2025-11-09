@@ -508,11 +508,13 @@
   (and (eqv? (pcidev-vendor-id dev) #x8086)
        (memv (pcidev-device-id dev) '(#x10D3 ;; 82574L
                                       #x1502 ;; 82579LM
+                                      #x15D6 ;; I219-V
                                      ))))
 
 (define (e1000e-dev-flags dev)
   (case (pcidev-device-id dev)
     ((#x1502) '(no-phy-reset))
+    ((#x15D6) '(no-phy-reset reset-may-hang))
     (else '())))
 
 (define (driver·pci·e1000e dev iface)
