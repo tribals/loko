@@ -77,6 +77,7 @@
       ((#x07)
        (cond ((assv usage
                     '((#x28 . KeyEnter)
+                      (#x29 . KeyEscape)
                       (#x2a . KeyBackspace)
                       (#x2b . KeyTab)
                       (#x2c . KeySpace)
