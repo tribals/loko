@@ -3528,10 +3528,11 @@
                   (let ((x (read-annotated p)))
                     (if (eof-object? x) '() (cons x (f)))))))))))
     (define (parse-include-for-decls filename)
-      (let ((filename (syntax->datum filename)))
+      (let ((filename (syntax->datum filename))
+	    (dir (if (not library-fn) "" (path-directory library-fn))))
         (unless (string? filename)
           (stx-error e))
-        (call-with-input-file filename
+        (call-with-input-file (string-append dir filename)
           (lambda (p)
             (let f ()
               (let ((x (read-annotated p)))

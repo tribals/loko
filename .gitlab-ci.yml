@@ -153,6 +153,7 @@ test_built:
     - .akku/env loko --program tests/test-unicode.sps
     - loko --script tests/r7rs/r7rs-tests.scm
     - (cd tests/r7rs; loko --program include-order.sps)
+    - (cd tests/r7rs; loko --program include-relative.sps)
     - (cd bin/pc-repl; make)
     - loko --program tests/srfi-19-test-suite.scm
     - loko --program tests/test-n2s.sps
