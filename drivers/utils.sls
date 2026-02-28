@@ -11,7 +11,9 @@
     define-i/o
     define-mem
     define-bytevector
-    open-memory-input-port)
+    open-memory-input-port
+    copy-bytevector-to-memory
+    copy-memory-to-bytevector)
   (import
     (rnrs)
     (loko system unsafe))
@@ -135,5 +137,15 @@
   (define (set-port-position! new-pos)
     (set! pos (fxmin new-pos size)))
   (make-custom-binary-input-port fn read! port-position set-port-position! #f))
+
+  (define (copy-bytevector-to-memory bv &addr)
+    (do ((i 0 (fx+ i 1)))
+        ((fx=? i (bytevector-length bv)))
+      (put-mem-u8 (fx+ &addr i) (bytevector-u8-ref bv i))))
+
+  (define (copy-memory-to-bytevector &addr bv)
+    (do ((i 0 (fx+ i 1)))
+        ((fx=? i (bytevector-length bv)) bv)
+      (bytevector-u8-set! bv i (get-mem-u8 (fx+ &addr i)))))
 
 )

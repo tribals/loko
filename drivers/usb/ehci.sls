@@ -51,16 +51,6 @@
 (define (millisleep ms)
   (sleep (/ ms 1000)))
 
-(define (copy-bytevector-to-memory bv &addr)
-  (do ((i 0 (fx+ i 1)))
-      ((fx=? i (bytevector-length bv)))
-    (put-mem-u8 (fx+ &addr i) (bytevector-u8-ref bv i))))
-
-(define (copy-memory-to-bytevector &addr bv)
-  (do ((i 0 (fx+ i 1)))
-      ((fx=? i (bytevector-length bv)) bv)
-    (bytevector-u8-set! bv i (get-mem-u8 (fx+ &addr i)))))
-
 (define (driver·ehci dev cap-regs regs-size irq controller)
   (define shutdown-cvar (make-cvar))
 
