@@ -283,7 +283,7 @@
      (spawn-fiber
       (lambda ()
         (let ((controller (make-usb-controller)))
-          ;; (spawn-fiber (lambda () (manage-usb-hci controller)))
+          (spawn-fiber (lambda () (manage-usb-hci controller)))
           (driver·pci·ehci dev controller))))))
  devs)
 

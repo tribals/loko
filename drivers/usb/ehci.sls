@@ -6,7 +6,6 @@
 
 ;;; Enhanced Host Controller Interface (EHCI)
 ;;;
-;;; TODO: Bulk pipes
 ;;; TODO: Companion HCs support
 
 (library (loko drivers usb ehci)
@@ -42,6 +41,9 @@
 
 (define (log/error . x*)
   (log/x ERROR x*))
+
+(define (log/warn . x*)
+  (log/x WARNING x*))
 
 (define (log/info . x*)
   (log/x INFO x*))
@@ -323,13 +325,12 @@
     (let ((&buf0 (fx+ &addr (fx+ 12 (fx* 4 5)))))
       (put-mem-u32 (fx+ &buf0 (fx* n 4)) &ptr)))
 
-  (define (TD-token-set! &addr active? toggle? intr? PID len)
+  (define (TD-token-set! &addr active? toggle intr? PID len)
     (let* ((pid (cond ((fx=? PID PID-OUT) 0)
                       ((fx=? PID PID-IN) 1)
                       ((fx=? PID PID-SETUP) 2)
                       (else 0)))
            (tok (fxarithmetic-shift-left (if active? 1 0) 7))
-           (toggle (if toggle? 1 0))
            (intr (if intr? 1 0))
            (tok (fxior tok (fxarithmetic-shift-left toggle 31)))
            (tok (fxior tok (fxarithmetic-shift-left len 16)))
@@ -337,6 +338,10 @@
            (tok (fxior tok (fxarithmetic-shift-left 3 10)))
            (tok (fxior tok (fxarithmetic-shift-left pid 8))))
       (put-mem-u32 (fx+ &addr 8) tok)))
+
+  (define (TD-toggle &addr)
+    (let ((&tok (fx+ &addr 8)))
+      (fxand 1 (fxarithmetic-shift-right (get-mem-u32 &tok) 31))))
 
   (define (TD-active? &addr)
     (fxtest (get-mem-u32 (fx+ &addr 8)) (fxarithmetic-shift-left 1 7)))
@@ -353,10 +358,10 @@
     (let ((&tok (fx+ &addr 8)))
       (fxand (get-mem-u16 (fx+ &tok 2)) #x7FFF)))
 
-  (define (TD-setup! &addr &prev toggle? PID len &data)
+  (define (TD-setup! &addr &prev toggle PID len &data)
     (when (fxpositive? &prev) (TD-link-td! &prev &addr))
     (TD-link-terminate! &addr)
-    (TD-token-set! &addr 'active toggle? 'intr PID len)
+    (TD-token-set! &addr 'active toggle 'intr PID len)
     (let loop ((i 0) (&data &data) (len len))
       (when (not (fx=? len 0))
         (let* ((offs (fxand &data (fx- 4096 1)))
@@ -440,7 +445,7 @@
       (QH-HEAD-link-queue! Q4096 Q2048)
 
       (TD-link-terminate! &td)
-      (TD-token-set! &td #f #f 'intr 0 0)
+      (TD-token-set! &td #f 0 'intr 0 0)
       (QH-ELEMENT-link-td! Qend &td)
 
       (do ((i 0 (fx+ i 1)))
@@ -560,19 +565,20 @@
     (define num-tds 16)
     (log/debug "Starting interrupt IN pipe task for endpoint " endpoint)
     (assert (even? num-tds))
-    (let-values ([(&tdv &datav toggle?)
-                  (let lp ((i 0) (&td* '()) (&data* '()) (toggle? #f))
+    (let-values ([(&tdv &datav toggle)
+                  (let lp ((i 0) (&td* '()) (&data* '()) (toggle 0))
                     (cond ((fx=? i num-tds)
-                           (values (list->vector &td*) (list->vector &data*) toggle?))
+                           (values (list->vector &td*) (list->vector &data*) toggle))
                           (else
                            ;; FIXME: use a better allocator for the buffers
                            (let* ((&td (TD-allocate))
                                   (len max-packet-size)
                                   (&data (dma-allocate len #xFFFFFFE0)))
-                             (TD-setup! &td 0 toggle? PID-IN len &data)
+                             (TD-setup! &td 0 toggle PID-IN len &data)
                              (when (not (null? &td*))
                                (TD-link-td! &td (car &td*)))
-                             (lp (fx+ i 1) (cons &td &td*) (cons &data &data*) (not toggle?) )))))])
+                             (lp (fx+ i 1) (cons &td &td*) (cons &data &data*) (fxxor toggle 1) )))))])
+
       (define (cleanup)
         ;; Remove the queue head from the schedule and
         ;; deallocate everything.
@@ -583,9 +589,10 @@
         (QH-free &qh)
         (vector-for-each TD-free &tdv)
         (vector-for-each dma-free &datav))
+
       (guard (exn ((serious-condition? exn) (cleanup) (raise exn)))
         (schedule-periodic-qh &qh interval)
-        (let lp ((i 0) (toggle? toggle?))
+        (let lp ((i 0) (toggle toggle))
           (define &td (vector-ref &tdv i))
           (define &data (vector-ref &datav i))
           (define close? #f)
@@ -623,13 +630,13 @@
                  (TD-link-terminate! &td)
                  (store-fence)
                  (let ((&prev-td (vector-ref &tdv (fxmod (fx- i 1) num-tds))))
-                   (TD-setup! &td &prev-td toggle? PID-IN max-packet-size (vector-ref &datav i)))
+                   (TD-setup! &td &prev-td toggle PID-IN max-packet-size (vector-ref &datav i)))
                  (when (not (QH-ELEMENT-td &qh))
                    ;; The pipe was not drained fast enough to keep up with
                    ;; the device. If you run into this you should fix your
                    ;; driver's or program's latency.
                    (log/debug "Overflow on EP " (number->string endpoint 16)))
-                 (lp (fxmod (fx+ i 1) num-tds) (not toggle?)))) )))
+                 (lp (fxmod (fx+ i 1) num-tds) (fxxor toggle 1)))) )))
   )
 
   (define (control-pipe-task dev _speed pipe &qh)
@@ -651,18 +658,18 @@
         (when (eqv? PID PID-OUT)
           (copy-bytevector-to-memory bv &data))
         ;; Setup packet
-        (TD-setup! td0 &prev #f PID-SETUP (bytevector-length devreq) &devreq)
+        (TD-setup! td0 &prev 0 PID-SETUP (bytevector-length devreq) &devreq)
         (set! &prev td0)
         ;; Data packets
-        (let loop-data ((&it &data) (toggle? #t))
+        (let loop-data ((&it &data) (toggle 1))
           (when (fx<? &it &end)
             (let ((td (TD-allocate))
                   (len (fxmin (fx- &end &it) max-packet-size)))
-              (TD-setup! td &prev toggle? PID len &it)
+              (TD-setup! td &prev toggle PID len &it)
               (set! td* (append td* (list td)))
               (set! &prev td)
-              (loop-data (fx+ &it len) (not toggle?)))))
-        (TD-setup! td-status &prev #t
+              (loop-data (fx+ &it len) (fxxor toggle 1)))))
+        (TD-setup! td-status &prev 1
                    (if (or (eqv? 0 total-length) (eqv? PID PID-OUT))
                        PID-IN PID-OUT)
                    0 0)
@@ -745,7 +752,106 @@
       )))
 
   (define (bulk-pipe-task dev speed pipe &qh)
-    (log/debug "XXX Started bulk-pipe-task"))
+    (define epdesc (usb-pipe-descriptor pipe))
+    (define endpoint (epdesc-bEndpointAddress epdesc))
+    (define pipe-ch (usb-pipe-channel pipe))
+    (define max-packet-size (epdesc-wMaxPacketSize epdesc))
+    (define toggle 0)
+
+    (define (make-TD-list bv &data)
+      (let* ((total-length (bytevector-length bv))
+             (&end (fx+ &data total-length))
+             (PID (if (endpoint:host->device? endpoint) PID-OUT PID-IN))
+             (td* '())
+             (&prev 0))
+        (when (eqv? PID PID-OUT)
+          (copy-bytevector-to-memory bv &data))
+        (let loop ((&it &data) (&prev 0) (toggle toggle))
+          (when (fx<? &it &end)
+            (let ((td (TD-allocate))
+                  (len (fxmin (fx- &end &it) max-packet-size)))
+              (TD-setup! td &prev toggle PID len &it)
+              (set! td* (append td* (list td)))
+              (loop (fx+ &it len) td (fxxor toggle 1)))))
+        td*))
+
+    (define (TD-list-status td*)
+      (let loop ((td* td*))
+        (cond ((not (null? td*))
+               (cond ((TD-active? (car td*)) 'active)
+                     ((TD-stalled? (car td*)) 'stalled)
+                     ((TD-status-error? (car td*)) 'error)
+                     (else (loop (cdr td*)))) )
+              (else 'complete))))
+
+    (define (cleanup)
+      ;; Remove the queue head from the schedule and
+      ;; deallocate everything.
+      (QH-ELEMENT-terminate! &qh)
+      (delete-async-qh &qh)
+      (store-fence)
+      (sleep 0.002)
+      (QH-free &qh))
+
+    (log/debug "Started bulk-pipe-task")
+
+    (guard (exn ((serious-condition? exn) (cleanup) (raise exn)))
+      (schedule-async-qh &qh)
+      (let loop ()
+        (match (perform-operation
+                 (choice-operation
+                   (wrap-operation (usb-pipe-close-operation pipe) (lambda _ 'close))
+                   (get-operation pipe-ch)))
+          ['close (cleanup)]
+
+          [(resp-ch bv timeout)
+           (let* ((endpoint (epdesc-bEndpointAddress epdesc))
+                  (total-length (bytevector-length bv))
+                  (&data (dma-allocate (fx+ total-length max-packet-size) #xFFFFFFE0))
+                  (PID (if (endpoint:host->device? endpoint) PID-OUT PID-IN))
+                  (td* (make-TD-list bv &data)) )
+             (store-fence)
+             (QH-ELEMENT-link-td! &qh (car td*))
+             (sleep 0.001)
+             ;; Wait for the transfer to complete.
+             (let poll ((timeout-passed? #f))
+               (let ((status (TD-list-status td*)))
+                 (case (if (and (eq? status 'active) timeout-passed?) 'timeout status)
+                   ((active)
+                    (match (perform-operation
+                            (choice-operation
+                             (wrap-operation (wait-operation *interrupt-cvar*)
+                                             (lambda _ 'irq))
+                             ;; FIXME: this doesn't actually count down properly
+                             (wrap-operation (sleep-operation (/ timeout 1000))
+                                             (lambda _ 'timeout))))
+                      ['irq (poll #f)]
+                      ['timeout (poll #t)]))
+                   ((complete)
+                    (when timeout-passed?
+                      (log/warn "a missing IRQ" irq
+                                " delayed a bulk transfer to EP "
+                                (number->string endpoint 16)))
+                    (when (eqv? PID PID-IN)
+                      (copy-memory-to-bytevector &data bv))
+                    (put-message resp-ch (bytevector-length bv))
+                    (let ((&last-td (list-ref td* (fx- (length td*) 1))))
+                      (set! toggle (fxxor (TD-toggle &last-td) 1))) )
+                   (else
+                    (when (eq? status 'active)
+                      ;; The transfer is still ongoing, but
+                      ;; it timed out. Carefully remove it
+                      ;; from the queue.
+                      (QH-ELEMENT-terminate! &qh)
+                      (sleep 0.002))
+                    (case status
+                      ((stalled) (put-message resp-ch 'stalled))
+                      (else (put-message resp-ch 'error)))))))
+             (QH-ELEMENT-terminate! &qh)
+             (store-fence)
+             (dma-free &data)
+             (for-each TD-free td*))
+           (loop)]))))
 
   (define (pipe-task dev speed pipe &qh)
     (define epdesc (usb-pipe-descriptor pipe))
@@ -758,9 +864,7 @@
            (error 'ehci "TODO: interrupt-out-pipe-task" dev epdesc speed pipe &qh)))
       ((bulk)
        (bulk-pipe-task dev speed pipe &qh))
-      #;
-      ((isochronous)
-       )
+      #; ((isochronous))
       (else
        (error 'ehci "Internal error: invalid transfer type"
               (epdesc-transfer-type epdesc)))))
