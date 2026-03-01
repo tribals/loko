@@ -295,8 +295,11 @@
   ;; Transfer descriptor. 32-byte alignment.
   (define TD-size 52)
   (define TD-address-mask #xFFFFFFE0)
-  (define TD-LINK-T   #b001)         ;1=Terminate (address not valid)
-  (define TD-Active   #b10000000)
+  (define TD-LINK-T            #b001)         ;1=Terminate (address not valid)
+  (define TD-Active            #b10000000)
+  (define TD-Halt              #b1000000)
+  (define TD-Data-Buffer-Error #b100000)
+  (define TD-Transaction-Error #b1000)
 
   (define (TD-link-td! &addr &next-td)
     (put-mem-u32 &addr &next-td))
@@ -343,7 +346,8 @@
 
   (define (TD-status-error? &addr)
     (let ((&tok (fx+ &addr 8)))
-      (fx<? (fxand (get-mem-u32 &tok) #b110000000000) 3)))
+      (fxtest (get-mem-u32 &tok)
+              (fxior TD-Halt TD-Data-Buffer-Error TD-Transaction-Error))))
 
   (define (TD-transfer-left &addr)
     (let ((&tok (fx+ &addr 8)))
