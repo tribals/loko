@@ -574,6 +574,8 @@
                          ret))))))))
 
 (define (manage-storage)
+  (define rootfs-label (get-environment-variable "LOKO_ROOTFS_LABEL"))
+
   (let lp ()
     (match (get-message storage-manager-ch)
       [('new-storage storage)
@@ -609,7 +611,6 @@
                        (when (or (member (part-type part)
                                          '(1 4 6 #xb #xc #xd #xe #xef))
                                  (equal? (part-type part) GPT-TYPE-EFI-System))
-                         (log/info "Mounting the FAT file system on " part)
                          (let* ((dev (storage-device->fatfs-device storage
                                                                    (part-start-lba part)
                                                                    (part-end-lba part)))
@@ -677,15 +678,18 @@
                                (if (or (pair? path/err) (null? path/err))
                                    (fatfs-delete-file fs path/err)
                                    (raise path/err))))
-                           (log/debug fs)
-                           (log/info "FAT root directory: "
-                                     (fatfs-directory-files fs '()))
-                           (install-vfs 'open-file open-file
-                                        'file-exists? file-exists?
-                                        'directory-files directory-files
-                                        'delete-file delete-file
-                                        )
-                           (library-directories (cons "/lib" (library-directories))))))
+			   (when (or (not rootfs-label)
+                                     (string=? (fatfs-volume-name fs) rootfs-label))
+                             (log/info "Mounting the FAT file system on " part)
+                             (log/debug fs)
+                             (log/info "FAT root directory: "
+                                       (fatfs-directory-files fs '()))
+                             (install-vfs 'open-file open-file
+                                          'file-exists? file-exists?
+                                          'directory-files directory-files
+                                          'delete-file delete-file
+                                          )
+                             (library-directories (cons "/lib" (library-directories)))))))
                      (parttable-partitions table)))))))))])
     (lp)))
 

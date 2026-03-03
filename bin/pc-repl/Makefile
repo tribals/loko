@@ -36,6 +36,8 @@ QEMU_OPTIONS = \
   -M q35 \
   -k sv
 
+ROOTFS_LABEL = _LOKO_ROOT_
+
 all: pc-repl
 
 .akku/env:
@@ -72,7 +74,7 @@ run-qemuboot: pc-repl loko-hdd.img
 	qemu-system-x86_64 $(QEMU_OPTIONS) \
 	  -kernel pc-repl \
 	  -initrd '.akku/lib/zabavno/cpu/x86.sls,.akku/lib/zabavno/cpu/compat.sls,.akku/lib/zabavno/cpu/x86-utils.sls' \
-	  -append 'LOKO_LIBRARY_PATH=/boot/.akku/lib CONSOLE=com1'
+	  -append 'LOKO_ROOTFS_LABEL=$(ROOTFS_LABEL) LOKO_LIBRARY_PATH=/boot/.akku/lib CONSOLE=com1'
 
 run-efi: loko-hdd-efi.img OVMF_VARS.fd
 	qemu-system-x86_64 -enable-kvm -M pc-q35-2.5 \
@@ -91,7 +93,7 @@ bootpart.img bootpart-tiny.img: pc-repl syslinux.cfg
 	make -C $(ROOT) install DESTDIR=$(CURDIR)/tmp PREFIX=/usr/local
 	find tmp/lib tmp/usr -ipath '*:*' -delete
 	dd if=/dev/zero of=$@.tmp bs=512 count=$(if $(findstring bootpart.img,$@),1000031,100031)
-	mformat -N 00000000 -i $@.tmp
+	mformat -v $(ROOTFS_LABEL) -N 00000000 -i $@.tmp
 	mcopy -i $@.tmp -s tmp/lib tmp/usr "::"
 	mcopy -i $@.tmp -s tmp/boot "::boot"
 	mmd -i $@.tmp "::src"
@@ -131,7 +133,7 @@ efipart.img: pc-repl startup.nsh grubx64.efi grub.cfg
 	make -C $(ROOT) install DESTDIR=$(CURDIR)/tmp PREFIX=/usr/local
 	find tmp/lib tmp/usr -ipath '*:*' -delete
 	dd if=/dev/zero of=$@.tmp bs=512 count=100031
-	mformat -N 00000000 -i $@.tmp
+	mformat -v $(ROOTFS_LABEL) -N 00000000 -i $@.tmp
 	mcopy -i $@.tmp -s tmp/lib tmp/usr "::"
 	cp grub.cfg startup.nsh grubx64.efi tmp/efi/boot
 	cp grubx64.efi tmp/efi/boot/bootx64.efi
