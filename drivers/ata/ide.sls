@@ -17,6 +17,7 @@
     (loko system logging)
     (loko system unsafe)
     (only (loko system $host)
+          page-size
           enable-irq wait-irq-operation
           dma-allocate dma-free)
     (loko drivers pci)
@@ -391,7 +392,7 @@
     (ide-send-command drive-number cmd)
     (bmide-perform drive-number bufs direction))
 
-  (define bounce-length 4096)
+  (define bounce-length (page-size))
   (define &buf (dma-allocate bounce-length #xfffff000))
 
   (define irq-token (enable-irq irq))

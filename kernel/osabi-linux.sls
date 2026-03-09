@@ -92,7 +92,7 @@
          i))))
 
 (define (allocate-page)
-  (dma-allocate 4096 (fxnot 4095)))
+  (dma-allocate (page-size) (fxnot (fx- (page-size)))))
 
 (define (open-user-memory-input-port pt)
   (define vaddr 0)
@@ -324,7 +324,7 @@
           (else
            ;; Allocate memory.
            (*nix-process-brk-set! process brk)
-           (do ((vaddr (align-up old-brk 4096) (fx+ vaddr 4096)))
+           (do ((vaddr (align-up old-brk (page-size)) (fx+ vaddr (page-size))))
                ((fx>=? vaddr brk)
                 brk)
              (let ((paddr (allocate-page)))
@@ -371,13 +371,13 @@
                            'fd fd
                            'offset offset))
   (cond
-    ((or (not (eqv? 0 (fxand offset 4095))) (fx<? offset 0))
+    ((or (not (eqv? 0 (fxand offset (fx- (page-size) 1)))) (fx<? offset 0))
      (log/warning "Invalid mmap offset: " offset)
      (- EINVAL))
-    ((or (not (eqv? 0 (fxand addr 4095))) (fx<? addr 0))
+    ((or (not (eqv? 0 (fxand addr (fx- (page-size) 1)))) (fx<? addr 0))
      (log/warning "Invalid mmap address: " addr)
      (- EINVAL))
-    ((or (not (eqv? 0 (fxand length 4095))) (fx<? length 0))
+    ((or (not (eqv? 0 (fxand length (fx- (page-size) 1)))) (fx<? length 0))
      (log/warning "Invalid mmap address: " addr)
      (- EINVAL))
     ((not (or (eqv? 0 (fxand prot MAP_ANONYMOUS))
@@ -394,11 +394,11 @@
            (flags (fxior (if (fxtest prot PROT_READ) PF-R 0)
                          (if (fxtest prot PROT_WRITE) PF-W 0)
                          (if (fxtest prot PROT_EXEC) PF-X 0))))
-       (do ((vaddr addr (fx+ vaddr 4096))
-            (offset offset (fx+ offset 4096))
+       (do ((vaddr addr (fx+ vaddr (page-size)))
+            (offset offset (fx+ offset (page-size)))
             (end (fx+ addr length)))
            ((fx>=? vaddr end)
-            (*nix-process-mmap-start-set! process (+ vaddr 4096)) ;guard page!
+            (*nix-process-mmap-start-set! process (+ vaddr (page-size))) ;guard page!
             (log/debug "mmap " (number->string addr 16) "-"
                        (number->string vaddr 16))
             addr)
@@ -549,7 +549,7 @@
     (bytevector-length bv)))
 
 (define (copy-pathname-from-user pt addr)
-  (define PATH_MAX 4096)
+  (define PATH_MAX (page-size))
   (let ((umem (open-user-memory-input-port pt)))
     (set-port-position! umem addr)
     (utf8->string
@@ -621,7 +621,7 @@
            (let* ((buf (vl_surface-buffer app-surface))
                   (&data (vl_buffer-&data buf))
                   (size (vl_buffer-size buf)))
-             (cond ((<= (+ offset 4096) size)
+             (cond ((<= (+ offset (page-size)) size)
                     (page-table-map! pt vaddr (fx+ &data offset) flags #f allocate-page)
                     0)
                    (else (- ENOMEM)))))))
@@ -1073,7 +1073,7 @@
 (define (spawn-linux-process path command-line environment valand-display)
   (define fds (make-eqv-hashtable))
   (define auxv
-    `((,AT_PAGESZ . 4096)
+    `((,AT_PAGESZ . ,(page-size))
       (,AT_PLATFORM . ,(string->utf8 "x86_64"))
       (,AT_EXECFN . ,(string->utf8 path))
       (,AT_FLAGS . 0)

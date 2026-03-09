@@ -29,7 +29,8 @@
     buddies-allocate! buddies-free!)
   (import
     (rnrs (6))
-    (loko system unsafe))
+    (loko system unsafe)
+    (loko system $host))
 
 ;;; Doubly-linked lists defined inside the free memory blocks
 
@@ -349,7 +350,7 @@
 
 ;; Utility to zero the memory of a mapped memory page
 (define (clear-page &page)
-  (do ((top (fx+ &page 4096))
+  (do ((top (fx+ &page (page-size)))
        (addr &page (fx+ addr 16)))
       ((fx=? addr top))
     (put-mem-s61 addr 0)
@@ -358,7 +359,7 @@
 ;;; Higher order buddy stuff
 
 ;; XXX: To use these procedures, the buddy allocators must all have a
-;; lowest order of 12, meaning they always allocate multiples of 4096.
+;; lowest order of 12, meaning they always allocate multiples of (page-size).
 
 ;; This is used to allocate memory for DMA or IPC, with the
 ;; requirement that only the bits in mask can be 1s.
@@ -379,7 +380,7 @@
                  #;
                  (print "DMA: #x" (number->string addr 16) " - #x"
                         (number->string (+ addr size) 16))
-                 (do ((a addr (fx+ a 4096))
+                 (do ((a addr (fx+ a (page-size)))
                       (end (fx+ addr size)))
                      ((fx>=? a end))
                    (clear-page a))

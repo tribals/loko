@@ -15,7 +15,8 @@
     disassemble
     stack-trace
     valgrind
-    cache-line-size)
+    cache-line-size
+    page-size)
   (import
     (rnrs (6))
     (rnrs mutable-strings (6))
@@ -30,6 +31,7 @@
           $heap-remaining
           $valgrind)
     (loko match)
+    (loko arch amd64 memory)
     (loko arch amd64 disassembler)
     (only (loko runtime context)
           PROCESS-VECTOR:STACK-TOP
@@ -500,4 +502,7 @@
   (let ((line-size
          (let-values ([(_a b _c _d) (cpuid #x00000001)])
            (fx* (fxbit-field b 8 16) 8))))
-    (lambda () line-size))))
+    (lambda () line-size)))
+
+(define (page-size)
+  PAGE-SIZE))

@@ -37,7 +37,9 @@ reclamation.
     (loko system logging)
     (loko system unsafe)
     (loko system unsafe cache)
-    (only (loko system $host) dma-allocate dma-free
+    (only (loko system $host)
+          page-size
+          dma-allocate dma-free
           enable-irq wait-irq-operation)
     (loko drivers pci)
     (loko drivers utils)
@@ -381,8 +383,8 @@ reclamation.
   (define %&frame-list #f)              ;address of the frame list
   (define %&queues #f)                  ;vector of skeleton queue heads
 
-  (define &frame (dma-allocate 4096 #xFFFFF000))
-  (define &queues (dma-allocate 4096 #xFFFFF000))
+  (define &frame (dma-allocate (page-size) #xFFFFF000))
+  (define &queues (dma-allocate (page-size) #xFFFFF000))
 
 ;;; Driver
 

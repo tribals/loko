@@ -21,7 +21,9 @@
     (loko system logging)
     (loko system unsafe)
     (loko system unsafe cache)
-    (only (loko system $host) dma-allocate dma-free
+    (only (loko system $host)
+          page-size
+          dma-allocate dma-free
           enable-irq wait-irq-operation)
     (loko drivers pci)
     (loko drivers utils)
@@ -364,8 +366,8 @@
     (TD-token-set! &addr 'active toggle 'intr PID len)
     (let loop ((i 0) (&data &data) (len len))
       (when (not (fx=? len 0))
-        (let* ((offs (fxand &data (fx- 4096 1)))
-               (frag-len (fx- 4096 offs))
+        (let* ((offs (fxand &data (fx- (page-size) 1)))
+               (frag-len (fx- (page-size) offs))
                (frag-len (if (fx>? frag-len len) len frag-len)))
           (TD-buffer/low-set! &addr i &data)
           (TD-buffer/high-set! &addr i (fxarithmetic-shift-right &data 32))
@@ -410,7 +412,7 @@
   (define (allocate-frame-list!)
     ;; Allocate addresses for the queue heads pointed to from the
     ;; frame list.
-    (set! &frames (dma-allocate (fx* 4 frames-num) (fxand #xFFFFFFFF (fxnot (fx- 4096 1)))))
+    (set! &frames (dma-allocate (fx* 4 frames-num) (fxand #xFFFFFFFF (fxnot (fx- (page-size) 1)))))
     (check-addr &frames)
     (let ((Q1 (QH-allocate)) ;every 1 uframe
           (Q2 (QH-allocate)) ;every 2 uframe

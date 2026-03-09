@@ -15,7 +15,9 @@
     (loko system logging)
     (loko system unsafe)
     (only (loko) machine-type)
-    (only (loko system $host) dma-allocate dma-free
+    (only (loko system $host)
+          page-size
+          dma-allocate dma-free
           $make-ustate
           make-usermode-page-table
           page-table-map!)
@@ -103,8 +105,8 @@
   ;; TODO: Using only 2M pages would be better.
   ;; TODO: Respect the alignment requirement on segments.
   (define (get-4K-zero-page)
-    (dma-allocate 4096 (fxnot 4095)))
-  (define page-size 4096)
+    (dma-allocate (page-size) (fxnot (fx- (page-size) 1))))
+  (define pg-size (page-size))
   ;; Map an ELF segment into the given page table.
   (define (map-segment! p pt seg)
     (cond
@@ -116,25 +118,25 @@
                   " Filesz: " (hex (elf-segment-filesz seg))
                   " Memsz: " (hex (elf-segment-memsz seg))
                   " Align: " (hex (elf-segment-align seg)))
-       (let* ((vstart (fxand (elf-segment-vaddr seg) (fxnot (fx- page-size 1))))
+       (let* ((vstart (fxand (elf-segment-vaddr seg) (fxnot (fx- pg-size 1))))
               (vend (fxand (fx+ (fx+ (elf-segment-vaddr seg)
                                      (elf-segment-memsz seg))
-                                (fx- page-size 1))
-                           (fxnot (fx- page-size 1))))
+                                (fx- pg-size 1))
+                           (fxnot (fx- pg-size 1))))
               (page-offset (fx- (elf-segment-vaddr seg) vstart))
               (rwx (fxand (elf-segment-flags seg) (fxior PF-R PF-W PF-X))))
          (log/debug "vstart: " (hex vstart) " vend: " (hex vend))
          (set-port-position! p (fx- (elf-segment-offset seg)
                                     page-offset))
-         (do ((temp (make-bytevector page-size))
-              (vaddr vstart (fx+ vaddr page-size))
+         (do ((temp (make-bytevector pg-size))
+              (vaddr vstart (fx+ vaddr pg-size))
               (remaining (fx+ page-offset (elf-segment-filesz seg))
-                         (fx- remaining page-size)))
+                         (fx- remaining pg-size)))
              ((fx=? vaddr vend))
-           (let ((&paddr (dma-allocate page-size (fxnot (fx- page-size 1)))))
+           (let ((&paddr (dma-allocate pg-size (fxnot (fx- pg-size 1)))))
              (page-table-map! pt vaddr &paddr rwx #t get-4K-zero-page)
              (when (fx>? remaining 0)
-               (let ((n (get-bytevector-n! p temp 0 (fxmin remaining page-size))))
+               (let ((n (get-bytevector-n! p temp 0 (fxmin remaining pg-size))))
                  #;
                  (log/debug "Copy " n " bytes to #x" (hex &paddr)
                             " vaddr #x" (hex vaddr))
@@ -185,17 +187,17 @@
                                 (else (error #f "Stack top unknown"))))
                    (stack (initial-process-stack stack-top command-line environment auxv))
                    (sp (fx- stack-top (bytevector-length stack)))
-                   (stack-size-rounded (fxand (fx+ (bytevector-length stack) (fx- page-size 1))
-                                              (fxnot (fx- page-size 1))))
+                   (stack-size-rounded (fxand (fx+ (bytevector-length stack) (fx- pg-size 1))
+                                              (fxnot (fx- pg-size 1))))
                    (stack-start-virt (fx- stack-top stack-size-rounded))
                    ;; XXX: This is a consecutive allocation. It doesn't
                    ;; really need to be, but it simplifies the copying.
-                   (stack-phys (dma-allocate stack-size-rounded (fxnot (fx- page-size 1)))))
+                   (stack-phys (dma-allocate stack-size-rounded (fxnot (fx- pg-size 1)))))
               ;; Map the stack into the process
               (log/debug "Stack virtual: " (hex stack-start-virt)
                          " physical: " (hex stack-phys)
                          " size: " (hex stack-size-rounded))
-              (do ((offset 0 (fx+ offset page-size))
+              (do ((offset 0 (fx+ offset pg-size))
                    (to-be-freed? #t #f))
                   ((fx=? offset stack-size-rounded))
                 (page-table-map! pt (fx+ stack-start-virt offset)

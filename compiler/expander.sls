@@ -1247,6 +1247,7 @@
     (process-resume           $host)
     (process-exit             $host)
 
+    (page-size                $host)
     (dma-allocate             $host)
     (dma-free                 $host)
     (enable-irq               $host)
