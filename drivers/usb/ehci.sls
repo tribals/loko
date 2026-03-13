@@ -7,6 +7,7 @@
 ;;; Enhanced Host Controller Interface (EHCI)
 ;;;
 ;;; TODO: Companion HCs support
+;;; TODO: Support delayed QH deletion (needed for dma-pool)
 
 (library (loko drivers usb ehci)
   (export
@@ -23,8 +24,8 @@
     (loko system unsafe cache)
     (only (loko system $host)
           page-size
-          dma-allocate dma-free
           enable-irq wait-irq-operation)
+    (loko drivers dma)
     (loko drivers pci)
     (loko drivers utils)
     (loko drivers usb core)
@@ -56,6 +57,7 @@
   (sleep (/ ms 1000)))
 
 (define (driver·ehci dev cap-regs regs-size irq controller)
+  (define td-pool (make-dma-pool DMA-MASK-32-BIT TD-size 32))
   (define shutdown-cvar (make-cvar))
 
   ;; Host controller capability registers
@@ -375,12 +377,12 @@
   )
 
   (define (TD-allocate)
-    (let ((&td (dma-allocate TD-size TD-address-mask)))
+    (let ((&td (allocate-dma-entry td-pool)))
       (TD-link-terminate! &td)
       &td))
 
   (define (TD-free &td)
-    (dma-free &td))
+    (free-dma-entry td-pool &td))
 
   (define (check-addr &addr)
     (let ((seg (fxarithmetic-shift-right &addr 32)))
@@ -467,6 +469,11 @@
                                ((fx=? 2047 (fxmod i 4096)) Q2048)
                                (else Q4096))))))
 
+  (define (free-frame-list!)
+    (when &frames
+      (dma-free &frames)
+      (set! &frames #f)))
+
   (define (init-controller)
     (let ((qh (QH-allocate)))
       (QH-chars/Head-set! qh)
@@ -498,7 +505,10 @@
     (USBCMD-set! regs 0))
 
   (define (cleanup)
-    (uninit-controller))
+    (uninit-controller)
+    (sleep 0.001)
+    (free-frame-list!)
+    (free-dma-pool td-pool))
 
   ;;; Pipes
 
