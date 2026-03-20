@@ -15,6 +15,7 @@
   (export)
   (import
     (rnrs)
+    (srfi :98 os-environment-variables)
     (loko match)
     (loko system logging)
     (loko system unsafe)
@@ -234,7 +235,9 @@
        (case (pid-id pid)
          ((1)
           (pc-dmi-setup)
-          (pc-com1-setup)
+          (let ((console (get-environment-variable "CONSOLE")))
+            (cond ((equal? console "com1")
+                   (pc-com1-setup))))
           (pc-setup-boot-filesystem))
          (else
           (error '$init-process "Internal error: no code for this pid" pid)))))
