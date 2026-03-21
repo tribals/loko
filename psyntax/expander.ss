@@ -3460,13 +3460,13 @@
           (rtc))
         expanded-rhs)))
 
-  (define (parse-exports exp*)
+  (define (parse-exports name exp*)
     (let f ((exp* exp*) (int* '()) (ext* '()))
       (cond
         ((null? exp*)
          (unless (valid-bound-ids? ext*)
-           (syntax-violation 'export "invalid exports"
-              (find-dups ext*)))
+           (syntax-violation 'export "duplicated exports"
+              name (find-dups ext*)))
          (values (map syntax->datum ext*) int*))
         (else
          (syntax-match (car exp*) ()
@@ -3475,12 +3475,12 @@
               (unless (and (eq? (syntax->datum rename) 'rename)
                            (for-all id? i*)
                            (for-all id? e*))
-                (syntax-violation 'export "invalid export specifier" (car exp*)))
+                (syntax-violation 'export "invalid export specifier" name (car exp*)))
               (f (cdr exp*) (append i* int*) (append e* ext*))))
            (ie
             (begin
               (unless (id? ie)
-                (syntax-violation 'export "invalid export" ie))
+                (syntax-violation 'export "invalid export" name ie))
               (f (cdr exp*) (cons ie int*) (cons ie ext*)))))))))
 
   ;;; given a library name, like (foo bar (1 2 3)),
@@ -3953,7 +3953,7 @@
                 (let-values (((init* r mr lex* rhs* internal-exp*)
                               (chi-library-internal b* rib mix?)))
                   (let-values (((exp-name* exp-id*)
-                                (parse-exports
+                                (parse-exports name
                                   (if (eq? main-exp* 'all)
                                       (map wrap (top-marked-symbols rib))
                                       (append
