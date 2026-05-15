@@ -27,7 +27,7 @@
   (display (loko-version) p)
   (display " <https://scheme.fail/>" p)
   (display "
-Copyright © 2025 Gwen Weinholt
+Copyright © 2026 Gwen Weinholt
 Licensed under the EUPL-1.2-or-later.\n\n" p))
 
 (define env (make-parameter #f))
