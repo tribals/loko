@@ -26,6 +26,7 @@ endif
 
 # Source files to be embedded in the image
 EMBED_SRC =
+EMBED_ROOT =
 
 QEMU_OPTIONS = \
   -enable-kvm \
@@ -98,6 +99,7 @@ bootpart.img bootpart-tiny.img: pc-repl syslinux.cfg
 	mcopy -i $@.tmp -s tmp/boot "::boot"
 	mmd -i $@.tmp "::src"
 	for x in $(EMBED_SRC); do mcopy -i $@.tmp "$$x" "::src"; done
+	for x in $(EMBED_ROOT); do mcopy -i $@.tmp "$$x" "::"; done
 	syslinux --install $@.tmp
 	rm -rf tmp
 	mv -f $@.tmp $@
@@ -140,6 +142,7 @@ efipart.img: pc-repl startup.nsh grubx64.efi grub.cfg
 	mcopy -i $@.tmp -s tmp/efi "::EFI"
 	mmd -i $@.tmp "::src"
 	for x in $(EMBED_SRC); do mcopy -i $@.tmp "$$x" "::src"; done
+	for x in $(EMBED_ROOT); do mcopy -i $@.tmp "$$x" "::"; done
 	rm -rf tmp
 	mv -f $@.tmp $@
 
