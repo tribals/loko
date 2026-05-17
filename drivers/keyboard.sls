@@ -17,7 +17,8 @@
     keyboard-press-event-released?
     keyboard-press-event-pressed?
     keyboard-press-event-raw
-    keyboard-press-event-key-id
+    keyboard-press-event-hid-page
+    keyboard-press-event-hid-usage
     keyboard-press-event-key
     keyboard-press-event-mods
     keyboard-press-event-char
@@ -38,7 +39,8 @@
     (loko drivers usb hid-numbers))
 
 (define-record-type keyboard-press-event
-  (fields released? raw key-id key mods char))
+  (fields released? raw hid-page hid-usage
+          key mods char))
 
 (define (keyboard-press-event-pressed? ev)
   (not (keyboard-press-event-released? ev)))
@@ -220,7 +222,8 @@
                        (match kbd-event
                          [#(make/break raw page usage _)
                           (let ((event^ (make-keyboard-press-event
-                                          (eq? make/break 'break) raw usage (hid->key-symbol page usage) (leds/mods->list leds^ mods^) mapping)))
+                                          (eq? make/break 'break) raw page usage
+                                          (hid->key-symbol page usage) (leds/mods->list leds^ mods^) mapping)))
                             (put-message (keyboard-event-channel manager-kbd) event^))])
                        (set-cdr! kbd+state state^)
                        (unless (fx=? leds leds^)

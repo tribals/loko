@@ -60,7 +60,8 @@
     vl_key-press-event-released?
     vl_key-press-event-pressed?
     vl_key-press-event-raw
-    vl_key-press-event-key-id
+    vl_key-press-event-hid-page
+    vl_key-press-event-hid-usage
     vl_key-press-event-key
     vl_key-press-event-mods
     vl_key-press-event-char
@@ -213,8 +214,11 @@
 (define (vl_key-press-event-mods ev)
   (keyboard-press-event-mods (vl_key-press-event-raw ev)))
 
-(define (vl_key-press-event-key-id ev)
-  (keyboard-press-event-key-id (vl_key-press-event-raw ev)))
+(define (vl_key-press-event-hid-page ev)
+  (keyboard-press-event-hid-page (vl_key-press-event-raw ev)))
+
+(define (vl_key-press-event-hid-usage ev)
+  (keyboard-press-event-hid-usage (vl_key-press-event-raw ev)))
 
 (define (vl_key-press-event-key ev)
   (keyboard-press-event-key (vl_key-press-event-raw ev)))
