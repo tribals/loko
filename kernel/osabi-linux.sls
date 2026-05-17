@@ -60,6 +60,10 @@
 
 (define (fxtest a b) (not (eqv? 0 (fxand a b))))
 
+(define (align-up x n)
+  (fxand (fx+ x (fx- n 1))
+         (fxnot (fx- n 1))))
+
 ;; TODO: Is this in the Linux headers anywhere?
 (define SIG_DFL 0)
 (define SS_DISABLE 2)
@@ -303,9 +307,6 @@
     0))
 
 (define (linux-brk pt ustate process brk)
-  (define (align-up x n)
-    (fxand (fx+ x (fx- n 1))
-           (fxnot (fx- n 1))))
   (let ((old-brk (*nix-process-brk process)))
     (log/debug "brk: " (number->string brk 16) " old: " (number->string old-brk 16))
     (cond ((fx<? brk (*nix-process-initial-brk process))
@@ -1057,6 +1058,17 @@
       (x
        (log/critical "Unknown process message: " x)
        #f)))
+
+  ;; Get some more stack space until we can grow the stack automatically.
+  (let ((rsp (get-mem-s61 (fx+ ustate USTATE:RSP))))
+    (do ((n 0 (+ n (page-size)))
+         (vaddr (fx- (align-up rsp (page-size)) (page-size))
+                (fx- vaddr (page-size))))
+        ((>= n (* 2 1024 1024)))
+      (let-values ([(&paddr^ _) (page-table-lookup pt vaddr #t)])
+        (unless &paddr^
+          (let ((paddr (allocate-page)))
+            (page-table-map! pt vaddr paddr #b110 #t allocate-page))))))
 
   (let ((status (guard (exn
                         ((serious-condition? exn)
