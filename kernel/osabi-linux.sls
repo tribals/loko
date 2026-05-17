@@ -92,7 +92,7 @@
          i))))
 
 (define (allocate-page)
-  (dma-allocate (page-size) (fxnot (fx- (page-size)))))
+  (dma-allocate (page-size) (fxnot (fx- (page-size) 1))))
 
 (define (open-user-memory-input-port pt)
   (define vaddr 0)
