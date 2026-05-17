@@ -571,14 +571,17 @@
   (define (valand-fdesc-kbd ev)
     (guard (exn
             (else (log/warning "Error when handling keyboard event: " exn)))
-      (match ev
-        [#(make/break page usage key mods _)
-         (enqueue! queue
-                   (pack "QSSlL 12x"
-                         0 page usage
-                         (if (char? key) (char->integer key) -1)
-                         (if (eq? make/break 'make) 1 0)))]
-        [x (log/warning "valand-fdesc: Unhandled keyboard event: " x)])))
+      (cond
+        [(vl_key-press-event? ev)
+         (let ((key (vl_key-press-event-char ev)))
+           (enqueue! queue
+                     (pack "QSSlL 12x"
+                           0
+                           (vl_key-press-event-hid-page ev)
+                           (vl_key-press-event-hid-usage ev)
+                           (if (char? key) (char->integer key) -1)
+                           (if (vl_key-press-event-pressed? ev) 1 0))))]
+        [else (log/warning "valand-fdesc: Unhandled keyboard event: " ev)])))
   (define (valand-ioctl process req *arg)
     (cond ((eqv? req VALAND_SIMPLE_SURFACE)
            (cond (app-surface
