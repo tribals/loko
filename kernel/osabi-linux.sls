@@ -490,6 +490,36 @@
                   (log/warning "TODO: more seek modes: " whence)
                   (- EINVAL)))))))
 
+(define (linux-fstat pt ustate process fdesc *statbuf)
+  (define (major x)
+    (fxior
+     (fxand (fxarithmetic-shift-right x 32) #xfffff000)
+     (fxand (fxarithmetic-shift-right x 8)  #x00000fff)))
+  (define (minor x)
+    (fxior
+     (fxand (fxarithmetic-shift-right x 12) #xffffff00)
+     (fxand x                               #x000000ff)))
+  (define (makedev x y)
+    (fxior
+     (fxarithmetic-shift-left (fxand x #xfffff000) 32)
+     (fxarithmetic-shift-left (fxand x #x00000fff)  8)
+     (fxarithmetic-shift-left (fxand y #xffffff00) 12)
+     (fxand y #x000000ff)))
+  (cond
+    ((not fdesc)
+     (- EBADFD))
+    ((channel? fdesc)
+     (let ((bv (make-bytevector sizeof-stat 0)))
+       ;; Just enough to make glibc believe it's a tty
+       (bytevector-u64-native-set! bv offsetof-stat-st_dev (makedev 0 25))
+       (bytevector-u64-native-set! bv offsetof-stat-st_mode S_IFCHR)
+       (bytevector-u64-native-set! bv offsetof-stat-st_rdev (makedev 136 0))
+       (log/warning "stat !! " bv)
+       (copy-to-user pt *statbuf bv)
+       0))
+    (else                               ;TODO
+     (- ENOSYS))))
+
 (define (wrap-output-port output-port ch)
   (spawn-fiber (lambda ()
                  (define (read! bv start count)
@@ -535,6 +565,7 @@
                        (put-message resp-ch buf)
                        (lp kept))))]))))))
 
+;; TODO: Pass through -EFAULT properly
 (define (copy-from-user pt addr len)
   (let ((umem (open-user-memory-input-port pt)))
     (set-port-position! umem addr)
@@ -543,6 +574,7 @@
              bv)
             (else #f)))))
 
+;; TODO: Pass through -EFAULT properly
 (define (copy-to-user pt addr bv)
   (let ((umem (open-user-memory-output-port pt)))
     (set-port-position! umem addr)
@@ -1019,6 +1051,13 @@
            ((eqv? rax __NR_faccessat)
             (put-mem-s61 (fx+ ustate USTATE:RAX)
                          (linux-faccessat pt ustate process arg0 arg1 arg2 arg3))
+            (process-resume pid)
+            (loop))
+
+           ((eqv? rax __NR_fstat)
+            (put-mem-s61 (fx+ ustate USTATE:RAX)
+                         (linux-fstat pt ustate process (hashtable-ref fds arg0 #f)
+                                      arg1))
             (process-resume pid)
             (loop))
 
