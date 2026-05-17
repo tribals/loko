@@ -360,15 +360,13 @@
       ;; An input event
       [('event . ev)
        (cond
-         ((and (key-press-event? ev) (eqv? (keyboard-event-char ev) #\+)
-               (enum-set=? (keyboard-event-mods ev) (modifier-set)))
+         ((and (key-press-event? ev) (eqv? (keyboard-event-char ev) #\+))
           (unless (eqv? visible-severity DEBUG)
             (set! visible-severity (fx+ visible-severity 1)))
           (print "Current log level: ")
           (println (severity->symbol visible-severity)))
 
-         ((and (key-press-event? ev) (eqv? (keyboard-event-char ev) #\-)
-               (enum-set=? (keyboard-event-mods ev) (modifier-set)))
+         ((and (key-press-event? ev) (eqv? (keyboard-event-char ev) #\-))
           (unless (eqv? visible-severity EMERGENCY)
             (set! visible-severity (fx- visible-severity 1)))
           (print "Current log level: ")
