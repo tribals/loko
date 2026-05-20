@@ -132,9 +132,8 @@
 
   (define &async-qh #f)
 
-
   ;; extended capabilities
-  (define eecp (fxand (fxarithmetic-shift-right hccparams 8) #x0f))
+  (define eecp (fxand (fxarithmetic-shift-right hccparams 8) #xff))
 
   (define (ConfigFlag-ref)
     (get-mem-u32 (fx+ regs #x40)))
@@ -972,12 +971,29 @@
   (define notify-ch (usb-controller-notify-channel controller))
 
   (define (disable-bios-ownership)
-    (when (fx>=? eecp #x40)
-      (let ([legacy-support (pci-get-u32 dev PCI-CFG-COMMAND (fx+ eecp USBLEGSUP))])
-        (when (fxtest legacy-support USBLEGSUP-HC-BIOS)
-          (log/info "EHCI has BIOS legacy support")
-          ;; TODO: claim the ownership
-          ))))
+    (let loop ([ext-cap-offs eecp]
+               [count (fxdiv 256 4)]
+               [owned? #f])
+      (let ([ext-cap (pci-get-u32 dev ext-cap-offs)])
+        (cond [(and (fxtest ext-cap USBLEGSUP-HC-BIOS)
+                    (fx=? (fxand ext-cap #xFF) 1)
+                    (fxpositive? count)
+                    (not owned?))
+               (pci-put-u8 dev (fx+ eecp 3) 1)
+               (set! owned? (do ([i 0 (fx+ i 1)]
+                                 [owned? #f])
+                                ((fx=? i 10) owned?)         
+                              (millisleep 10)
+                              (set! ext-cap (pci-get-u32 dev ext-cap-offs))
+                              (set! owned? (and (fxtest (fxnot ext-cap) USBLEGSUP-HC-BIOS)
+                                                (fxtest ext-cap USBLEGSUP-HC-OS)))))
+                (loop (fxand (fxarithmetic-shift-right ext-cap 8) #xFF)
+                      (fx- count 1)
+                      owned?)]
+              [else
+               (if owned?
+                   (log/info "Successfully taken ownership from the BIOS")
+                   (log/warn "Could not take ownership from the BIOS"))] ))))
 
   (define (reg-flush-writes)
     ;; So... should read something. Only on some busses/archs, where
