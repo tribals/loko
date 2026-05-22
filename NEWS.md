@@ -4,6 +4,19 @@ SPDX-FileCopyrightText: 2022 Gwen Weinholt
 SPDX-License-Identifier: EUPL-1.2+
 -->
 
+# Version 0.12.2
+
+* Implement SRFI 229
+* bin pc-repl: use 4MB ovmf pflash images if available
+* arch amd64: ACPI initialization failure is no longer critical
+* Remove kvm_memory_region (not present in Linux anymore)
+* Fix snarfing of errno descriptions
+* bin pc-repl: Make the repl window taller
+* srfi-270: Fix binary input/output ports
+* drivers: keymaps: add basic US keymap
+* drivers: keymaps: allow to change current keymap
+* pc-repl: make: replace fdisk by part-disk from fs-partitions
+
 # Version 0.12.1
 
 This is a bug fix release:
