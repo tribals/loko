@@ -51,6 +51,16 @@ The packages in [Akku](https://akkuscm.org) work for the most part.
 Packages that use require implementation-specific extensions are
 generally not yet ported to Loko.
 
+## Hardware support
+
+* Minimal EFI support to fetch ACPI and SMBIOS info
+* Networking (rtl8169, rtl8139, eepro100, e1000e, virtio-net, tuntap) with TCP/IP support.
+* Disk (ATA, ATAPI, SCSI, IDE, AHCI) drivers with FAT file system support.
+* Video (VESA VBE, Bochs graphics).
+* Serial (8250 UART).
+* PS/2 keyboard and mouse support.
+* USB stack with USB1.0 (UHCI), USB2.0 (EHCI), HID & mass storage support.
+
 ## Documentation
 
 [The Loko Scheme Developer's Manual](https://scheme.fail/manual/loko.html) is
