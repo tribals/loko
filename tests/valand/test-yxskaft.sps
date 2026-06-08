@@ -16,6 +16,10 @@
   (loko system unsafe)
   (loko system fibers)
   (loko system logging)
+  (only (loko drivers keyboard) make-keyboard-press-event)
+  (only (loko drivers mouse) make-mouse-motion-event
+                             make-mouse-press-event
+                             mouse-button-id->name)
   (struct pack))
 
 (current-log-callback
@@ -88,9 +92,8 @@
     (vl_surface-damage! mouse-surface)
     (vl_display-refill-z-buffer! the-display mouse-surface)))
 
-(let ((font-w 6)
-      (font-h 13))
-  (vl_buffer-draw-system-menu (vl_surface-buffer menusurf) font font-w font-h)
+(let ()
+  (vl_buffer-draw-system-menu (vl_surface-buffer menusurf))
   (vl_surface-damage! menusurf))
 
 ;;; Do some semi-interactive nonsense
@@ -123,28 +126,26 @@
               ((keyboard-event? e)
                ;; FIXME: Convert the event to USB HID (page, usage,
                ;; modifiers).
-               (let ((e (vector (if (keyboard-event-press? e) 'make 'break)
-                                (keyboard-event-char e)
-                                (keyboard-event-modifiers e)
-                                e)))
+               (let ((e (make-keyboard-press-event (not (keyboard-event-press? e))
+                                e #f #f #f #f (keyboard-event-char e))))
                  (vl_player-handle-keyboard-input player e)))
 
               ((mouse-event-motion? e)
                (let ((x (mouse-event-x e))
                      (y (mouse-event-y e)))
-                 (vl_player-handle-mouse-input player (vector 'motion 'abs x y #f))))
+                 (vl_player-handle-mouse-input player (make-mouse-motion-event x y 0 #f))))
 
               ((mouse-event-press? e)
                (let ((x (mouse-event-x e))
                      (y (mouse-event-y e))
                      (button (mouse-event-button e)))
-                 (vl_player-handle-mouse-input player (vector 'press 'abs x y button #f))))
+                 (vl_player-handle-mouse-input player (make-mouse-press-event button (mouse-button-id->name button) #f))))
 
               ((mouse-event-release? e)
                (let ((x (mouse-event-x e))
                      (y (mouse-event-y e))
                      (button (mouse-event-button e)))
-                 (vl_player-handle-mouse-input player (vector 'release 'abs x y button #f))))
+                 (vl_player-handle-mouse-input player (make-mouse-press-event button (mouse-button-id->name button) #t))))
 
               ((delete-window-event? e)
                (destroy-simple-window window)

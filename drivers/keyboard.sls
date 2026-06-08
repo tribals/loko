@@ -13,6 +13,7 @@
 
 (library (loko drivers keyboard)
   (export
+    make-keyboard-press-event
     keyboard-press-event?
     keyboard-press-event-released?
     keyboard-press-event-pressed?
