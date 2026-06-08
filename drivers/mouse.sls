@@ -17,6 +17,7 @@
     mouse-event-channel
     mouse-command-channel
 
+    make-mouse-press-event
     mouse-press-event?
     ;; the value is from the USB HID Page Button (0x9)
     mouse-press-event-button-id
@@ -25,6 +26,9 @@
     mouse-press-event-released?
     mouse-press-event-pressed?
 
+    mouse-button-id->name
+
+    make-mouse-motion-event
     mouse-motion-event?
     mouse-motion-event-x
     mouse-motion-event-y
@@ -75,7 +79,7 @@
          manager-mouse)))))
 
 ;; TODO: Make it possible to remap the buttons
-(define (button-id->name id)
+(define (mouse-button-id->name id)
   (case id
     ((1) 'ButtonLeft)
     ((2) 'ButtonRight)
@@ -131,7 +135,7 @@
                   (let* ((button (bitwise-first-bit-set button-changes))
                          (released? (if (bitwise-bit-set? buttons button) #f #t))
                          (button-id (fx+ button 1))
-                         (button-name (button-id->name button-id)))
+                         (button-name (mouse-button-id->name button-id)))
                     (put-message (mouse-event-channel manager-mouse) (make-mouse-press-event button-id button-name released?))
                     (lp (bitwise-and button-changes
                                      (bitwise-not
