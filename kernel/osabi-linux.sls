@@ -36,6 +36,7 @@
     (loko queues)
     (loko kernel binfmt-elf)
     (only (loko) port-buffer-mode-set! loko-version parameterize)
+    (only (loko runtime utils) string-split last)
     (only (loko runtime scheduler) pid-id)
 
     (loko arch amd64 pc-ustate)
@@ -70,7 +71,8 @@
 
 (define-record-type *nix-process
   (sealed #t)
-  (fields pid
+  (fields path
+          pid
           page-table
           ustate
           (mutable brk)
@@ -629,7 +631,10 @@
                       ;; FIXME: use the dimensions from the request
                       (let ((window (vl_display-allocate-user-surface disp format
                                                                       30 500
-                                                                      resx resy)))
+                                                                      resx resy))
+                            (filename (last (string-split (*nix-process-path process)
+                                                          #\/))) )
+                        (vl_surface-property-set! window 'NAME filename)
                         (vl_display-add-window-surface! disp window)
                         (vl_surface-draw-simple-decorations window)
                         (vl_surface-input-callbacks-set! window
@@ -852,7 +857,7 @@
 
         #f))))
 
-(define (handle-linux-process pid pt ustate fds valand-display)
+(define (handle-linux-process path pid pt ustate fds valand-display)
   ;; FIXME: Find the program break automatically. On the first brk()
   ;; call, scan below the stack. Or something. It's not well defined
   ;; and even Linux gives weird results when Loko calls brk().
@@ -861,7 +866,7 @@
           (mmap-start #x3000000000)
           (sigactions (make-vector 32 (pack "qqqq" SIG_DFL 0 0 0)))
           (sigaltstack #f))
-      (make-*nix-process pid pt ustate brk brk fds mmap-start valand-display
+      (make-*nix-process path pid pt ustate brk brk fds mmap-start valand-display
                          sigactions sigaltstack)))
   (define (loop)
     (match (perform-operation (wait-process-operation pid))
@@ -1154,5 +1159,5 @@
        (parameterize ([current-log-fields
                        (append `(_PID ,(pid-id pid) _EXE ,path)
                                (current-log-fields))])
-         (handle-linux-process pid pt ustate fds valand-display))))
+         (handle-linux-process path pid pt ustate fds valand-display))))
     pid)))
