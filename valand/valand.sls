@@ -40,6 +40,8 @@
     DECORATION-BOTTOM
     DECORATION-LEFT
 
+    format-bytes-per-pixel
+
     vl_mouse-motion-event?
     vl_mouse-motion-event-x
     vl_mouse-motion-event-y
@@ -87,12 +89,14 @@
     vl_surface-buffer
     vl_surface-width
     vl_surface-height
-    vl_surface-location
+    vl_surface-location vl_surface-location-x vl_surface-location-y
     vl_surface-damage!
     (rename (vl_surface-decorations* vl_surface-decorations))
     vl_surface-property
     vl_surface-property-set!
     vl_surface-input-callbacks-set!
+    vl_surface-display
+    vl_surface-destroy!
 
     ;; A pointer is a basically a mouse pointer.
     make-vl_pointer
@@ -254,7 +258,8 @@
           properties
           (mutable mouse-cb)
           (mutable keyboard-cb)
-          (mutable node))
+          (mutable node)
+          (mutable display))
   (protocol
    (lambda (p)
      (lambda (id buffer x y decorations)
@@ -273,7 +278,7 @@
                (mouse-cb #f)
                (keyboard-cb #f))
            (p id buffer dmg geom decorations properties
-              mouse-cb keyboard-cb #f)))))))
+              mouse-cb keyboard-cb #f #f)))))))
 
 (define (vl_surface-property surf name)
   (assert (symbol? name))
@@ -438,6 +443,14 @@
   (let ((geom (vl_surface-geometry surf)))
     (values (rect-x geom)
             (rect-y geom))))
+
+(define (vl_surface-location-x surf)
+  (let ((geom (vl_surface-geometry surf)))
+    (rect-x geom)))
+
+(define (vl_surface-location-y surf)
+  (let ((geom (vl_surface-geometry surf)))
+    (rect-y geom)))
 
 ;; Returns a vector of the surface's four decoration surfaces, or #f
 ;; if there aren't any.
@@ -684,6 +697,15 @@
                         (rect-w-set! dmg rw)
                         (rect-h-set! dmg rh))))))))))))))
 
+(define (vl_surface-destroy! surf)
+  (let* ([disp (vl_surface-display surf)]
+         [buf (vl_surface-buffer surf)]
+         [prev-node (dnode-prev (vl_surface-node surf))]
+         [prev (and prev-node (dnode-data prev-node))])
+    (vl_display-remove-surface! disp surf)
+    (vl_display-move-surface! disp surf 0 0)
+    (dma-free (vl_buffer-&data buf)) ))
+
 ;; Loop over the surfaces and, if the damaging surface covers one of
 ;; them, then place damage in that place.
 (define (damage-overlapping-surfaces disp damaging-surf)
@@ -885,10 +907,12 @@
                                      (dlist-tail (vl_display-surfaces disp))
                                      surface)))
     (vl_surface-node-set! surface dnode)
+    (vl_surface-display-set! surface disp)
     (when (vl_surface-decorations surface)
       (vl_surface-insert-decorations! surface disp))))
 
 (define (vl_display-remove-surface! disp surface)
+  (vl_surface-display-set! surface #f)
   (when (vl_surface-decorations surface)
     (vl_surface-remove-decorations! surface disp))
   (dlist-remove! (vl_display-surfaces disp) (vl_surface-node surface)))
@@ -1089,42 +1113,30 @@
                (button (mouse-press-event-button e)))
            (when surf
              (vl_player-focus-surface! player surf)
-             (cond
-               ((vl_surface-property surf 'DECORATING)
-                ;; Mouse events on decorations are never passed
-                ;; through to the surface.
-                (when (eqv? button 'ButtonLeft)
-                  (cond
-                    ((vl_player-focus player) =>
-                     (lambda (surf)
-                       (let-values ([(sx sy) (vl_surface-location surf)])
-                         ;; Record where the relative coordinate
-                         ;; where mouse hit the surface.
-                         (let ((moving (vector (fx- sx x) (fx- sy y) surf)))
-                           (vl_player-moving-set! player moving))))))))
-               (else
-                (let ((e^ (make-vl_mouse-press-event x y button-id button #f e)))
-                  (vl_surface-enqueue-mouse-input surf e^))))))]
+             (when (and (eqv? button 'ButtonLeft) (vl_surface-property surf 'DECORATING))
+               (cond
+                 ((vl_player-focus player) =>
+                  (lambda (surf)
+                    (let-values ([(sx sy) (vl_surface-location surf)])
+                      ;; Record where the relative coordinate
+                      ;; where mouse hit the surface.
+                      (let ((moving (vector (fx- sx x) (fx- sy y) surf)))
+                        (vl_player-moving-set! player moving)))))))
+             (let ((e^ (make-vl_mouse-press-event x y button-id button #f e)))
+               (vl_surface-enqueue-mouse-input surf e^))))]
 
         [(and (mouse-press-event? e) (mouse-press-event-released? e))
          (let ((button-id (mouse-press-event-button-id e))
                (button (mouse-press-event-button e)))
-           (cond
-             ((and (vl_player-moving player)
-                   (eqv? button 'ButtonLeft))
-              ;; Stop surface movement
-              (vl_player-moving-set! player #f))
-             (else
-              (let ((surf (vl_display-find/xy disp x y)))
-                (when surf
-                  (cond
-                    ((vl_surface-property surf 'DECORATING)
-                     ;; Mouse events on decorations are never passed
-                     ;; through to the surface.
-                     #f)
-                    (else
-                     (let ((e^ (make-vl_mouse-press-event x y button-id button #t e)))
-                       (vl_surface-enqueue-mouse-input surf e^)))))))))]))))
+           (when (and (vl_player-moving player)
+                 (eqv? button 'ButtonLeft))
+             ;; Stop surface movement
+             (vl_player-moving-set! player #f))
+           (cond ((vl_display-find/xy disp x y) =>
+                  (lambda (surf)
+                    (when (vl_surface-mouse-cb surf)
+                      (let ((e^ (make-vl_mouse-press-event x y button-id button #t e)))
+                        (vl_surface-enqueue-mouse-input surf e^))))) ))]))))
 
 (define (vl_player-handle-keyboard-input player e)
   (cond
