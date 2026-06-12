@@ -10,6 +10,7 @@ SUBDIRS = \
   lspci \
   lsusb \
   ps2demo \
+  tcp-on-tap \
   video \
   web-server
 

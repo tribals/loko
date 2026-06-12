@@ -1,0 +1,9 @@
+#!r6rs ; -*- mode: scheme; coding: utf-8 -*-
+(import (akku format manifest))
+
+(akku-package ("loko-tcp-on-tap" "0.0.0-alpha.0")
+  (synopsis "Sample for Loko: TCP/IP on a Linux tap interface")
+  (authors "Gwen Weinholt")
+  (license "EUPL-1.2+")
+  (depends)
+)
