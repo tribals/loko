@@ -2049,7 +2049,7 @@ complex?, so no flag is needed.
      (assertion-violation who "Expected a real number" x))))
 
 (define (ceiling x)
-  (define who 'floor)
+  (define who 'ceiling)
   (cond
     ((flonum? x) (flceiling x))
     ((fixnum? x) x)
