@@ -333,7 +333,7 @@
         (let loop ( (x-cur  (let* ( (wBits        (fxlength k))
                                     (wDoubleBits  (fxarithmetic-shift-right wBits 1)) )
                               (fxarithmetic-shift-left 1 (if (fxeven? wBits) wDoubleBits (fx+ 1 wDoubleBits))) ))
-                    (x-last (fx+ 1 k))  )
+                    (x-last (greatest-fixnum))  )
           (if (fx>=? x-cur x-last)
             (values x-last (fx- k (fx* x-last x-last)))  ; we are done or stepping back again => return what we've got
             (let ( (x-next (fxarithmetic-shift-right  (fx+ x-cur (fxdiv k x-cur))  1))  )
