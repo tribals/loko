@@ -161,7 +161,9 @@
                      (acpi-validate-table &xsdt)
                      (acpi-search-rsdt &xsdt 8))
                 '())
-            (or (and (not (eqv? 0 &rsdt))
+            ;; An ACPI-compatible OS must use the XSDT if present.
+            (or (and (eqv? 0 &xsdt)
+                     (not (eqv? 0 &rsdt))
                      (acpi-validate-table &rsdt)
                      (acpi-search-rsdt &rsdt 4))
                 '()))))
