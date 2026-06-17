@@ -30,6 +30,8 @@
     (loko arch amd64 pc-acpi)
     (loko drivers dmi)
     (loko drivers utils)
+    (loko drivers pci)
+    (only (loko drivers acpi aml) aml-os-handler-set! make-aml-os-handler)
     (loko drivers acpi platform)
     (loko drivers uart ns8250))
 
@@ -46,12 +48,22 @@
   (let ((tables (pc-acpi-enumerate-tables (get-acpi-address))))
     ;; Switch to I/O APIC, get the PCI routing table, do other
     ;; initialization.
-    '
     (guard (exn
             ((serious-condition? exn)
              (send-log CRITICAL "Failed to initialize ACPI"
                        'EXCEPTION exn)))
-      (acpi-initialize-board tables 'apic))))
+      (aml-os-handler-set!
+        (make-aml-os-handler
+          ;; pci-conf-access
+          (lambda (bus dev func reg bits)
+            (let ((sel (make-pci-selector bus dev func)))
+              (case bits
+                ((8) (pci-get-conf-u8 sel reg))
+                ((16) (pci-get-conf-u16 sel reg))
+                ((32) (pci-get-conf-u32 sel reg))
+                (else
+                  (error 'pc-aml-os-handler "Bad PCI read size" bits)))))))
+      #;(acpi-initialize-board tables 'apic))))
 
 (define (pc-com1-setup)
   ;; Start standard input/output on COM1

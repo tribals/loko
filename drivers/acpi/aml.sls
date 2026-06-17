@@ -11,6 +11,10 @@
 
 (library (loko drivers acpi aml)
   (export
+    make-aml-os-handler
+    aml-os-handler?
+    aml-os-handler-set!
+
     aml-eval
     aml-load-ports
     aml-get-term
@@ -43,10 +47,7 @@
     (loko drivers acpi resources)
     (loko drivers acpi tables)
     (loko system fibers)
-    (loko system logging)
-    ;; For direct hardware access
-    (loko drivers pci)
-    (loko system unsafe))
+    (loko system logging))
 
 (define *debug* #f)
 
@@ -65,6 +66,14 @@
 (define (log/error . x*) (log/x ERROR x*))
 (define (log/warn . x*) (log/x WARNING x*))
 (define (log/critical . x*) (log/x CRITICAL x*))
+
+(define-record-type aml-os-handler
+  (fields pci-conf-access))
+
+(define os-handler #f)
+
+(define (aml-os-handler-set! handler)
+  (set! os-handler handler))
 
 ;;; AML namespace & object types
 
@@ -1100,13 +1109,16 @@
                          (list region-space offset length)))
               (cond
                 ((eqv? region-space PCI_Config)
-                 (let* ((dev^ (var-parent opregion))
+                 (when (or (not os-handler)
+                           (not (aml-os-handler-pci-conf-access os-handler)))
+                   (error '->integer "Missing PCI configuration space OS handler"))
+                 (let* ((pci-conf-access (aml-os-handler-pci-conf-access os-handler))
+                        (dev^ (var-parent opregion))
                         #;(bus^ (var-parent dev^))
                         (bus 0 #; (->integer (aml-eval bus^ `(Call (name "_ADR")))))
                         (dev/func (->integer (aml-eval dev^ `(Call (name "_ADR")))))
                         (dev (bitwise-bit-field dev/func 16 32))
-                        (func (bitwise-bit-field dev/func 0 16))
-                        (sel (make-pci-selector bus dev func)))
+                        (func (bitwise-bit-field dev/func 0 16)))
                    (cond
                      ((not (eqv? 0 (fxmod bitidx 8)))
                       (error '->integer "Unaligned PCI configuration space FieldUnit" bitidx))
@@ -1114,12 +1126,7 @@
                       (let ((reg (fx+ offset (fxdiv bitidx 8))))
                         (unless (fx<=? 0 (fxdiv (fx+ bitidx numbits) 8) length)
                           (error '->integer "Out of range PCI read"))
-                        (case numbits
-                          ((8) (pci-get-conf-u8 sel reg))
-                          ((16) (pci-get-conf-u16 sel reg))
-                          ((32) (pci-get-conf-u32 sel reg))
-                          (else
-                           (error '->integer "Bad PCI read size" numbits))))))))
+                        (pci-conf-access bus dev func reg numbits))))))
                 (else
                  (error '->integer "Unimplemented region space" region-space))))))
          (else
