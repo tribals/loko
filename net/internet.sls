@@ -379,7 +379,9 @@
             ((eqv? i 16) sum)))))
 
 (define (ip-native-checksum-finish sum)
-  (fxxor #xffff (fxand #xffff (fx+ (fxarithmetic-shift-right sum 16) sum))))
+  (let* ((s1 (fx+ (fxand sum #xFFFF) (fxarithmetic-shift-right sum 16)))
+         (s2 (fx+ (fxand s1 #xFFFF) (fxarithmetic-shift-right s1 16))))
+    (fxxor #xFFFF s2)))
 
 (define (ip-native-ipv4-pseudo-checksum sum src dst len proto)
   (let ((bv (make-bytevector 12)))
