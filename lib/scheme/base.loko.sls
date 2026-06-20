@@ -68,8 +68,11 @@
                     current-output-port
                     current-error-port
                     current-input-port
-                    textual-port? binary-port?)
+                    textual-port? binary-port?
+                    real?)
             (open-string-input-port open-input-string))
+    (rename (only (rnrs) real-valued?)
+            (real-valued? real?))
     (prefix (rnrs) r6:)
     (only (rnrs bytevectors) u8-list->bytevector)
     (only (rnrs control) case-lambda)
