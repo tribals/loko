@@ -11,11 +11,12 @@ license of the project.
 
 Use one of these options:
 
-1. Open a merge request on GitLab (https://gitlab.com/weinholt/loko); or
+1. Open a merge request on GitLab (https://gitlab.com/weinholt/loko).
+   This is preferred.
 
 2. Push your code to any public git repository and
    email [bugs@scheme.fail](mailto:bugs@scheme.fail) asking for a
-   branch to be merged; or
+   branch to be merged. Less convenient for most people.
 
 3. Use `git format-patch` and email it
    to [bugs@scheme.fail](mailto:bugs@scheme.fail).
@@ -29,6 +30,12 @@ anywhere then you can add it to the `contrib/` directory.
 
 # Issues
 
-There may be an issue tracker at <https://gitlab.com/weinholt/loko>,
-but please instead use channels where issues nobody cares about can be
-lost in the mists of time.
+Please submit issues to <https://gitlab.com/weinholt/loko>.
+
+# Contributors using LLMs
+
+Contributions written by LLMs are currently not welcome. There are
+many ways to use an LLM that do not result in code contributions and,
+if you like using LLMs, then you may like to explore some of those
+uses instead. Examples include bug hunting, generating overviews of
+the code, and automated testing.
