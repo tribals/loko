@@ -720,7 +720,11 @@ complex?, so no flag is needed.
             (let ((r (p-uinteger)))
               (let ((t (get-token)))
                 (cond ((pair? t)
-                       (parse-float (or r 0) t 'TODO (p-suffix)))
+                       (cond ((or r (not (fx=? (car t) (cdr t))))
+                              (parse-float (or r 0) t 'TODO (p-suffix)))
+                             (else
+                              (unget-token t)
+                              #f)))
                       (else
                        (unget-token t)
                        (let ((s (p-suffix)))
