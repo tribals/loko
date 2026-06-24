@@ -1040,7 +1040,7 @@
                 ;; dominators of the predecessors of cblk.
                 (set-bblk-doms! cblk doms)
                 (lp (gap-next bblk* i)
-                    (bitwise-ior (bitwise-xor doms old))
+                    (bitwise-ior changes (bitwise-xor doms old))
                     #;
                     (or changes (not (bvector=? doms old))))))))
       ;; Find natural loops
