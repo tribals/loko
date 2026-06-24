@@ -9,17 +9,15 @@ SPDX-License-Identifier: EUPL-1.2+
 Contributions are accepted under the terms of the EUPL, the main
 license of the project.
 
+Discussions happen on the mailing list. You can subscribe by
+visiting <https://lists.scheme.fail>.
+
 Use one of these options:
 
 1. Open a merge request on GitLab (https://gitlab.com/weinholt/loko).
    This is preferred.
 
-2. Push your code to any public git repository and
-   email [bugs@scheme.fail](mailto:bugs@scheme.fail) asking for a
-   branch to be merged. Less convenient for most people.
-
-3. Use `git format-patch` and email it
-   to [bugs@scheme.fail](mailto:bugs@scheme.fail).
+2. Use `git format-patch` and email it to the mailing list.
 
 This project follows
 the [REUSE specification](https://reuse.software/). Please run `reuse
@@ -30,7 +28,8 @@ anywhere then you can add it to the `contrib/` directory.
 
 # Issues
 
-Please submit issues to <https://gitlab.com/weinholt/loko>.
+Please submit issues to <https://gitlab.com/weinholt/loko> or to the
+mailing list.
 
 # Contributors using LLMs
 

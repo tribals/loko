@@ -80,13 +80,17 @@ the manual.
 
 ## Resources
 
+Discussions happen on the mailing list. You can subscribe by
+visiting <https://lists.scheme.fail>.
+
+Other resources:
+
 * The [Loko Scheme](https://scheme.fail/) website.
-* The IRC channel `#loko` on [Libera.Chat](https://libera.chat/), but
-  `#scheme` also works if the subject is about Scheme in general.
+* [Loko Scheme on GitLab](https://gitlab.com/weinholt/loko).
+* The IRC channel `#scheme` on [Libera.Chat](https://libera.chat/).
 * The Usenet group comp.lang.scheme, available through any Usenet
   provider,
   e.g. [Eternal September](https://www.eternal-september.org/).
-* [Loko Scheme on GitLab](https://gitlab.com/weinholt/loko).
 
 ## Troubleshooting
 
@@ -94,9 +98,8 @@ the manual.
   '... the system does not support #AC', then see section 2.2.2 
   [Running inside a virtual machine](https://scheme.fail/manual/loko.html#Running-inside-a-virtual-machine").
 
-
 ## License
 
-Copyright © 2019-2022 Gwen Weinholt
+Copyright © 2019-2026 Gwen Weinholt
 
 Licensed under the [EUPL-1.2-or-later](https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12).
