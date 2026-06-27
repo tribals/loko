@@ -1,8 +1,66 @@
 <!--
-SPDX-FileCopyrightText: 2022 Gwen Weinholt
+SPDX-FileCopyrightText: 2022-2026 Gwen Weinholt
 
 SPDX-License-Identifier: EUPL-1.2+
 -->
+
+# Version 0.13.0
+
+This version fixes bugs, improves performance and adds features.
+
+We have a new mailing list, see: <https://lists.scheme.fail>. It is a
+single list for both developers and users; more may be added later
+when necessary.
+
+Thanks to Vadym Kochan, Gunnar Bernhardt and guberatsie for
+contributing to this release.
+
+## Compiler
+
+* Fixed miscompilation due to bad type inference on `bitwise-and`.
+* Fixed `include-library-declarations` to consider relative path.
+* Better error info is reported while parsing exports.
+
+## Runtime
+
+* Fixed R7RS `real?` for inexact compnums.
+* Fixed `(string->number ".")` which was returning 0.0.
+
+## Drivers
+
+* Added support for EHCI USB controllers (USB 2.0). This vastly
+  improves USB support for more modern hardware.
+* New Intel e1000e network card driver.
+* New DMA pool data structure.
+* Input events are now based on record types.
+* Fixed the PS/2 keyboard driver on modern laptops.
+
+## Networking
+
+* There is a new `tcp-on-tap` sample that brings up the TCP/IP stack on
+  a Linux tap device, for easier testing.
+* Fixed a bug in the IP checksum calculation which gave 0.01% packet
+  loss when ping flooding the host.
+
+There are currently bugs that wedge the TCP/IP.
+
+## PC Repl
+
+* Use multiboot2 for its EFI support.
+* Mount the root filesystem by label name.
+* Use the en/us keymap by default. (Used to be a sv/fi keymap).
+
+## Valand
+
+* The focused surface goes to the top.
+* Added a simple font API.
+* Draw window titles.
+
+## Architecture support (amd64)
+
+* Multiboot2 support has been added.
+* Fixes for how the ACPI information is located at boot.
+* Fixed hang on ThinkPad 470p during the setup of COM1.
 
 # Version 0.12.2
 
