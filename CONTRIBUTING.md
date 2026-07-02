@@ -14,8 +14,7 @@ visiting <https://lists.scheme.fail>.
 
 Use one of these options:
 
-1. Open a merge request on GitLab (https://gitlab.com/weinholt/loko).
-   This is preferred.
+1. Open a merge request on GitLab (https://gitlab.com/weinholt/loko); or
 
 2. Use `git format-patch` and email it to the mailing list.
 
@@ -30,11 +29,3 @@ anywhere then you can add it to the `contrib/` directory.
 
 Please submit issues to <https://gitlab.com/weinholt/loko> or to the
 mailing list.
-
-# Contributors using LLMs
-
-Contributions written by LLMs are currently not welcome. There are
-many ways to use an LLM that do not result in code contributions and,
-if you like using LLMs, then you may like to explore some of those
-uses instead. Examples include bug hunting, generating overviews of
-the code, and automated testing.
