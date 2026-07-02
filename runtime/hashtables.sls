@@ -169,7 +169,7 @@
 (define (hashmod x len)
   (if (fixnum? x)
       (fxmod x len)
-      (fxmod (bitwise-bit-field 0 32) len)))
+      (fxmod (bitwise-bit-field x 0 32) len)))
 
 ;; This is invoked with the old vector and a new vector. It computes
 ;; new hashes for all the keys and inserts them in the new vector.
