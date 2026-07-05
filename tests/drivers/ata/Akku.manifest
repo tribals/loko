@@ -1,0 +1,9 @@
+#!r6rs ; -*- mode: scheme; coding: utf-8 -*-
+(import (akku format manifest))
+
+(akku-package ("loko-test-drivers-ata" "0.0.0-alpha.0")
+  (synopsis "Loko sample that tests the ATA drivers")
+  (authors "Gwen Weinholt")
+  (license "EUPL-1.2+")
+  (depends)
+)
