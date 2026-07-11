@@ -157,6 +157,8 @@
 ;;; ATA commands
 
 (define (make-inputs feature sector-count lba device command)
+  ;; XXX: device is a 16-bit field in ATA8-ACS. The upper 8 bits are
+  ;; the ones that are used everywhere.
   (vector feature sector-count lba device command))
 
 (define (make-cmd-dev-diag inputs)
@@ -241,9 +243,9 @@
 ;; ata-SET-MULTIPLE-MODE
 
 (define (ata-WRITE-DMA dev lba sectors data)
-  (assert (fx<=? 1 sectors 65536))
+  (assert (fx<=? 1 sectors 256))
   (assert (eqv? lba (fxbit-field lba 0 28)))
-  (let ((sector-count (if (eqv? sectors 65536) 0 sectors)))
+  (let ((sector-count (if (eqv? sectors 256) 0 sectors)))
     (make-cmd-dma-data-out data
                            (make-inputs 0 sector-count lba
                                         (fxarithmetic-shift-left ata-device-LBA 8)

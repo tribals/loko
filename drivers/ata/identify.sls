@@ -91,7 +91,7 @@
            number-sectors-64)
           ((not (eqv? number-sectors-32 0))
            number-sectors-32)
-          ((word-bit-set? 53 0)
+          ((word-bit-set? block 53 0)
            number-sectors-legacy)
           (else 0))))
 

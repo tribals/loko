@@ -18,7 +18,8 @@
   (import
     (rnrs (6))
     (struct pack)
-    (loko match))
+    (loko match)
+    (loko drivers ata core))
 
 ;; Constants for the FIS type field. Many of these are only observed
 ;; on the wire.
@@ -36,20 +37,25 @@
 (define (make-FIS-register-host->dev pm-port command-update? command
                                      features lba device count
                                      icc control auxiliary)
-  (pack "<5L"
-        (fxior FIS:host->dev:register
-               (if command-update? (expt 2 15) 0)
-               (fxarithmetic-shift-left pm-port 8)
-               (fxarithmetic-shift-left command 16)
-               (fxarithmetic-shift-left (fxbit-field features 0 8) 24))
-        (fxior (fxbit-field lba 0 24)
-               (fxarithmetic-shift-left (fxbit-field device 8 16) 24))
-        (fxior (fxbit-field lba 24 48)
-               (fxarithmetic-shift-left (fxbit-field features 8 16) 24))
-        (fxior count
-               (fxarithmetic-shift-left icc 16)
-               (fxarithmetic-shift-left control 24))
-        auxiliary))
+  (let* ((device (fxarithmetic-shift-right device 8))
+         (device (fxior (fxand device (fxnot ata-device-DRV))
+                        (if (eqv? 0 (fxand device ata-device-LBA))
+                            0
+                            (fxbit-field lba 24 28)))))
+    (pack "<5L"
+          (fxior FIS:host->dev:register
+                 (if command-update? (expt 2 15) 0)
+                 (fxarithmetic-shift-left pm-port 8)
+                 (fxarithmetic-shift-left command 16)
+                 (fxarithmetic-shift-left (fxbit-field features 0 8) 24))
+          (fxior (fxbit-field lba 0 24)
+                 (fxarithmetic-shift-left device 24))
+          (fxior (fxbit-field lba 24 48)
+                 (fxarithmetic-shift-left (fxbit-field features 8 16) 24))
+          (fxior count
+                 (fxarithmetic-shift-left icc 16)
+                 (fxarithmetic-shift-left control 24))
+          auxiliary)))
 
 ;; Take an ACS command and convert it to a FIS.
 (define (ata-command-FIS cmd pm-port)
