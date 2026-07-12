@@ -125,7 +125,7 @@ fonts:
 	.akku/env loko --program tools/bdf2sls.sps lib/font/8x13.bdf '(loko font font-8x13)' > lib/font/font-8x13.sls
 	.akku/env loko --program tools/bdf2sls.sps lib/font/6x13.bdf '(loko font font-6x13)' > lib/font/font-6x13.sls
 
-dist: loko-$(VERSION).tar.gz
+dist: loko-$(VERSION).tar.xz
 
 loko-$(VERSION).tar:
 	git archive --format=tar --prefix=loko-$(VERSION)/ $(DIST_TREEISH) > loko-$(VERSION).tar
@@ -147,19 +147,19 @@ loko-$(VERSION).tar:
 	   loko-$(VERSION)/.akku/lib )
 	rm -rf dist
 
-loko-$(VERSION).tar.gz: loko-$(VERSION).tar
-	gzip -v9 < $< > $@
+loko-$(VERSION).tar.xz: loko-$(VERSION).tar
+	xz -v9 < $< > $@
 
 .INTERMEDIATE: loko-$(VERSION).tar
 
-distimg: loko-hdd-$(VERSION).img.gz
+distimg: loko-hdd-$(VERSION).img.xz
 
 loko-hdd-$(VERSION).img: loko
 	make -C bin/pc-repl loko-hdd.img EMBED_SRC="$(EMBED_SRC)"
 	ln bin/pc-repl/loko-hdd.img $@
 
-loko-hdd-$(VERSION).img.gz: loko-hdd-$(VERSION).img
-	gzip -v9 < $< > $@
+loko-hdd-$(VERSION).img.xz: loko-hdd-$(VERSION).img
+	xz -v9 < $< > $@
 
 .INTERMEDIATE: loko-hdd-$(VERSION).img
 

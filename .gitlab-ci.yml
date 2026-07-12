@@ -36,12 +36,12 @@ dist:
   stage: build
   interruptible: true
   before_script:
-    - apk add --no-cache make tar
+    - apk add --no-cache make tar xz
   script:
     - make dist
   artifacts:
     paths:
-      - loko-*.tar.gz
+      - loko-*.tar.xz
 
 # Build a bootable hard drive image. This also embeds SYSLINUX in the
 # image, which is GPL'd.
@@ -54,17 +54,17 @@ dist_hdd_img:
   needs: ["dist"]
   before_script:
     - sed 's/^deb /deb-src /' < /etc/apt/sources.list >> /etc/apt/sources.list
-    - apt update && apt -y --no-install-recommends install make syslinux syslinux-common fdisk
+    - apt update && apt -y --no-install-recommends install make syslinux syslinux-common fdisk xz-utils
   script:
     - apt-get source -d syslinux
-    - tar -xzf loko-*.tar.gz && cd loko-*/
+    - tar -xaf loko-*.tar.xz && cd loko-*/
     - make
     - make install
-    - make distimg EMBED_SRC="$(echo $PWD/../loko-*.tar.gz $PWD/../syslinux*)"
-    - mv loko-hdd-*.gz ..
+    - make distimg EMBED_SRC="$(echo $PWD/../loko-*.tar.xz $PWD/../syslinux*)"
+    - mv loko-hdd-*.xz ..
   artifacts:
     paths:
-      - loko-hdd-*.gz
+      - loko-hdd-*.xz
 
 # Bootstrap a NetBSD build from Chez Scheme
 build_netbsd:
@@ -89,9 +89,9 @@ test_linux:
     GIT_STRATEGY: none
   needs: ["dist"]
   before_script:
-    - apt update && apt -y --no-install-recommends install make
+    - apt update && apt -y --no-install-recommends install make xz-utils
   script:
-    - tar -xzf loko-*.tar.gz && rm loko-*.tar.gz && cd loko-*
+    - tar -xaf loko-*.tar.xz && rm loko-*.tar.xz && cd loko-*
     - make
     - make install
     - .akku/env loko --compile tests/test-buddy.sps --output tests/test-buddy
@@ -111,7 +111,7 @@ test_linux:
 #   before_script:
 #     - apt update && apt -y --no-install-recommends install make
 #   script:
-#     - tar -xzf loko-*.tar.gz && rm loko-*.tar.gz && cd loko-*
+#     - tar -xaf loko-*.tar.xz && rm loko-*.tar.xz && cd loko-*
 #     - make config.sls DEFAULT_TARGET=netbsd GDB_AUTOLOAD_PATH=/usr/pkg/share/gdb/auto-load
 #     - make loko DEFAULT_TARGET=netbsd
 #     - mv loko ../loko.netbsd-amd64
@@ -139,7 +139,7 @@ test_built:
     - akku update
   script:
     - akku install
-    - (tar -xzf loko-*.tar.gz && rm loko-*.tar.gz && cd loko-* && make && make install)
+    - (tar -xaf loko-*.tar.xz && rm loko-*.tar.xz && cd loko-* && make && make install)
     - .akku/env loko --program tests/test-fibers.sps
     - .akku/env loko --compile tests/test-buddy.sps --output tests/test-buddy
     - tests/test-buddy
