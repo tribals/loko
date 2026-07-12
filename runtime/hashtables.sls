@@ -37,6 +37,7 @@
                   hashtable-clear!)
             sys:)
     (rnrs mutable-pairs)
+    (only (loko runtime arithmetic) int? ratnum? compnum? pcompnum? rcompnum? eqv=?)
     (only (loko runtime equal) eq-hash eqv-hash)
     (only (loko runtime utils) string-hash*)
     (only (loko system $primitives) $immsym? $object->fixnum $void?)
@@ -95,7 +96,7 @@
     ((k)
      (assert (and (integer? k) (exact? k) (not (negative? k))))
      (update-watermarks!
-      (make-hashtable (make-vector (ht-initial-size k) 0) 0 #f 'eqv? 'eqv-hash #t #f 0 0)))))
+      (make-hashtable (make-vector (ht-initial-size k) 0) 0 #f 'eqv? 'eqv-hash #t #t 0 0)))))
 
 (define make-general-hashtable
   (case-lambda
@@ -156,7 +157,7 @@
            (lp it (cdr it))))))
 
 ;; This should return #t if a GC does not change the result of eq-hash
-(define (immobile? x)
+(define (eq-immobile? x)
   ;; TODO: detect objects that do not live in the current heap
   (or (fixnum? x)
       (char? x)
@@ -164,7 +165,16 @@
       (eof-object? x)
       (null? x)
       (symbol? x)
+      (flonum? x)                       ;XXX: works due to unboxed flonums
       ($void? x)))
+
+(define (eqv-immobile? x)
+  ;; XXX: should match eqv-hash
+  (or (eq-immobile? x)
+      (int? x)
+      (ratnum? x)
+      (rcompnum? x)
+      (pcompnum? x)))
 
 (define (hashmod x len)
   (if (fixnum? x)
@@ -174,6 +184,9 @@
 ;; This is invoked with the old vector and a new vector. It computes
 ;; new hashes for all the keys and inserts them in the new vector.
 (define (rehash! ht iteration ov nv)
+  (define immobile? (if (eq? (hashtable-hash* ht) 'eqv-hash)
+                        eqv-immobile?
+                        eq-immobile?))
   (print ";;; rehashing")
   (let ((start-gc (collections))
         (hash (hashtable-hash ht)))
@@ -261,9 +274,12 @@
                             (vector-set! vals idx (cdr bucket))
                             (set-cdr! prev (cdr bucket)))
                         (hashtable-size-set! ht (fx- (hashtable-size ht) 1))
-                        (when (and (not gc) (hashtable-gc-sensitive? ht)
-                                   (not (immobile? key)))
-                          (hashtable-gc-count-set! ht start-gc))
+                        (letrec ((immobile? (if (eq? (hashtable-hash* ht) 'eqv-hash)
+                                                eqv-immobile?
+                                                eq-immobile?)))
+                          (when (and (not gc) (hashtable-gc-sensitive? ht)
+                                     (not (immobile? key)))
+                            (hashtable-gc-count-set! ht start-gc)))
                         (when (fx<? len (hashtable-low-watermark ht))
                           (rehash! ht 0 vals (make-vector (fxmax (ht-initial-size INITIAL-SIZE)
                                                                  (fxdiv len 2))
@@ -310,6 +326,9 @@
              (lp))
             (else
              (let ((bucket (alist-update! ht key proc default bucket)))
+               (define immobile? (if (eq? (hashtable-hash* ht) 'eqv-hash)
+                                     eqv-immobile?
+                                     eq-immobile?))
                (vector-set! vals idx bucket)
                (when (and (not gc) (hashtable-gc-sensitive? ht)
                           (not (immobile? key)))
