@@ -1,11 +1,11 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
 ;; SPDX-License-Identifier: MIT
 ;; Copyright © 2019, 2020 Gwen Weinholt
-#!r6rs
+; R7RS (!) library
 
 ;;; SRFI-170 (POSIX)
 
-(library (srfi :170 posix)
+(define-library (srfi :170 posix)
   (export
     posix-error? posix-error-name posix-error-message
 
@@ -77,12 +77,23 @@
     terminal?)
 
   (import
-    (rnrs (6))
-    (rename (srfi :170 compat)
-            (read-directory loko:read-directory)
-            (open-directory loko:open-directory)
-            (directory-files loko:directory-files))
-    (srfi :198 private))
+    (scheme base)
+    (only (rnrs (6))  case-lambda)
+    (srfi :198 private)
+  )
+  (cond-expand 
+    (loko-on-linux  (import (rename (srfi :170 linux)
+                           (read-directory loko:read-directory)
+                           (open-directory loko:open-directory)
+                           (directory-files loko:directory-files) )))
+    (loko-on-netbsd (import (rename (srfi :170 netbsd)
+                           (read-directory loko:read-directory)
+                           (open-directory loko:open-directory)
+                           (directory-files loko:directory-files) )))
+    ; no (else ...) here: Loko will abort with "no cond-expand clause is satisfied"
+  )
+
+  (begin
 
 (define posix-error? syscall-errno-condition?)
 (define posix-error-name condition-syscall-symbol)
@@ -101,4 +112,4 @@
     ((dirname)
      (loko:directory-files dirname))
     ((dirname dotfiles?)
-     (loko:directory-files dirname dotfiles?)))))
+     (loko:directory-files dirname dotfiles?)))) ))

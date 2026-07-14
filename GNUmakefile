@@ -35,9 +35,12 @@ do_subst = sed -e 's,[@]PREFIX[@],$(PREFIX),g' \
 
 all: loko scheme-script
 
-config.sls: .akku/env config.sls.in Akku.manifest
+config.sls: .akku/env config.sls.in Akku.manifest init.sls
 	$(do_subst) < config.sls.in > config.sls
 	ln -sf ../../../config.sls .akku/lib/loko/config.sls
+
+init.sls: ./runtime/init.sls.in
+	cd runtime && sed -e "s/loko-on-unknow-os/loko-on-${shell uname | tr [:upper:] [:lower:]}/" < init.sls.in > init.sls
 
 .akku/env:
 	akku install
@@ -306,7 +309,7 @@ install: all
 	$(INSTALL) -m 0644 srfi/170.loko.sls             $(DESTDIR)$(PREFIX)/share/r6rs/srfi/%3a170.loko.sls
 	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/srfi/%3a170
 	$(INSTALL) -m 0644 srfi/170/posix.loko.sls       $(DESTDIR)$(PREFIX)/share/r6rs/srfi/%3a170
-	$(INSTALL) -m 0644 srfi/170/linux.loko.sls       $(DESTDIR)$(PREFIX)/share/r6rs/srfi/%3a170/compat.loko.sls
+	$(INSTALL) -m 0644 srfi/170/linux.loko.sls       $(DESTDIR)$(PREFIX)/share/r6rs/srfi/%3a170
 
 	$(INSTALL) -m 0755 -d                            $(DESTDIR)$(PREFIX)/share/r6rs/srfi
 	$(INSTALL) -m 0644 srfi/174.loko.sls             $(DESTDIR)$(PREFIX)/share/r6rs/srfi/%3a174.loko.sls

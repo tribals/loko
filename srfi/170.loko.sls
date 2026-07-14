@@ -77,4 +77,5 @@
     terminal?)
 
   (import
+    (scheme base) ; note: we include R7RS base library in a R6RS module!
     (srfi :170 posix)))

@@ -288,5 +288,5 @@
 (define (features)
   '(r6rs
     syntax-case r7rs exact-closed exact-complex ieee-float full-unicode ratios
-    loko
+    loko loko-on-unknow-os
     x86-64 little-endian)))
