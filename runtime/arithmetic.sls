@@ -199,29 +199,34 @@ complex?, so no flag is needed.
 
 (define (make-pcompnum m a)
   (define (%make-pcompnum m a)
-    ($box ($make-box-header 'pcompnum #t
-                            (if (flonum? m)
-                                number:compnum?
-                                (fxior number:compnum? number:exact?))
-                            2)
+    ($box ($make-box-header 'pcompnum #t number:compnum? 2)
           m a))
+  (define (reduce-angle a)
+    ;; Reduce to [-π,π] instead of [-π,π) like flmod0
+    (let ((a (inexact a)))
+      (if (and (fl>=? a (fl- pi)) (fl<=? a pi))
+          a                             ;already in range
+          (let ((r (flmod0 a (* 2 pi))))
+            (if (and (fl=? r (- pi)) (fl>? a 0))
+                pi                      ;matches (angle <real>)
+                r)))))
   (assert (and (real? m) (real? a)))
   (let lp ((m m) (a a))
-    (cond ((eqv? a 0)
-           m)
-          ((not (and (>= a 0) (< a (* 2 pi))))
-           ;; Limit the polar angle to [0,2π). If it's ever outside
-           ;; this interval then it becomes inexact.
-           (lp m (flmod (inexact a) (* 2 pi))))
-          ((or (negative? m) (eqv? m -0.0))
+    (cond ((eqv? m 0)
+           0)
+          ((and (flonum? m) (fl=? m 0.0))
+           ;; Inexact zero magnitude => complex zero, keeping the sign.
+           (make-rcompnum (* m (cos a)) (* m (sin a))))
+          ((eqv? a 0)
+           m)                           ;real
+          ((negative? m)
            ;; Let's keep the magnitude non-negative.
-           (lp (abs m) (+ a pi)))
-          ((flonum? m)
-           (%make-pcompnum m (inexact a)))
-          ((flonum? a)
-           (%make-pcompnum (inexact m) a))
+           (let ((a (inexact a)))
+             (lp (- m) (if (or (fl<? a 0.0) (eqv? a -0.0))
+                           (+ a pi)
+                           (- a pi)))))
           (else
-           (%make-pcompnum m a)))))
+           (%make-pcompnum (inexact m) (reduce-angle a))))))
 
 (define (compnum? obj)
   (and ($box? obj)
@@ -1164,9 +1169,6 @@ complex?, so no flag is needed.
 (define-comparator (= a b)
   (define (bad-arg x)
     (assertion-violation '= "Expected a number" x))
-  ;; XXX: what about pcompnum and rcompnum with inexact zero imag or
-  ;; angle? TODO: inexact complex numbers (with imaginary part zero)
-  ;; changes a few assumptions here.
   (cond ((fixnum? a)
          (cond ((fixnum? b) (eq? a b))
                ((flonum? b)
@@ -1201,8 +1203,7 @@ complex?, so no flag is needed.
                ((compnum? b) (= b a))
                (else (bad-arg b))))
         ((rcompnum? a)
-         (cond ((or (fixnum? b) (int? b)) #f)
-               ((or (ratnum? b) (flonum? b))
+         (cond ((or (fixnum? b) (int? b) (ratnum? b) (flonum? b))
                 (and (zero? (imag-part a))
                      (= (real-part a) b)))
                ((rcompnum? b)
@@ -1213,8 +1214,7 @@ complex?, so no flag is needed.
                      (= (imag-part a) (imag-part b))))
                (else (bad-arg b))))
         ((pcompnum? a)
-         (cond ((or (fixnum? b) (int? b)) #f)
-               ((or (ratnum? b) (flonum? b))
+         (cond ((or (fixnum? b) (int? b) (ratnum? b) (flonum? b))
                 (and (zero? (imag-part a))
                      (= (real-part a) b)))
                ((rcompnum? b)
